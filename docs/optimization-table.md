@@ -139,10 +139,10 @@
 - 文档/构建：docs-only 收尾（已随本次提交完成：§6 重嵌、README/OPT/VISUAL/ROUND50-FINAL/ROUND50/PERF 改 build23、cp R6-build23/ROUND50、source commit 5e2969c）；`LICENSE` 版权人未定（human）；T6b 未修（a43-01/02 未落）。
 
 #### 证据索引
-
-- 提交/构建：**HEAD `5f955fa`** → `8eb0fd2`（batch4/round50 源 + 最终目标基线）；`verify-commit-source` PASS（139/1 skipped/0 mismatch；source `010af3ba…`==build21）；`fingerprint verify`=cr-65024acc3b85a6fb；repo `mac/Build`=build21；tests 113/113/0/0。
-- 检查：`mac/Proof/cr-65024acc3b85a6fb/checks-b21`（15 文件）+ `checks-b21.log`（`CHECK_EXIT=0`/Wind check passed/Checks complete）；b21 compile-shader 24/24；still 820（build20 回退 A26；818 仅 build14–19）；nav 4mm/3.879mm@seat10；audio/geometry/rain/wind/trace 全过。
-- 视觉：`docs/R6-build21.md`（67/100，64–69，不验收）、`docs/ROUND50.md`、`docs/TARGET-ANALYSIS.md`、`CapeRain-Codex/03-final-target.jpg`；`reports/build21_compare.md`（16:55）；历史：`R6-final.md`（build12b §0.2）、`R6-build13.md`、`R6-build20.md`、`R6-build18.md`。
-- 性能：`docs/ROUND50-WINDOW.md`（窗口3 干净 A/B，build20）、`verify-perf/FINAL.md` v8 §14、`perf-verify.md`；历史窗口1/2。
-- A43 溯源：a43-05=build13、06=build15、07=build18、08=build19、09=build20、**10=build21**（`round50/a43-10-build21-inputs-vs-HEAD.patch`：55,385B/977 行/16 输入；sha256 `312de96e…f42b`；HEAD+a43-10→source `010af3ba…`==build21；verify-build→cr-65024acc… exit 0）；a43-01..04 未落；`a43-verify-commit.sh` 已备（commit 后回执）。
-- 100 条/海量审计：`/tmp/caperain-opt/TRACEABILITY.md`（662 行）、`/tmp/caperain-opt/BATCH3-PLAN.md`（247 行）、`qa5/{light,world,perf,integrity}/FINDINGS*.md`、`round50/{ASSIGNMENTS,STATUS}.md`。
+- 提交/构建：**HEAD `86015f1`**（docs-only 收尾；父 `912f955` → `dcf6af6` → 源 commit `5e2969c`）；source `dfad0d7c…`==build23；`verify-commit-source` PASS（139/1 skipped/0 mismatch）；`fingerprint verify`=cr-cf511a73d82c95b0；repo `mac/Build`=build23；tests 113/113/0/0。
+- 检查：`mac/Proof/cr-cf511a73d82c95b0/checks-b23`（15 文件 + `b23-check.log`：`CHECK_EXIT=0`/`Checks complete for cr-cf511a73d82c95b0`）；b23 compile-shader；still 820（Slate 136；818 仅 build14–19）；nav 4mm/3.879mm@seat10；audio/geometry/rain/wind/trace 全过；历史 `checks-b21` 保留。
+- 视觉：`docs/R6-build23.md`（69/100，67–71，不验收）、`docs/ROUND50.md`、`docs/ROUND50-FINAL.md`、`docs/TARGET-ANALYSIS.md`、`CapeRain-Codex/03-final-target.jpg`；历史：`R6-build21.md`（67）、`R6-build20.md`、`R6-build18.md`、`R6-build13.md`、`R6-final.md`（build12b §0.2）。
+- 性能：`docs/ROUND50-WINDOW.md`（窗口3 干净 A/B，仅 build20；build23 未测）、`verify-perf/FINAL.md` v8 §14、`perf-verify.md`；历史窗口1/2。
+- A43 溯源：a43-05=build13、06=build15、07=build18、08=build19、09=build20、10=build21、**11 未产出（build22 未采纳）**、**12=build23**（11 输入/27,761B/493 行/sha `b59d40d3…5e22`；HEAD `409e697`+a43-12→source `dfad0d7c…`==build23；对 `/tmp/caperain-opt/final-apps/build23.app` verify→cr-cf511a73d82c95b0 exit 0；SOURCE_MATCH=yes/VERIFY_OK=yes）；a43-01..04 未落。
+- 100 条/海量审计：`/tmp/caperain-opt/TRACEABILITY.md`（676 行）、`/tmp/caperain-opt/BATCH3-PLAN.md`（251 行）、`qa5/{light,world,perf,integrity}/FINDINGS*.md`、`round50/{ASSIGNMENTS,STATUS}.md`。
+- 表注：本表与 `docs/OPTIMIZATION_REPORT.md` §6 同源（trace-100 17:29 build23 终态）；docs-only 收尾 HEAD `86015f1`（后续仅 docs 修正不改表）；build21/22/24 历史见 `ROUND50-FINAL.md`。
