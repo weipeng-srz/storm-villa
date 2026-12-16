@@ -1,0 +1,29 @@
+Rain check cr-ff0dfa049215fb75
+Glass film mean coverage (windward, soffit, leeward, far film) SIMD4<Float>(0.008269517, 0.00020810087, 0.0005507479, 0.08658044)
+Apple M4 case atlas lit-pixels slopes
+pool-0 896 42243 9611 RGB 2826.50 variance 35.65 GPU 1.377 ms
+pool-1 1280 53230 6989 RGB 3510.73 variance 31.45 GPU 0.670 ms
+pool-2 1792 67018 8324 RGB 4392.08 variance 49.28 GPU 1.093 ms
+pool-3 2560 80727 6669 RGB 5326.62 variance 59.19 GPU 1.933 ms
+dry 1 0 0 RGB 0.00 variance 0.00 GPU 0.021 ms
+light 1792 10258 1288 RGB 355.61 variance 3.93 GPU 0.394 ms
+storm 1792 67018 8324 RGB 4392.09 variance 49.28 GPU 1.316 ms
+next 1792 67285 8617 RGB 4393.47 variance 47.19 GPU 1.126 ms
+dry-wake 1 622 0 RGB 202.03 variance 0.00 GPU 0.078 ms
+Open court contacts per square metre [84, 81, 86, 94, 74, 79, 82, 87]
+court-ground-0 1792 333 8324 RGB 38.41 variance 49.28 GPU 0.983 ms
+court-ground-1 1792 85 7812 RGB 26.20 variance 40.13 GPU 0.975 ms
+court-ground-2 1792 173 7449 RGB 24.05 variance 41.19 GPU 0.960 ms
+lounge-inside 1792 0 8324 RGB 0.00 variance 49.28 GPU 1.084 ms
+lounge-outside 1792 94701 8324 RGB 5597.09 variance 49.28 GPU 1.156 ms
+court-inside 1792 0 8324 RGB 0.00 variance 49.28 GPU 0.968 ms
+court-outside 1792 80933 8324 RGB 5201.10 variance 49.28 GPU 1.225 ms
+wing-inside 1792 0 8324 RGB 0.00 variance 49.28 GPU 1.038 ms
+wing-outside 1792 29562 8324 RGB 1721.23 variance 49.28 GPU 1.032 ms
+gym-inside 1792 0 8324 RGB 0.00 variance 49.28 GPU 1.062 ms
+gym-outside 1792 62329 8324 RGB 4791.28 variance 49.28 GPU 1.097 ms
+court-soffit-inside 1792 0 8324 RGB 0.00 variance 49.28 GPU 0.971 ms
+court-soffit-outside 1792 68855 8324 RGB 4257.49 variance 49.28 GPU 0.982 ms
+lounge-soffit-inside 1792 0 8324 RGB 0.00 variance 49.28 GPU 1.099 ms
+lounge-soffit-outside 1792 118775 8324 RGB 7224.67 variance 49.28 GPU 1.151 ms
+Rain checks complete

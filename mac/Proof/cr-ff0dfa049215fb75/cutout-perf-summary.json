@@ -1,0 +1,138 @@
+{
+ "baseline": "cr-8d2258d42f25e622",
+ "candidate": "cr-ff0dfa049215fb75",
+ "tiers": {
+  "q2": {
+   "A": {
+    "fps": 8.448,
+    "gpuMs": 116.4,
+    "gpuP95Ms": 178.52,
+    "gpuP99Ms": 194,
+    "onePercentLowFps": 5.035,
+    "wallMs": 118.37,
+    "frames": 273
+   },
+   "B": {
+    "fps": 10.157,
+    "gpuMs": 96.75,
+    "gpuP95Ms": 116.03,
+    "gpuP99Ms": 125.72,
+    "onePercentLowFps": 7.653,
+    "wallMs": 98.46,
+    "frames": 327
+   },
+   "A2": {
+    "fps": 9.124,
+    "gpuMs": 107.64,
+    "gpuP95Ms": 133.16,
+    "gpuP99Ms": 137.09,
+    "onePercentLowFps": 6.924,
+    "wallMs": 109.6,
+    "frames": 294
+   },
+   "gainVsA2": {
+    "fpsPct": 11.3,
+    "gpuPct": -10.1
+   }
+  },
+  "q1": {
+   "A": {
+    "fps": 11.083,
+    "gpuMs": 88.25,
+    "gpuP95Ms": 122.53,
+    "gpuP99Ms": 154.28,
+    "onePercentLowFps": 5.562,
+    "wallMs": 90.23,
+    "frames": 357
+   },
+   "B": {
+    "fps": 14.105,
+    "gpuMs": 69.2,
+    "gpuP95Ms": 87.46,
+    "gpuP99Ms": 88.38,
+    "onePercentLowFps": 10.736,
+    "wallMs": 70.9,
+    "frames": 453
+   },
+   "A2": {
+    "fps": 11.405,
+    "gpuMs": 85.71,
+    "gpuP95Ms": 139.45,
+    "gpuP99Ms": 185.14,
+    "onePercentLowFps": 4.99,
+    "wallMs": 87.68,
+    "frames": 367
+   },
+   "gainVsA2": {
+    "fpsPct": 23.7,
+    "gpuPct": -19.3
+   }
+  },
+  "q0": {
+   "A": {
+    "fps": 13.896,
+    "gpuMs": 70.37,
+    "gpuP95Ms": 104.91,
+    "gpuP99Ms": 123.43,
+    "onePercentLowFps": 7.109,
+    "wallMs": 71.96,
+    "frames": 446
+   },
+   "B": {
+    "fps": 17.203,
+    "gpuMs": 56.64,
+    "gpuP95Ms": 72.43,
+    "gpuP99Ms": 73.41,
+    "onePercentLowFps": 13.009,
+    "wallMs": 58.13,
+    "frames": 553
+   },
+   "A2": {
+    "fps": 14.746,
+    "gpuMs": 66.22,
+    "gpuP95Ms": 86.79,
+    "gpuP99Ms": 89.35,
+    "onePercentLowFps": 10.528,
+    "wallMs": 67.82,
+    "frames": 473
+   },
+   "gainVsA2": {
+    "fpsPct": 16.7,
+    "gpuPct": -14.5
+   }
+  },
+  "q1fx": {
+   "A": {
+    "fps": 17.196,
+    "gpuMs": 56.66,
+    "gpuP95Ms": 73.45,
+    "gpuP99Ms": 76.26,
+    "onePercentLowFps": 12.663,
+    "wallMs": 58.15,
+    "frames": 553
+   },
+   "B": {
+    "fps": 19.226,
+    "gpuMs": 50.54,
+    "gpuP95Ms": 64.81,
+    "gpuP99Ms": 65.78,
+    "onePercentLowFps": 14.62,
+    "wallMs": 52.01,
+    "frames": 616
+   },
+   "A2": {
+    "fps": 17.182,
+    "gpuMs": 56.74,
+    "gpuP95Ms": 73.02,
+    "gpuP99Ms": 75.71,
+    "onePercentLowFps": 12.685,
+    "wallMs": 58.2,
+    "frames": 552
+   },
+   "gainVsA2": {
+    "fpsPct": 11.9,
+    "gpuPct": -10.9
+   }
+  }
+ }
+}

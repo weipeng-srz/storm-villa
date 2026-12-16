@@ -1,0 +1,3 @@
+Resources: /private/tmp/caperain-r52/work/mac/Build/r52-leaf.app/Contents/Resources
+100 flash range/energy/picture link verified
+20 positions (0..<20), wet film, exposure, both photo lenses, fixed live samples and the 82s route verified

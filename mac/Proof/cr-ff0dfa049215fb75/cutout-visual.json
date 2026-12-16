@@ -1,0 +1,201 @@
+{
+ "description": "1080p N=8 LEVEL=2 TIME=4.735 DT=0.016; candidate cr-ff0dfa049215fb75 lenses-final2 vs baseline build38 lenses. aa is a separate recapture of baseline labels lensesA2.",
+ "allViews": {
+  "1.png": {
+   "meanAbs": 0.01578,
+   "max": 50,
+   "gt4Pct": 0.0644,
+   "gt8Pct": 0.0172
+  },
+  "16.png": {
+   "meanAbs": 0.00522,
+   "max": 26,
+   "gt4Pct": 0.0095,
+   "gt8Pct": 0.002
+  },
+  "19.png": {
+   "meanAbs": 0.02927,
+   "max": 45,
+   "gt4Pct": 0.1072,
+   "gt8Pct": 0.0308
+  },
+  "2.png": {
+   "meanAbs": 0.00451,
+   "max": 33,
+   "gt4Pct": 0.0167,
+   "gt8Pct": 0.0043
+  },
+  "20.png": {
+   "meanAbs": 0.00299,
+   "max": 20,
+   "gt4Pct": 0.0111,
+   "gt8Pct": 0.0026
+  },
+  "3.png": {
+   "meanAbs": 0.04255,
+   "max": 76,
+   "gt4Pct": 0.224,
+   "gt8Pct": 0.0807
+  },
+  "4.png": {
+   "meanAbs": 0.00667,
+   "max": 48,
+   "gt4Pct": 0.0267,
+   "gt8Pct": 0.0084
+  },
+  "5.png": {
+   "meanAbs": 0.02016,
+   "max": 89,
+   "gt4Pct": 0.085,
+   "gt8Pct": 0.0233
+  },
+  "6.png": {
+   "meanAbs": 0.00217,
+   "max": 27,
+   "gt4Pct": 0.0049,
+   "gt8Pct": 0.0007
+  },
+  "9.png": {
+   "meanAbs": 0.0,
+   "max": 0,
+   "gt4Pct": 0.0,
+   "gt8Pct": 0.0
+  },
+  "approach.png": {
+   "meanAbs": 0.01193,
+   "max": 45,
+   "gt4Pct": 0.0449,
+   "gt8Pct": 0.0125
+  },
+  "bluff.png": {
+   "meanAbs": 0.03768,
+   "max": 67,
+   "gt4Pct": 0.156,
+   "gt8Pct": 0.0462
+  },
+  "border.png": {
+   "meanAbs": 0.0201,
+   "max": 58,
+   "gt4Pct": 0.0904,
+   "gt8Pct": 0.0298
+  },
+  "courtGlass.png": {
+   "meanAbs": 0.00292,
+   "max": 48,
+   "gt4Pct": 0.0126,
+   "gt8Pct": 0.0048
+  },
+  "dew.png": {
+   "meanAbs": 0.00412,
+   "max": 33,
+   "gt4Pct": 0.0198,
+   "gt8Pct": 0.0064
+  },
+  "entrySea.png": {
+   "meanAbs": 0.00274,
+   "max": 32,
+   "gt4Pct": 0.0128,
+   "gt8Pct": 0.0034
+  },
+  "fig.png": {
+   "meanAbs": 0.07469,
+   "max": 53,
+   "gt4Pct": 0.3389,
+   "gt8Pct": 0.1189
+  },
+  "insideSea.png": {
+   "meanAbs": 0.00665,
+   "max": 26,
+   "gt4Pct": 0.0205,
+   "gt8Pct": 0.0043
+  },
+  "orchid.png": {
+   "meanAbs": 0.0327,
+   "max": 44,
+   "gt4Pct": 0.1468,
+   "gt8Pct": 0.051
+  },
+  "palm.png": {
+   "meanAbs": 0.01943,
+   "max": 37,
+   "gt4Pct": 0.0685,
+   "gt8Pct": 0.0187
+  },
+  "pillow.png": {
+   "meanAbs": 0.0,
+   "max": 0,
+   "gt4Pct": 0.0,
+   "gt8Pct": 0.0
+  },
+  "poolDown.png": {
+   "meanAbs": 0.0,
+   "max": 0,
+   "gt4Pct": 0.0,
+   "gt8Pct": 0.0
+  },
+  "poolRake.png": {
+   "meanAbs": 0.00277,
+   "max": 25,
+   "gt4Pct": 0.0096,
+   "gt8Pct": 0.0023
+  },
+  "stairs.png": {
+   "meanAbs": 0.01258,
+   "max": 62,
+   "gt4Pct": 0.0445,
+   "gt8Pct": 0.0153
+  },
+  "stone.png": {
+   "meanAbs": 0.0,
+   "max": 0,
+   "gt4Pct": 0.0,
+   "gt8Pct": 0.0
+  },
+  "wood.png": {
+   "meanAbs": 0.00056,
+   "max": 16,
+   "gt4Pct": 0.0007,
+   "gt8Pct": 0.0001
+  }
+ },
+ "aaBaseline": {
+  "1.png": {
+   "meanAbs": 0.22656,
+   "max": 57,
+   "gt4Pct": 0.8068,
+   "gt8Pct": 0.2194
+  },
+  "3.png": {
+   "meanAbs": 0.17461,
+   "max": 14,
+   "gt4Pct": 0.1931,
+   "gt8Pct": 0.0073
+  },
+  "fig.png": {
+   "meanAbs": 0.07667,
+   "max": 51,
+   "gt4Pct": 0.0189,
+   "gt8Pct": 0.0033
+  }
+ },
+ "candidateVsBaselineSelected": {
+  "1.png": {
+   "meanAbs": 0.01578,
+   "max": 50,
+   "gt4Pct": 0.0644,
+   "gt8Pct": 0.0172
+  },
+  "3.png": {
+   "meanAbs": 0.04255,
+   "max": 76,
+   "gt4Pct": 0.224,
+   "gt8Pct": 0.0807
+  },
+  "fig.png": {
+   "meanAbs": 0.07469,
+   "max": 53,
+   "gt4Pct": 0.3389,
+   "gt8Pct": 0.1189
+  }
+ }
+}
