@@ -91,3 +91,7 @@
 灯位由 309 增至 **313**（lounge 15 + court 15；显式 profile/radius、16 槽本房优先），接触点由 26,589 增至 **27,356**（`light-audit.mjs` 通过）。直接光查表与风动/历史/室内缓存的最终字节数以及顶点/三角形较 R5 的减少量，以最终成功构建的 `scene.json` 与文件长度为准；历史 `cr-681bcce3b020787f` 数字保留作对照。重构后 `source` 与包内资源指纹会变化。
 
 图集和原始纹理属于源资产，保留在 Git 中。源图使用边界由本页、[来源说明](SOURCE_PROVENANCE.md)、[NOTICE](../NOTICE) 与 [Gallery.md](../mac/Resources/Gallery.md) 记录。`mac/Resources/route.json`、烘焙二进制、程序图标及应用包均可从源码重建。
+
+## ROUND50 目标图（非仓库）
+
+- 用户 16:08 提供 `CapeRain-Codex/03-final-target.jpg`（用户 16:08 会话附件；非仓库文件；建议将 `final-target.jpg`+`TARGET-ANALYSIS.md` 入 repo 作验收基准并附来源/许可注记）（2730×1536；`（仓库副本 `CapeRain-Codex/03-final-target.jpg`；`/tmp` 证据目录）`，非仓库文件，不随源码分发）；仅作本轮视觉验收准绳，不改变仓库 `CapeRain-Codex/02-target.png` 与既有许可/来源说明。生成图仍不列 CC0；第三方资产许可不变；`LICENSE` 仍待 human。
