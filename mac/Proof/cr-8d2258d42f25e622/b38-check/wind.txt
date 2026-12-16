@@ -1,0 +1,314 @@
+Build cr-8d2258d42f25e622 Apple M4 32 vegetation sectors 15830663 vertices
+Wind path packed bendLeavesPacked
+Sectors near/far/static 20 11 1 triangles near/far/static 10503483 8857712 85386
+Mode exact (tripod, dt=0, every sector refit)
+exact-dry TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 10033/10091 near 99.8% farDepth 99.7% no far probes
+exact-dry-later TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 10031/10075 near 100.0% farDepth 99.8% no far probes
+exact-dry-later wind bytes identical, no refit (tripod jitter changes depth)
+exact-gust TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9976/10027 near 99.8% farDepth 99.8% no far probes
+wind only tips 1024/1024 mean 97.214 mm changed normals 992
+exact-rain TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 9997/10047 near 99.5% farDepth 99.7% no far probes
+rain mean sag 18.173 mm
+exact-storm TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9949/10005 near 99.4% farDepth 99.7% no far probes
+time only tips 1024/1024 mean 32.097 mm changed normals 976
+exact-frozen TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9937/9977 near 100.0% farDepth 99.8% no far probes
+exact-frozen wind bytes identical, no refit (tripod jitter changes depth)
+reset TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 10000/10041 near 99.5% farDepth 99.8% no far probes
+replay TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9879/9922 near 100.0% farDepth 99.8% no far probes
+replay wind bytes identical, no refit (tripod jitter changes depth)
+Mode gameplay (dt=1/60, quality 2, near + bounded far)
+play-dry TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 10050/10109 near 99.8% farDepth 99.6% no far probes
+play-dry-later TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 10050/10109 near 99.8% farDepth 99.6% no far probes
+play-dry-later wind bytes and visible foliage depth identical, no refit
+play-gust TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9947/9989 near 100.0% farDepth 99.8% no far probes
+wind only tips 1024/1024 mean 97.214 mm changed normals 992
+play-rain TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 9959/10002 near 99.6% farDepth 99.8% no far probes
+rain mean sag 18.173 mm
+play-storm TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9976/10033 near 99.3% farDepth 99.8% no far probes
+time only tips 1024/1024 mean 32.097 mm changed normals 976
+play-frozen TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9976/10033 near 99.3% farDepth 99.8% no far probes
+play-frozen wind bytes and visible foliage depth identical, no refit
+reset TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9976/10033 near 99.3% farDepth 99.8% no far probes
+replay TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9976/10033 near 99.3% farDepth 99.8% no far probes
+replay wind bytes and visible foliage depth identical, no refit
+steady-60fps-0 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9806/10051 near 99.8% farDepth 99.4% far drift mean 1.1 p95 2.9 max 7.3 mm
+steady-60fps-1 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9371/10031 near 99.6% farDepth 99.0% far drift mean 2.0 p95 5.4 max 11.1 mm
+steady-60fps-2 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 8924/10017 near 99.6% farDepth 98.5% far drift mean 2.5 p95 7.2 max 16.7 mm
+steady-60fps-3 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8826/10007 near 99.8% farDepth 98.4% far drift mean 3.3 p95 9.5 max 22.2 mm
+steady-60fps-4 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9440/10015 near 100.0% farDepth 99.2% far drift mean 4.1 p95 11.7 max 27.7 mm
+steady-60fps-5 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9460/10011 near 99.4% farDepth 99.1% far drift mean 4.8 p95 14.1 max 33.1 mm
+steady-60fps-6 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9172/10024 near 99.8% farDepth 98.5% far drift mean 5.6 p95 16.3 max 38.5 mm
+steady-60fps-7 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 8771/10019 near 100.0% farDepth 97.9% far drift mean 5.9 p95 18.9 max 43.8 mm
+steady-60fps-8 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 8389/10024 near 99.8% farDepth 97.4% far drift mean 5.6 p95 18.4 max 49.0 mm
+steady-60fps-9 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8135/10020 near 99.8% farDepth 96.9% far drift mean 6.3 p95 20.6 max 54.1 mm
+steady-60fps-10 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7910/9998 near 99.8% farDepth 96.8% far drift mean 6.7 p95 21.8 max 59.0 mm
+steady-60fps-11 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8236/10000 near 100.0% farDepth 97.4% far drift mean 7.2 p95 24.4 max 63.9 mm
+steady-60fps-12 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8486/9999 near 100.0% farDepth 97.3% far drift mean 4.9 p95 14.5 max 32.8 mm
+steady-60fps-13 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9474/9988 near 99.8% farDepth 99.3% far drift mean 4.7 p95 15.0 max 36.2 mm
+steady-60fps-14 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9006/9999 near 100.0% farDepth 98.5% far drift mean 5.6 p95 17.1 max 41.4 mm
+steady-60fps-15 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8490/10004 near 99.8% farDepth 97.8% far drift mean 6.5 p95 19.5 max 47.6 mm
+steady-60fps-16 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8124/9985 near 100.0% farDepth 97.4% far drift mean 5.6 p95 16.3 max 39.1 mm
+steady-60fps-17 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8041/9984 near 99.8% farDepth 96.9% far drift mean 5.5 p95 17.9 max 43.6 mm
+steady-60fps-18 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7825/9992 near 100.0% farDepth 96.4% far drift mean 6.2 p95 18.6 max 46.6 mm
+steady-60fps-19 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7666/9992 near 99.4% farDepth 95.9% far drift mean 6.7 p95 18.9 max 39.4 mm
+steady-60fps-20 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7995/10008 near 100.0% farDepth 96.3% far drift mean 6.5 p95 18.8 max 45.5 mm
+steady-60fps-21 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8428/9990 near 99.8% farDepth 97.3% far drift mean 6.5 p95 19.9 max 51.7 mm
+steady-60fps-22 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9389/9970 near 99.2% farDepth 99.1% far drift mean 7.3 p95 22.2 max 58.1 mm
+steady-60fps-23 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8943/9955 near 100.0% farDepth 98.2% far drift mean 6.9 p95 23.7 max 64.5 mm
+steady-60fps-24 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8509/9985 near 99.8% farDepth 97.7% far drift mean 3.7 p95 13.4 max 34.2 mm
+steady-60fps-25 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8137/9983 near 100.0% farDepth 97.0% far drift mean 4.1 p95 14.8 max 37.2 mm
+steady-60fps-26 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8160/9989 near 100.0% farDepth 96.7% far drift mean 5.2 p95 17.1 max 40.0 mm
+steady-60fps-27 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7941/10008 near 99.6% farDepth 96.0% far drift mean 5.9 p95 18.1 max 42.7 mm
+steady-60fps-28 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 8253/10005 near 99.8% farDepth 96.5% far drift mean 5.9 p95 16.5 max 45.2 mm
+steady-60fps-29 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1021/2/1024 forest 1024/1024/0/1024 rasterStrict 8031/10010 near 99.8% farDepth 96.2% far drift mean 6.5 p95 18.0 max 47.4 mm
+steady-60fps q2 reach 7m budget 2, 30 frames (+0 hold) dt 0.0167: work/frame near 5.28M far 1.36M (avg), corrections 60 (max 2/frame), longest wait 0.250s, far probes 68480 exact 68477 rev 3, far drift mean 5.3 p95 17.1 max 64.5 mm, far depth err p95 21.9 mm, far root shift mean 1.8 max 7.9 mm, TLAS revision steps 30/30
+   raster near strict 16171/16200 (99.8%), far foliage 280747/283863 (98.9%), far depth bound 277125/283863 (97.6%), overall strict 257338/300063 (85.8%)
+steady-60fps-frozen TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1021/2/1024 forest 1024/1024/0/1024 rasterStrict 8031/10010 near 99.8% farDepth 96.2% far drift mean 6.5 p95 18.0 max 47.4 mm
+   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical
+steady-12fps-0 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1021/2/1024 forest 1024/1024/0/1024 rasterStrict 7938/9997 near 99.6% farDepth 96.5% far drift mean 12.0 p95 31.3 max 67.5 mm
+steady-12fps-1 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 7050/9982 near 99.8% farDepth 94.4% far drift mean 14.8 p95 40.6 max 95.0 mm
+steady-12fps-2 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 8167/10012 near 99.7% farDepth 96.2% far drift mean 16.8 p95 49.7 max 121.4 mm
+steady-12fps-3 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7669/9994 near 100.0% farDepth 95.3% far drift mean 21.4 p95 59.2 max 143.1 mm
+steady-12fps-4 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6738/10016 near 99.8% farDepth 93.2% far drift mean 24.1 p95 69.3 max 160.7 mm
+steady-12fps-5 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6924/10032 near 99.8% farDepth 92.4% far drift mean 26.7 p95 76.1 max 189.0 mm
+steady-12fps-6 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6624/10066 near 99.8% farDepth 91.3% far drift mean 31.0 p95 84.9 max 218.8 mm
+steady-12fps-7 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7261/10087 near 100.0% farDepth 92.7% far drift mean 35.1 p95 94.7 max 244.1 mm
+steady-12fps-8 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6891/10082 near 100.0% farDepth 91.6% far drift mean 35.6 p95 99.0 max 261.8 mm
+steady-12fps-9 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6629/10079 near 100.0% farDepth 90.8% far drift mean 31.8 p95 94.0 max 269.6 mm
+steady-12fps-10 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6527/10055 near 99.8% farDepth 90.1% far drift mean 21.5 p95 70.2 max 202.9 mm
+steady-12fps-11 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6422/10110 near 99.6% farDepth 89.5% far drift mean 22.1 p95 71.7 max 235.0 mm
+steady-12fps-12 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6395/10121 near 100.0% farDepth 88.9% far drift mean 26.8 p95 77.2 max 257.4 mm
+steady-12fps-13 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 8777/10097 near 99.8% farDepth 96.5% far drift mean 27.8 p95 70.6 max 267.9 mm
+steady-12fps-14 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 7242/10060 near 99.5% farDepth 93.7% far drift mean 28.5 p95 78.5 max 266.0 mm
+steady-12fps-15 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6812/10082 near 99.6% farDepth 92.2% far drift mean 28.4 p95 79.8 max 184.5 mm
+steady-12fps-16 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6945/10060 near 100.0% farDepth 92.1% far drift mean 30.9 p95 89.7 max 184.8 mm
+steady-12fps-17 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7478/10073 near 100.0% farDepth 94.4% far drift mean 32.5 p95 93.1 max 184.1 mm
+steady-12fps-18 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6910/10061 near 99.6% farDepth 93.4% far drift mean 29.0 p95 85.9 max 184.6 mm
+steady-12fps-19 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6639/10057 near 99.8% farDepth 92.4% far drift mean 26.8 p95 86.0 max 206.9 mm
+steady-12fps-20 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6676/10056 near 99.8% farDepth 92.1% far drift mean 30.3 p95 91.0 max 225.2 mm
+steady-12fps-21 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7376/10037 near 99.8% farDepth 93.7% far drift mean 32.8 p95 97.8 max 238.8 mm
+steady-12fps-22 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6849/10044 near 99.8% farDepth 92.2% far drift mean 29.0 p95 93.4 max 172.2 mm
+steady-12fps-23 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6686/10045 near 100.0% farDepth 91.4% far drift mean 28.4 p95 93.8 max 174.2 mm
+steady-12fps q2 reach 7m budget 2, 24 frames (+0 hold) dt 0.0833: work/frame near 5.28M far 1.33M (avg), corrections 48 (max 2/frame), longest wait 1.000s, far probes 54933 exact 54919 rev 14, far drift mean 26.9 p95 82.1 max 269.6 mm, far depth err p95 621.1 mm, far root shift mean 8.0 max 45.0 mm, TLAS revision steps 24/24
+   raster near strict 13437/13460 (99.8%), far foliage 220515/227845 (96.8%), far depth bound 211409/227845 (92.8%), overall strict 169625/241305 (70.3%)
+steady-12fps-frozen TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6686/10045 near 100.0% farDepth 91.4% far drift mean 28.4 p95 93.8 max 174.2 mm
+   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical
+Mode quality 1 (dt=1/60, radius 5, reach 5, budget 1)
+q1-resync TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 9959/10002 near 0.0% farDepth 99.8% no far probes
+q1-steady-60fps-0 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9557/10015 near 0.0% farDepth 99.1% far drift mean 1.1 p95 2.8 max 5.6 mm
+q1-steady-60fps-1 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9163/10029 near 0.0% farDepth 98.8% far drift mean 2.2 p95 5.6 max 11.2 mm
+q1-steady-60fps-2 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8685/10024 near 0.0% farDepth 98.0% far drift mean 2.8 p95 7.4 max 16.8 mm
+q1-steady-60fps-3 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8290/10015 near 0.0% farDepth 97.5% far drift mean 3.2 p95 9.3 max 22.3 mm
+q1-steady-60fps-4 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7997/10026 near 0.0% farDepth 96.9% far drift mean 4.3 p95 11.5 max 27.9 mm
+q1-steady-60fps-5 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7798/10024 near 0.0% farDepth 96.5% far drift mean 5.2 p95 13.8 max 33.3 mm
+q1-steady-60fps-6 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7646/10026 near 0.0% farDepth 96.1% far drift mean 6.0 p95 15.8 max 38.7 mm
+q1-steady-60fps-7 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7510/10031 near 0.0% farDepth 95.8% far drift mean 6.7 p95 18.1 max 44.0 mm
+q1-steady-60fps-8 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7975/10023 near 0.0% farDepth 96.8% far drift mean 7.1 p95 20.1 max 49.2 mm
+q1-steady-60fps-9 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9146/10033 near 0.0% farDepth 98.6% far drift mean 8.0 p95 23.1 max 54.3 mm
+q1-steady-60fps-10 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9326/10065 near 0.0% farDepth 98.6% far drift mean 8.7 p95 25.8 max 59.2 mm
+q1-steady-60fps-11 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8861/10074 near 0.0% farDepth 98.0% far drift mean 9.1 p95 27.2 max 64.0 mm
+q1-steady-60fps-12 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8813/10057 near 0.0% farDepth 98.3% far drift mean 9.9 p95 29.9 max 69.5 mm
+q1-steady-60fps-13 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8426/10048 near 0.0% farDepth 97.7% far drift mean 10.9 p95 32.8 max 75.2 mm
+q1-steady-60fps-14 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8118/10042 near 0.0% farDepth 97.2% far drift mean 9.9 p95 32.6 max 80.9 mm
+q1-steady-60fps-15 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7869/10030 near 0.0% farDepth 96.8% far drift mean 8.7 p95 31.4 max 86.6 mm
+q1-steady-60fps-16 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7684/10044 near 0.0% farDepth 96.5% far drift mean 9.6 p95 33.0 max 92.1 mm
+q1-steady-60fps-17 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7556/10031 near 0.0% farDepth 96.2% far drift mean 10.4 p95 35.9 max 97.5 mm
+q1-steady-60fps-18 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7432/10036 near 0.0% farDepth 95.8% far drift mean 11.2 p95 37.9 max 102.8 mm
+q1-steady-60fps-19 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7379/10053 near 0.0% farDepth 95.6% far drift mean 11.5 p95 39.3 max 108.0 mm
+q1-steady-60fps-20 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7299/10048 near 0.0% farDepth 95.3% far drift mean 12.2 p95 40.7 max 113.1 mm
+q1-steady-60fps-21 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7210/10040 near 0.0% farDepth 95.2% far drift mean 12.6 p95 41.1 max 117.9 mm
+q1-steady-60fps-22 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7115/10045 near 0.0% farDepth 94.8% far drift mean 12.8 p95 42.8 max 122.6 mm
+q1-steady-60fps-23 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7055/10034 near 0.0% farDepth 94.6% far drift mean 13.1 p95 43.9 max 127.1 mm
+q1-steady-60fps-24 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6982/10027 near 0.0% farDepth 94.5% far drift mean 13.8 p95 45.9 max 131.4 mm
+q1-steady-60fps-25 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6926/10024 near 0.0% farDepth 94.2% far drift mean 14.7 p95 48.3 max 135.5 mm
+q1-steady-60fps-26 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6881/10021 near 0.0% farDepth 94.2% far drift mean 15.5 p95 50.3 max 139.4 mm
+q1-steady-60fps-27 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6866/10027 near 0.0% farDepth 94.1% far drift mean 16.2 p95 52.5 max 143.0 mm
+q1-steady-60fps-28 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6836/10025 near 0.0% farDepth 94.1% far drift mean 12.5 p95 35.6 max 87.8 mm
+q1-steady-60fps-29 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6827/10033 near 0.0% farDepth 93.9% far drift mean 10.4 p95 34.3 max 93.0 mm
+q1-steady-60fps q1 reach 5m budget 1, 30 frames (+0 hold) dt 0.0167: work/frame near 4.60M far 0.67M (avg), corrections 30 (max 1/frame), longest wait 0.467s, far probes 73915 exact 73910 rev 5, far drift mean 9.4 p95 32.6 max 143.0 mm, far depth err p95 147.0 mm, far root shift mean 2.9 max 26.2 mm, TLAS revision steps 30/30
+   raster near strict 0/0 (0.0%), far foliage 295904/301050 (98.3%), far depth bound 289966/301050 (96.3%), overall strict 235228/301050 (78.1%)
+q1-steady-60fps-frozen TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6827/10033 near 0.0% farDepth 93.9% far drift mean 10.4 p95 34.3 max 93.0 mm
+   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical
+q1-turn-60fps-0 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7299/10027 near 0.0% farDepth 94.0% far drift mean 18.1 p95 62.1 max 157.5 mm
+q1-turn-60fps-1 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7314/10004 near 0.0% farDepth 93.1% far drift mean 25.7 p95 85.0 max 206.3 mm
+q1-turn-60fps-2 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 8228/10000 near 0.0% farDepth 95.9% far drift mean 28.2 p95 93.2 max 224.8 mm
+q1-turn-60fps-3 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6589/10004 near 0.0% farDepth 91.8% far drift mean 26.1 p95 85.9 max 254.7 mm
+q1-turn-60fps-4 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6304/10008 near 0.0% farDepth 90.0% far drift mean 30.5 p95 89.4 max 219.4 mm
+q1-turn-60fps-5 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6379/10014 near 0.0% farDepth 89.8% far drift mean 35.9 p95 104.7 max 275.0 mm
+q1-turn-60fps-6 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6830/9989 near 0.0% farDepth 91.4% far drift mean 37.4 p95 109.1 max 273.7 mm
+q1-turn-60fps-7 TLAS instance/exact/reverse/total palm 1024/1022/2/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6443/9974 near 0.0% farDepth 91.0% far drift mean 36.6 p95 106.0 max 251.6 mm
+q1-turn-60fps-8 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1023/1/1024 rasterStrict 6268/10010 near 0.0% farDepth 90.3% far drift mean 35.9 p95 102.7 max 245.6 mm
+q1-turn-60fps-9 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6252/10007 near 0.0% farDepth 90.2% far drift mean 37.7 p95 108.1 max 250.1 mm
+q1-turn-60fps-10 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6221/10013 near 0.0% farDepth 89.9% far drift mean 38.2 p95 108.0 max 301.8 mm
+q1-turn-60fps-11 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6189/10062 near 0.0% farDepth 89.5% far drift mean 39.9 p95 112.6 max 371.7 mm
+q1-turn-60fps-12 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6229/10066 near 0.0% farDepth 89.6% far drift mean 42.0 p95 118.7 max 291.8 mm
+q1-turn-60fps-13 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6301/10083 near 0.0% farDepth 90.4% far drift mean 43.8 p95 120.3 max 308.2 mm
+q1-turn-60fps-14 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 6307/10070 near 0.0% farDepth 90.3% far drift mean 41.3 p95 115.9 max 314.5 mm
+q1-turn-60fps-15 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7144/10074 near 0.0% farDepth 91.8% far drift mean 40.0 p95 115.3 max 270.6 mm
+q1-turn-60fps-16 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6655/10105 near 0.0% farDepth 90.4% far drift mean 40.3 p95 116.4 max 338.5 mm
+q1-turn-60fps-17 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1023/1/1024 rasterStrict 6452/10075 near 0.0% farDepth 89.8% far drift mean 40.3 p95 117.1 max 358.9 mm
+q1-turn-60fps-18 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6287/10094 near 0.0% farDepth 89.6% far drift mean 41.3 p95 119.7 max 326.0 mm
+q1-turn-60fps-19 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6215/10088 near 0.0% farDepth 89.3% far drift mean 40.8 p95 117.3 max 279.2 mm
+q1-turn-60fps-20 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 6161/10069 near 0.0% farDepth 89.0% far drift mean 39.2 p95 112.2 max 246.0 mm
+q1-turn-60fps-21 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6251/10082 near 0.0% farDepth 88.8% far drift mean 38.7 p95 110.7 max 249.0 mm
+q1-turn-60fps-22 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6226/10028 near 0.0% farDepth 89.1% far drift mean 37.5 p95 110.4 max 249.4 mm
+q1-turn-60fps-23 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6261/9982 near 0.0% farDepth 89.7% far drift mean 33.9 p95 109.7 max 306.8 mm
+q1-turn-60fps-24 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7123/10022 near 0.0% farDepth 91.9% far drift mean 35.3 p95 109.4 max 300.0 mm
+q1-turn-60fps-25 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6597/10018 near 0.0% farDepth 91.2% far drift mean 29.2 p95 101.9 max 318.6 mm
+q1-turn-60fps-26 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8145/10020 near 0.0% farDepth 95.6% far drift mean 27.9 p95 93.5 max 329.9 mm
+q1-turn-60fps-27 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6945/10047 near 0.0% farDepth 93.2% far drift mean 30.2 p95 95.3 max 332.9 mm
+q1-turn-60fps-28 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6589/10038 near 0.0% farDepth 91.8% far drift mean 32.5 p95 99.1 max 327.1 mm
+q1-turn-60fps-29 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6830/10015 near 0.0% farDepth 91.7% far drift mean 34.1 p95 103.6 max 313.1 mm
+q1-turn-60fps-30 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6533/10034 near 0.0% farDepth 90.4% far drift mean 36.3 p95 111.2 max 292.1 mm
+q1-turn-60fps-31 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6361/10027 near 0.0% farDepth 89.4% far drift mean 36.2 p95 110.4 max 215.1 mm
+q1-turn-60fps-32 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 6266/10024 near 0.0% farDepth 88.9% far drift mean 36.3 p95 114.4 max 203.8 mm
+q1-turn-60fps-33 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6220/10047 near 0.0% farDepth 88.5% far drift mean 36.1 p95 116.8 max 208.8 mm
+q1-turn-60fps-34 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 7054/10043 near 0.0% farDepth 90.7% far drift mean 35.5 p95 115.5 max 226.6 mm
+q1-turn-60fps-35 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 6548/10052 near 0.0% farDepth 89.9% far drift mean 36.1 p95 116.6 max 215.4 mm
+q1-turn-60fps-36 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 6517/10058 near 0.0% farDepth 89.8% far drift mean 35.8 p95 116.7 max 217.4 mm
+q1-turn-60fps-37 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6497/10068 near 0.0% farDepth 89.6% far drift mean 34.8 p95 113.7 max 219.2 mm
+q1-turn-60fps-38 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6477/10066 near 0.0% farDepth 89.6% far drift mean 34.9 p95 113.0 max 220.7 mm
+q1-turn-60fps-39 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6445/10071 near 0.0% farDepth 89.4% far drift mean 28.3 p95 101.0 max 222.0 mm
+q1-turn-60fps-40 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6422/10064 near 0.0% farDepth 89.4% far drift mean 21.5 p95 86.9 max 223.0 mm
+q1-turn-60fps-41 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6398/10058 near 0.0% farDepth 89.4% far drift mean 21.2 p95 84.8 max 223.8 mm
+q1-turn-60fps-42 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6397/10054 near 0.0% farDepth 89.2% far drift mean 21.5 p95 83.9 max 224.3 mm
+q1-turn-60fps-43 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6390/10060 near 0.0% farDepth 88.9% far drift mean 22.1 p95 83.3 max 224.6 mm
+q1-turn-60fps-44 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6368/10069 near 0.0% farDepth 88.9% far drift mean 22.3 p95 83.1 max 224.6 mm
+q1-turn-60fps-45 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6383/10064 near 0.0% farDepth 89.0% far drift mean 22.6 p95 82.5 max 224.4 mm
+q1-turn-60fps-46 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6362/10073 near 0.0% farDepth 88.8% far drift mean 17.3 p95 64.5 max 224.0 mm
+q1-turn-60fps-47 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7193/10068 near 0.0% farDepth 90.8% far drift mean 13.8 p95 49.4 max 223.3 mm
+q1-turn-60fps-48 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8794/10071 near 0.0% farDepth 96.7% far drift mean 12.3 p95 41.0 max 222.3 mm
+q1-turn-60fps-49 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8242/10059 near 0.0% farDepth 95.9% far drift mean 11.9 p95 36.9 max 187.5 mm
+q1-turn-60fps-50 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7773/10079 near 0.0% farDepth 95.1% far drift mean 12.8 p95 38.8 max 193.1 mm
+q1-turn-60fps-51 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7834/10102 near 0.0% farDepth 95.4% far drift mean 13.6 p95 41.0 max 198.5 mm
+q1-turn-60fps-52 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7655/10097 near 0.0% farDepth 94.9% far drift mean 14.5 p95 43.2 max 203.8 mm
+q1-turn-60fps-53 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7467/10098 near 0.0% farDepth 94.3% far drift mean 13.1 p95 36.7 max 94.9 mm
+q1-turn-60fps-54 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7310/10104 near 0.0% farDepth 93.9% far drift mean 13.0 p95 37.8 max 100.4 mm
+q1-turn-60fps-55 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7198/10091 near 0.0% farDepth 93.8% far drift mean 13.4 p95 40.2 max 105.8 mm
+q1-turn-60fps-56 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7101/10097 near 0.0% farDepth 93.6% far drift mean 14.1 p95 42.1 max 109.7 mm
+q1-turn-60fps-57 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7803/10087 near 0.0% farDepth 95.5% far drift mean 14.8 p95 44.3 max 114.8 mm
+q1-turn-60fps-58 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7707/10073 near 0.0% farDepth 95.1% far drift mean 10.9 p95 33.0 max 90.0 mm
+q1-turn-60fps-59 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7587/10076 near 0.0% farDepth 94.8% far drift mean 9.5 p95 32.8 max 97.3 mm
+q1-turn-60fps-60 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7464/10065 near 0.0% farDepth 94.3% far drift mean 10.5 p95 34.8 max 104.4 mm
+q1-turn-60fps-61 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7352/10067 near 0.0% farDepth 94.0% far drift mean 11.4 p95 36.6 max 111.3 mm
+q1-turn-60fps-62 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7905/10068 near 0.0% farDepth 94.9% far drift mean 12.2 p95 38.0 max 118.0 mm
+q1-turn-60fps-63 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7782/10069 near 0.0% farDepth 94.7% far drift mean 12.3 p95 39.5 max 124.5 mm
+q1-turn-60fps-64 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9265/10068 near 0.0% farDepth 98.7% far drift mean 12.1 p95 37.6 max 130.7 mm
+q1-turn-60fps-65 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8786/10070 near 0.0% farDepth 98.1% far drift mean 12.5 p95 37.6 max 136.7 mm
+q1-turn-60fps-66 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8315/10084 near 0.0% farDepth 97.4% far drift mean 13.5 p95 40.1 max 142.4 mm
+q1-turn-60fps-67 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7990/10074 near 0.0% farDepth 97.0% far drift mean 14.5 p95 42.2 max 147.8 mm
+q1-turn-60fps q1 reach 5m budget 1, 36 frames (+32 hold) dt 0.0167: work/frame near 4.60M far 0.67M (avg), corrections 68 (max 1/frame), longest wait 0.383s, far probes 168153 exact 168110 rev 43, far drift mean 35.5 p95 61.2 max 224.6 mm, far depth err p95 715.6 mm, far root shift mean 9.2 max 62.4 mm, TLAS revision steps 68/68
+   hold phase: drift mean 17.2 p95 61.2 max 224.6 mm over 79150 probes (turn ramp mean 35.5 p95 108.6 max 371.7 mm)
+   raster near strict 0/0 (0.0%), far foliage 658335/683687 (96.3%), far depth bound 628307/683687 (91.9%), overall strict 473195/683687 (69.2%)
+q1-turn-60fps-frozen TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7990/10074 near 0.0% farDepth 97.0% far drift mean 14.5 p95 42.2 max 147.8 mm
+   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical
+Mode quality 0 (dt=1/60, radius 5, reach 5, budget 1)
+q0-resync TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 9959/10002 near 0.0% farDepth 99.8% no far probes
+q0-steady-60fps-0 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9557/10015 near 0.0% farDepth 99.1% far drift mean 1.1 p95 2.8 max 5.6 mm
+q0-steady-60fps-1 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9163/10029 near 0.0% farDepth 98.8% far drift mean 2.2 p95 5.6 max 11.2 mm
+q0-steady-60fps-2 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8685/10024 near 0.0% farDepth 98.0% far drift mean 2.8 p95 7.4 max 16.8 mm
+q0-steady-60fps-3 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8290/10015 near 0.0% farDepth 97.5% far drift mean 3.2 p95 9.3 max 22.3 mm
+q0-steady-60fps-4 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7997/10026 near 0.0% farDepth 96.9% far drift mean 4.3 p95 11.5 max 27.9 mm
+q0-steady-60fps-5 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7798/10024 near 0.0% farDepth 96.5% far drift mean 5.2 p95 13.8 max 33.3 mm
+q0-steady-60fps-6 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7646/10026 near 0.0% farDepth 96.1% far drift mean 6.0 p95 15.8 max 38.7 mm
+q0-steady-60fps-7 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7510/10031 near 0.0% farDepth 95.8% far drift mean 6.7 p95 18.1 max 44.0 mm
+q0-steady-60fps-8 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7975/10023 near 0.0% farDepth 96.8% far drift mean 7.1 p95 20.1 max 49.2 mm
+q0-steady-60fps-9 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9146/10033 near 0.0% farDepth 98.6% far drift mean 8.0 p95 23.1 max 54.3 mm
+q0-steady-60fps-10 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 9326/10065 near 0.0% farDepth 98.6% far drift mean 8.7 p95 25.8 max 59.2 mm
+q0-steady-60fps-11 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8861/10074 near 0.0% farDepth 98.0% far drift mean 9.1 p95 27.2 max 64.0 mm
+q0-steady-60fps-12 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8813/10057 near 0.0% farDepth 98.3% far drift mean 9.9 p95 29.9 max 69.5 mm
+q0-steady-60fps-13 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8426/10048 near 0.0% farDepth 97.7% far drift mean 10.9 p95 32.8 max 75.2 mm
+q0-steady-60fps-14 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8118/10042 near 0.0% farDepth 97.2% far drift mean 9.9 p95 32.6 max 80.9 mm
+q0-steady-60fps-15 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7869/10030 near 0.0% farDepth 96.8% far drift mean 8.7 p95 31.4 max 86.6 mm
+q0-steady-60fps-16 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7684/10044 near 0.0% farDepth 96.5% far drift mean 9.6 p95 33.0 max 92.1 mm
+q0-steady-60fps-17 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7556/10031 near 0.0% farDepth 96.2% far drift mean 10.4 p95 35.9 max 97.5 mm
+q0-steady-60fps-18 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7432/10036 near 0.0% farDepth 95.8% far drift mean 11.2 p95 37.9 max 102.8 mm
+q0-steady-60fps-19 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7379/10053 near 0.0% farDepth 95.6% far drift mean 11.5 p95 39.3 max 108.0 mm
+q0-steady-60fps-20 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7299/10048 near 0.0% farDepth 95.3% far drift mean 12.2 p95 40.7 max 113.1 mm
+q0-steady-60fps-21 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7210/10040 near 0.0% farDepth 95.2% far drift mean 12.6 p95 41.1 max 117.9 mm
+q0-steady-60fps-22 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7115/10045 near 0.0% farDepth 94.8% far drift mean 12.8 p95 42.8 max 122.6 mm
+q0-steady-60fps-23 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7055/10034 near 0.0% farDepth 94.6% far drift mean 13.1 p95 43.9 max 127.1 mm
+q0-steady-60fps-24 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6982/10027 near 0.0% farDepth 94.5% far drift mean 13.8 p95 45.9 max 131.4 mm
+q0-steady-60fps-25 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6926/10024 near 0.0% farDepth 94.2% far drift mean 14.7 p95 48.3 max 135.5 mm
+q0-steady-60fps-26 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6881/10021 near 0.0% farDepth 94.2% far drift mean 15.5 p95 50.3 max 139.4 mm
+q0-steady-60fps-27 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6866/10027 near 0.0% farDepth 94.1% far drift mean 16.2 p95 52.5 max 143.0 mm
+q0-steady-60fps-28 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6836/10025 near 0.0% farDepth 94.1% far drift mean 12.5 p95 35.6 max 87.8 mm
+q0-steady-60fps-29 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6827/10033 near 0.0% farDepth 93.9% far drift mean 10.4 p95 34.3 max 93.0 mm
+q0-steady-60fps q0 reach 5m budget 1, 30 frames (+0 hold) dt 0.0167: work/frame near 4.60M far 0.67M (avg), corrections 30 (max 1/frame), longest wait 0.467s, far probes 73915 exact 73910 rev 5, far drift mean 9.4 p95 32.6 max 143.0 mm, far depth err p95 147.0 mm, far root shift mean 2.9 max 26.2 mm, TLAS revision steps 30/30
+   raster near strict 0/0 (0.0%), far foliage 295904/301050 (98.3%), far depth bound 289966/301050 (96.3%), overall strict 235228/301050 (78.1%)
+q0-steady-60fps-frozen TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6827/10033 near 0.0% farDepth 93.9% far drift mean 10.4 p95 34.3 max 93.0 mm
+   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical
+q0-turn-60fps-0 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7299/10027 near 0.0% farDepth 94.0% far drift mean 18.1 p95 62.1 max 157.5 mm
+q0-turn-60fps-1 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7314/10004 near 0.0% farDepth 93.1% far drift mean 25.7 p95 85.0 max 206.3 mm
+q0-turn-60fps-2 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 8228/10000 near 0.0% farDepth 95.9% far drift mean 28.2 p95 93.2 max 224.8 mm
+q0-turn-60fps-3 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6589/10004 near 0.0% farDepth 91.8% far drift mean 26.1 p95 85.9 max 254.7 mm
+q0-turn-60fps-4 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6304/10008 near 0.0% farDepth 90.0% far drift mean 30.5 p95 89.4 max 219.4 mm
+q0-turn-60fps-5 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6379/10014 near 0.0% farDepth 89.8% far drift mean 35.9 p95 104.7 max 275.0 mm
+q0-turn-60fps-6 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6830/9989 near 0.0% farDepth 91.4% far drift mean 37.4 p95 109.1 max 273.7 mm
+q0-turn-60fps-7 TLAS instance/exact/reverse/total palm 1024/1022/2/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6443/9974 near 0.0% farDepth 91.0% far drift mean 36.6 p95 106.0 max 251.6 mm
+q0-turn-60fps-8 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1023/1/1024 rasterStrict 6268/10010 near 0.0% farDepth 90.3% far drift mean 35.9 p95 102.7 max 245.6 mm
+q0-turn-60fps-9 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6252/10007 near 0.0% farDepth 90.2% far drift mean 37.7 p95 108.1 max 250.1 mm
+q0-turn-60fps-10 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6221/10013 near 0.0% farDepth 89.9% far drift mean 38.2 p95 108.0 max 301.8 mm
+q0-turn-60fps-11 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6189/10062 near 0.0% farDepth 89.5% far drift mean 39.9 p95 112.6 max 371.7 mm
+q0-turn-60fps-12 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6229/10066 near 0.0% farDepth 89.6% far drift mean 42.0 p95 118.7 max 291.8 mm
+q0-turn-60fps-13 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6301/10083 near 0.0% farDepth 90.4% far drift mean 43.8 p95 120.3 max 308.2 mm
+q0-turn-60fps-14 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 6307/10070 near 0.0% farDepth 90.3% far drift mean 41.3 p95 115.9 max 314.5 mm
+q0-turn-60fps-15 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 7144/10074 near 0.0% farDepth 91.8% far drift mean 40.0 p95 115.3 max 270.6 mm
+q0-turn-60fps-16 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6655/10105 near 0.0% farDepth 90.4% far drift mean 40.3 p95 116.4 max 338.5 mm
+q0-turn-60fps-17 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1023/1/1024 rasterStrict 6452/10075 near 0.0% farDepth 89.8% far drift mean 40.3 p95 117.1 max 358.9 mm
+q0-turn-60fps-18 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6287/10094 near 0.0% farDepth 89.6% far drift mean 41.3 p95 119.7 max 326.0 mm
+q0-turn-60fps-19 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6215/10088 near 0.0% farDepth 89.3% far drift mean 40.8 p95 117.3 max 279.2 mm
+q0-turn-60fps-20 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/2/1024 forest 1024/1024/0/1024 rasterStrict 6161/10069 near 0.0% farDepth 89.0% far drift mean 39.2 p95 112.2 max 246.0 mm
+q0-turn-60fps-21 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6251/10082 near 0.0% farDepth 88.8% far drift mean 38.7 p95 110.7 max 249.0 mm
+q0-turn-60fps-22 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6226/10028 near 0.0% farDepth 89.1% far drift mean 37.5 p95 110.4 max 249.4 mm
+q0-turn-60fps-23 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6261/9982 near 0.0% farDepth 89.7% far drift mean 33.9 p95 109.7 max 306.8 mm
+q0-turn-60fps-24 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7123/10022 near 0.0% farDepth 91.9% far drift mean 35.3 p95 109.4 max 300.0 mm
+q0-turn-60fps-25 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6597/10018 near 0.0% farDepth 91.2% far drift mean 29.2 p95 101.9 max 318.6 mm
+q0-turn-60fps-26 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8145/10020 near 0.0% farDepth 95.6% far drift mean 27.9 p95 93.5 max 329.9 mm
+q0-turn-60fps-27 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6945/10047 near 0.0% farDepth 93.2% far drift mean 30.2 p95 95.3 max 332.9 mm
+q0-turn-60fps-28 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/1/1024 forest 1024/1024/0/1024 rasterStrict 6589/10038 near 0.0% farDepth 91.8% far drift mean 32.5 p95 99.1 max 327.1 mm
+q0-turn-60fps-29 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6830/10015 near 0.0% farDepth 91.7% far drift mean 34.1 p95 103.6 max 313.1 mm
+q0-turn-60fps-30 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6533/10034 near 0.0% farDepth 90.4% far drift mean 36.3 p95 111.2 max 292.1 mm
+q0-turn-60fps-31 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6361/10027 near 0.0% farDepth 89.4% far drift mean 36.2 p95 110.4 max 215.1 mm
+q0-turn-60fps-32 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 6266/10024 near 0.0% farDepth 88.9% far drift mean 36.3 p95 114.4 max 203.8 mm
+q0-turn-60fps-33 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 6220/10047 near 0.0% farDepth 88.5% far drift mean 36.1 p95 116.8 max 208.8 mm
+q0-turn-60fps-34 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1022/1/1024 forest 1024/1024/0/1024 rasterStrict 7054/10043 near 0.0% farDepth 90.7% far drift mean 35.5 p95 115.5 max 226.6 mm
+q0-turn-60fps-35 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 6548/10052 near 0.0% farDepth 89.9% far drift mean 36.1 p95 116.6 max 215.4 mm
+q0-turn-60fps-36 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1023/0/1024 forest 1024/1024/0/1024 rasterStrict 6517/10058 near 0.0% farDepth 89.8% far drift mean 35.8 p95 116.7 max 217.4 mm
+q0-turn-60fps-37 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6497/10068 near 0.0% farDepth 89.6% far drift mean 34.8 p95 113.7 max 219.2 mm
+q0-turn-60fps-38 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6477/10066 near 0.0% farDepth 89.6% far drift mean 34.9 p95 113.0 max 220.7 mm
+q0-turn-60fps-39 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6445/10071 near 0.0% farDepth 89.4% far drift mean 28.3 p95 101.0 max 222.0 mm
+q0-turn-60fps-40 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6422/10064 near 0.0% farDepth 89.4% far drift mean 21.5 p95 86.9 max 223.0 mm
+q0-turn-60fps-41 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6398/10058 near 0.0% farDepth 89.4% far drift mean 21.2 p95 84.8 max 223.8 mm
+q0-turn-60fps-42 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6397/10054 near 0.0% farDepth 89.2% far drift mean 21.5 p95 83.9 max 224.3 mm
+q0-turn-60fps-43 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6390/10060 near 0.0% farDepth 88.9% far drift mean 22.1 p95 83.3 max 224.6 mm
+q0-turn-60fps-44 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6368/10069 near 0.0% farDepth 88.9% far drift mean 22.3 p95 83.1 max 224.6 mm
+q0-turn-60fps-45 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6383/10064 near 0.0% farDepth 89.0% far drift mean 22.6 p95 82.5 max 224.4 mm
+q0-turn-60fps-46 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 6362/10073 near 0.0% farDepth 88.8% far drift mean 17.3 p95 64.5 max 224.0 mm
+q0-turn-60fps-47 TLAS instance/exact/reverse/total palm 1024/1023/1/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7193/10068 near 0.0% farDepth 90.8% far drift mean 13.8 p95 49.4 max 223.3 mm
+q0-turn-60fps-48 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8794/10071 near 0.0% farDepth 96.7% far drift mean 12.3 p95 41.0 max 222.3 mm
+q0-turn-60fps-49 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8242/10059 near 0.0% farDepth 95.9% far drift mean 11.9 p95 36.9 max 187.5 mm
+q0-turn-60fps-50 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7773/10079 near 0.0% farDepth 95.1% far drift mean 12.8 p95 38.8 max 193.1 mm
+q0-turn-60fps-51 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7834/10102 near 0.0% farDepth 95.4% far drift mean 13.6 p95 41.0 max 198.5 mm
+q0-turn-60fps-52 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7655/10097 near 0.0% farDepth 94.9% far drift mean 14.5 p95 43.2 max 203.8 mm
+q0-turn-60fps-53 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7467/10098 near 0.0% farDepth 94.3% far drift mean 13.1 p95 36.7 max 94.9 mm
+q0-turn-60fps-54 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7310/10104 near 0.0% farDepth 93.9% far drift mean 13.0 p95 37.8 max 100.4 mm
+q0-turn-60fps-55 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7198/10091 near 0.0% farDepth 93.8% far drift mean 13.4 p95 40.2 max 105.8 mm
+q0-turn-60fps-56 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7101/10097 near 0.0% farDepth 93.6% far drift mean 14.1 p95 42.1 max 109.7 mm
+q0-turn-60fps-57 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7803/10087 near 0.0% farDepth 95.5% far drift mean 14.8 p95 44.3 max 114.8 mm
+q0-turn-60fps-58 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7707/10073 near 0.0% farDepth 95.1% far drift mean 10.9 p95 33.0 max 90.0 mm
+q0-turn-60fps-59 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7587/10076 near 0.0% farDepth 94.8% far drift mean 9.5 p95 32.8 max 97.3 mm
+q0-turn-60fps-60 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7464/10065 near 0.0% farDepth 94.3% far drift mean 10.5 p95 34.8 max 104.4 mm
+q0-turn-60fps-61 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7352/10067 near 0.0% farDepth 94.0% far drift mean 11.4 p95 36.6 max 111.3 mm
+q0-turn-60fps-62 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7905/10068 near 0.0% farDepth 94.9% far drift mean 12.2 p95 38.0 max 118.0 mm
+q0-turn-60fps-63 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7782/10069 near 0.0% farDepth 94.7% far drift mean 12.3 p95 39.5 max 124.5 mm
+q0-turn-60fps-64 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 9265/10068 near 0.0% farDepth 98.7% far drift mean 12.1 p95 37.6 max 130.7 mm
+q0-turn-60fps-65 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8786/10070 near 0.0% farDepth 98.1% far drift mean 12.5 p95 37.6 max 136.7 mm
+q0-turn-60fps-66 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 8315/10084 near 0.0% farDepth 97.4% far drift mean 13.5 p95 40.1 max 142.4 mm
+q0-turn-60fps-67 TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7990/10074 near 0.0% farDepth 97.0% far drift mean 14.5 p95 42.2 max 147.8 mm
+q0-turn-60fps q0 reach 5m budget 1, 36 frames (+32 hold) dt 0.0167: work/frame near 4.60M far 0.67M (avg), corrections 68 (max 1/frame), longest wait 0.383s, far probes 168153 exact 168110 rev 43, far drift mean 35.5 p95 61.2 max 224.6 mm, far depth err p95 715.6 mm, far root shift mean 9.2 max 62.4 mm, TLAS revision steps 68/68
+   hold phase: drift mean 17.2 p95 61.2 max 224.6 mm over 79150 probes (turn ramp mean 35.5 p95 108.6 max 371.7 mm)
+   raster near strict 0/0 (0.0%), far foliage 658335/683687 (96.3%), far depth bound 628307/683687 (91.9%), overall strict 473195/683687 (69.2%)
+q0-turn-60fps-frozen TLAS instance/exact/reverse/total palm 1024/1024/0/1024 garden 1024/1024/0/1024 forest 1024/1024/0/1024 rasterStrict 7990/10074 near 0.0% farDepth 97.0% far drift mean 14.5 p95 42.2 max 147.8 mm
+   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical
+Wind check passed cr-8d2258d42f25e622
