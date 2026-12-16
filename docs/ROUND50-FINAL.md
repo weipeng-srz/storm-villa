@@ -4,7 +4,7 @@
 
 ## 最终交付候选：build38 `cr-8d2258d42f25e622`
 - 源 commit：**`cd19995`**（父 `2a472c1`；5 文件 +80/−9：`Shared`/`Clouds`/`Light`.metal、`Player.swift`、`player-check.swift`）；**Proof commit `a7836bd`**；source `9b1b42fa29b2c3e0976fa54f9085f60a8fab1306cfe215fa6850b57955d16716`；**a43-21**（4 输入；7,524B/138 行/sha `c2b9980f…f407`；build-governance 回执见 trace）；repo `mac/Build`=build38；docs-only 收尾（本提交）。
-- 组成：**build34s + item 100（闪电来源/能量/方向与雷声同一事件）**；shader 指纹 Light `4b7ce3a9`/Shared `c1eea3bc`/Clouds `27034e5f`，其余同 build34；几何 17,664,092v/21,906,969t；canopy 96250；构建 Shaders 437,253B。
+- 组成：**build34s + item 100（闪电来源/能量/方向与雷声同一事件）**；shader 指纹（md5）Light `e060912a`/Shared `40ea1dfe`/Clouds `7a5779c1`，其余同 build34；几何 17,664,092v/21,906,969t；canopy 96250；构建 Shaders 437,253B。
 - 100 改动：Player 由 Sound.Listener 同 strike 公式推导 `flashRange/flashEnergy`、energy 缩放、`Frame.optics.y` 仅 live flash 非 0；Shared `flashSource/flashFacing`，`optics.y==0` 走旧逻辑（非闪电 day 帧受 shader 重编译有 ≤15/255 稀疏差；见 `R7-build38.md`）；Clouds `stormCore` 居中 `breakDirection*range`（Ocean 反射继承）；Light 迎海/背风差异；player-check 断言 range/energy/缩放/optics.y/tripod=0/衰减后 0。
 - 验证：**checks-b38 全绿**（CHECK_EXIT=0/`Checks complete for cr-8d2258d42f25e622`；still 820/nav 3.879mm/trace 34/26168/gym 156/4/234/gate 16384/shader 24/24；Proof 16 文件 `mac/Proof/cr-8d2258d42f25e622/b38-check/`+日志，**tracked Proof=96**）；tests **122/122/0/0（25 文件）**。
 - R6 新目标：**71–72/100（70–72，取 71.5）→ 不验收**；**静态与 build34s 实质相同**（20 机位中 17 个仅 0.001–0.012% 像素差、max 15、>2=0.000%、3 个逐位相同（`lens/9`、`extra/poolDown`、`frozen/9`）；仅闪电帧才变）；`docs/R7-build38.md`、`docs/R6-build34s-diff.md`（历史）。

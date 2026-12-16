@@ -6,7 +6,7 @@
 - **源 commit**：`cd19995`（`opt: 100 — lightning source, energy and direction follow the same event as thunder`；5 文件 +80/−9：`mac/Shaders/Shared.metal`、`mac/Shaders/Clouds.metal`、`mac/Shaders/Light.metal`、`mac/Sources/Player.swift`、`mac/Tools/player-check.swift`；父 `2a472c1`）。
 - **Proof commit**：`a7836bd`（`proof: build38 check proof`；`mac/Proof/cr-8d2258d42f25e622/b38-check` 16 文件；**tracked Proof=96**：b23 16+b26 16+b30 16+b33 16+b34s 16+b38 16）。
 - **source hash**：`9b1b42fa29b2c3e0976fa54f9085f60a8fab1306cfe215fa6850b57955d16716`（旧 build34 `c0ef012f…` 已过时）。
-- **shader 指纹**：Light `4b7ce3a9`、Shared `c1eea3bc`、Clouds `27034e5f`；其余 shader 同 build34。几何 17,664,092v / 21,906,969t；canopy 96250。
+- **shader 指纹（md5，沿用既有口径）**：Light `e060912a`、Shared `40ea1dfe`、Clouds `7a5779c1`；其余同 build34（Ocean `0dab0db7`、Film `1e059ad8`、Rain `18b94cdb`、Botany `77dad7a3`、Reflections `49edb35f`、House `2415a9dd`、Paving `0f8caf53` 等）。源文件 SHA256 前缀：Light `4b7ce3a9`、Shared `c1eea3bc`、Clouds `27034e5f`。几何 17,664,092v / 21,906,969t；canopy 96250。
 - **a43-21**：4 输入（`Shared.metal`/`Clouds.metal`/`Light.metal`/`Player.swift`；`player-check.swift` 为测试）；`/tmp/caperain-opt/round50/a43-21-build38-inputs-vs-HEAD.patch` 7,524B/138 行/sha256 `c2b9980f…f407`；`a43-verify-commit a7836bd` 自验 PASS（build38.app）；build-governance 终态回执见 trace。
 
 ## 2. item 100：闪电来源 / 能量 / 方向与雷声同事件
