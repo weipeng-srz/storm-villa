@@ -8,7 +8,7 @@ struct Geometry {
     device const WindPoint *wind;
 };
 inline uint lightBin(float3 w){
-    int3 q=clamp(int3((w+float3(9,3,27))/1.5f),int3(0),int3(26,9,35));
+    int3 q=clamp(int3((w+float3(9,3.10,27))/1.5f),int3(0),int3(26,9,35));
     return uint((q.z*270+q.y*27+q.x)*16);
 }
 inline float3 hemispheric(float3 n){

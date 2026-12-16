@@ -174,8 +174,10 @@ inline float2 weatherGustGrad(float seconds,float3 world,float2 wind) {
 }
 // The build checks the complete, swept triangle stream with room-bounds.mjs.
 // A ray must remain within ONE convex room, including its launch offset.
+// The lounge south edge keeps 60 mm of clearance after the 18.82 m inset;
+// the previous 18.76 m edge measured only 0.19 mm above the gap guard.
 inline uint roomVolume(float3 p){
-    if(all(p>=float3(.54f,3.60f,18.76f)) && all(p<=float3(12.10f,7.50f,26.f)))return 1u;
+    if(all(p>=float3(.54f,3.60f,18.82f)) && all(p<=float3(12.10f,7.50f,26.f)))return 1u;
     if(all(p>=float3(2.55f,.86f,-19.90f)) && all(p<=float3(15.10f,7.78f,-11.65f)))return 2u;
     if(all(p>=float3(.54f,.96f,-19.87f)) && all(p<=float3(2.55f,3.97f,-11.55f)))return 3u;
     if(all(p>=float3(15.70f,.86f,-20.f)) && all(p<=float3(23.45f,7.78f,26.f)))return 4u;

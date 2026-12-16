@@ -42,7 +42,14 @@ import {halls, floorY, pier, spine, east, north, south, sill, stair} from '../Sc
 
 const here = dirname(fileURLToPath(import.meta.url))
 
-export const GRID = {nx: 27, ny: 10, nz: 36, slots: 16, cell: 1.5, origin: [-9, -3, -27]}
+// Grid geometry shared with Light.metal. x/z cells are not aligned with the
+// house walls, so a cell near a vertical wall still touches the rooms on both
+// sides. y = -3.10 puts a cell boundary at 4.40 m: the 4.44 m upper floor lies
+// 4 cm inside the upper cell, so no cell spans the two storeys. (With y = -3
+// the 3.00-4.50 cell held both the lower room's ceiling band and the upper
+// floor; resolving that with a room union made one 16-slot own list serve both
+// floors and let lower-room lights displace the upper room's own lights.)
+export const GRID = {nx: 27, ny: 10, nz: 36, slots: 16, cell: 1.5, origin: [-9, -3.10, -27]}
 export const RADIUS2 = 29
 export const PROFILES = Object.freeze({omni: 0, downlight: 1, path: 2})
 export const LEGACY = Object.freeze({
@@ -99,14 +106,23 @@ const ROOM_FLOOR = Object.freeze({
   13: [.96, 7.45], 14: [4.44, 7.45], 15: [.96, 7.45]
 })
 
-// A 1.5 m cell is taller than a storey's usable band: the cell at y = 3.75
-// spans 3.00-4.50 and therefore covers both the lower room's ceiling zone
-// (up to 3.97) and the upper floor surface (4.44-4.50). Classifying the cell
-// by its centre alone put the whole upper floor in the lower room's bin, so
-// the upper room's lights were excluded and the floor rendered nearly dark.
-// The cell's rooms are the union of the non-zero `roomOf` results at its
-// centre and at its eight inset corners (the same set `Light.metal`'s
-// roomVolume sees across the cell).
+// Rooms that occupy exactly one storey. Rooms 1, 13 and 15 span bands that
+// cross the 4.44 m floor line (lounge / open stair / corridor), so they are
+// not used to decide whether a cell mixes two storeys. A cell must never hold
+// a lower-only room here together with an upper-only room.
+export const LOWER_ROOMS = Object.freeze([2, 3, 5, 6, 7, 8])
+export const UPPER_ROOMS = Object.freeze([4, 9, 10, 11, 12, 14])
+export function crossesFloors(rooms) {
+  return rooms.some(r => LOWER_ROOMS.includes(r)) && rooms.some(r => UPPER_ROOMS.includes(r))
+}
+
+// x/z cells are wider than the wall bands and do not line up with the wing
+// partitions, so a cell near a vertical wall can touch the rooms on both
+// sides. The cell's rooms are the union of the non-zero `roomOf` results at
+// its centre and at its eight inset corners; the grid builder lists every
+// room in that union, own first then outdoor. With the y origin at -3.10 the
+// union never mixes the two storeys; `crossesFloors` lets the audit report a
+// regression if a cell ever holds a lower-only and an upper-only room.
 export const CELL_ROOM_INSET = .005
 export function cellRoomsAt(b) {
   const [cx, cy, cz] = cellCentre(b)
@@ -121,10 +137,10 @@ export function cellRoomsAt(b) {
   return [...set].sort((a, b) => a - b)
 }
 
-// Weight reference height for a room inside a cell: the midpoint of the
-// room's vertical overlap with the cell. For the slab cell this is 3.49 m
-// for the lower room and 4.47 m for the upper room, so each layer's lights
-// are ranked for the surface they actually light.
+// Weight reference height for a room inside a multi-room cell: the midpoint
+// of the room's vertical overlap with the cell. Wall-adjacent cells can pair
+// the stair well with rooms of a different vertical extent, so each room's
+// lights are ranked against the surface they actually light.
 function cellRoomRefY(rid, cy) {
   const bounds = ROOM_FLOOR[rid]
   if (!bounds) return cy
@@ -493,6 +509,7 @@ function gridMetrics(lights, grid, detail, legacy) {
     droppedWithinRadius: 0, droppedWithinRadiusCells: 0,
     mixedCells: 0, mixedDroppedWithinRadius: 0,
     capacityDroppedCells: 0, capacityDropped: 0,
+    crossFloorCells: 0, crossFloorOwnDropped: 0, crossFloorOwnDroppedCells: 0,
     foreignInteriorSelected: 0, foreignInteriorCells: 0,
     exteriorCellsSelectedInterior: 0,
     maxCandidates: 0, maxCandidatesInterior: 0, maxCandidatesWing: 0,
@@ -512,10 +529,12 @@ function gridMetrics(lights, grid, detail, legacy) {
     const list = info.list
     const rid = grid.room[b]
     // Interior cells are those whose cell volume touches a room; a light is
-    // "foreign interior" when its room is not one of those rooms. A slab
-    // cell therefore accepts both the lower room's and the upper room's
-    // lights (the upper floor surface is in the same 1.5 m cell).
+    // "foreign interior" when its room is not one of those rooms. The union
+    // is over x/z wall-adjacent rooms only: the y origin keeps the storeys in
+    // separate cells, and a cell that touches both is reported below.
     const rs = grid.cellRooms ? grid.cellRooms[b] : []
+    const mixedFloors = crossesFloors(rs)
+    if (mixedFloors) stats.crossFloorCells++
     let beyond = 0, inRoomDropped = 0, otherInterior = 0, exteriorSelected = 0
     for (const id of sel) {
       const e = list.find(x => x.id === id)
@@ -535,6 +554,11 @@ function gridMetrics(lights, grid, detail, legacy) {
     if (rs.length) stats.maxCandidatesInterior = Math.max(stats.maxCandidatesInterior, cand)
     if (rs.some(r => (r >= 5 && r <= 12) || r === 14)) stats.maxCandidatesWing = Math.max(stats.maxCandidatesWing, cand)
     stats.candidateHistogram[cand] = (stats.candidateHistogram[cand] || 0) + 1
+    if (mixedFloors) {
+      let ownLost = 0
+      for (const e of list) if (rs.includes(e.room) && !selSet.has(e.id)) ownLost++
+      if (ownLost) { stats.crossFloorOwnDropped += ownLost; stats.crossFloorOwnDroppedCells++ }
+    }
     if (beyond) { stats.selectedBeyondRadius += beyond; stats.selectedBeyondRadiusCells++ }
     if (dropped) { stats.droppedWithinRadius += dropped; stats.droppedWithinRadiusCells++; stats.capacityDropped += capDropped }
     if (beyond && dropped) { stats.mixedCells++; stats.mixedDroppedWithinRadius += dropped }
@@ -563,17 +587,10 @@ function roomStats(lights, grid, detail, legacy) {
       if (bounds && (cy + GRID.cell / 2 <= bounds[0] || cy - GRID.cell / 2 >= bounds[1])) continue
       cells.push(b)
     }
-    const single = [], multi = [], slab = []
+    const single = [], multi = []
     for (const b of cells) {
       const rs = grid.cellRooms[b]
       if (rs.length === 1) single.push(b); else multi.push(b)
-      // Upper-floor slab cells: y = 4 spans 3.00-4.50 and includes the
-      // upper floor surface at 4.44. These are the cells that need the
-      // upper room's own lights even though the centre is in the lower room.
-      if (rid === 4 || (rid >= 9 && rid <= 12) || rid === 14) {
-        const [, cy] = cellCentre(b)
-        if (cy - GRID.cell / 2 < 4.44 && cy + GRID.cell / 2 > 4.44) slab.push(b)
-      }
     }
     const selOf = b => {
       const sel = new Set()
@@ -614,43 +631,34 @@ function roomStats(lights, grid, detail, legacy) {
     }
     // Primary per-room numbers stay over single-room cells so the existing
     // "small rooms never push their own lights" invariant keeps its meaning;
-    // multi-room cells (slab and room-boundary cells) are reported separately.
+    // multi-room cells are x/z wall-adjacent cells and are reported
+    // separately. With the y origin at -3.10 no multi-room cell pairs the two
+    // storeys, so the multi* numbers can no longer hide a cross-floor push.
     const base = tally(single)
     const multiTally = tally(multi)
     const kAll = cells.length || 1
-    let slabOwnSel = 0, slabMin = Infinity, slabWithOwn = 0
-    for (const b of slab) {
-      const sel = selOf(b)
-      let os = 0
-      for (const id of sel) if (ownSet.has(id)) os++
-      slabOwnSel += os; slabMin = Math.min(slabMin, os)
-      if (os > 0) slabWithOwn++
-    }
     out[rid] = {
       name: ROOMS[rid], lights: ownIds.length,
       ...base,
       // `cells` counts every renderable cell serving this room; the
       // ownCandidates/ownSelected/ownPushed/foreign fields above are the
-      // single-room subset (multi-room slab/boundary cells are reported in
-      // the multi* and slab* fields).
+      // single-room subset (multi-room wall cells are reported in the
+      // multi* fields).
       cells: cells.length, singleRoomCells: single.length, multiRoomCells: multi.length,
       multiOwnCandidatesMean: multiTally.ownCandidatesMean,
       multiOwnSelectedMean: multiTally.ownSelectedMean,
       multiOwnPushedMean: multiTally.ownPushedMean,
       multiOwnPushedMax: multiTally.ownPushedMax,
-      multiOwnSelectedMin: multiTally.ownSelectedMin,
-      ...(slab.length ? {
-        slabCells: slab.length, slabOwnSelectedMean: +(slabOwnSel / slab.length).toFixed(3),
-        slabOwnSelectedMin: slabMin, slabCellsWithOwn: slabWithOwn
-      } : {})
+      multiOwnSelectedMin: multiTally.ownSelectedMin
     }
   }
   return out
 }
 
 // Shader-equivalent direct light at a floor point (Light.metal primary
-// stage, normal up, no shadow attenuation). Used to verify that the upper
-// floor receives its own room's lights after the slab-cell fix.
+// stage, normal up, no shadow attenuation). Used to verify that every upper
+// floor point receives its own room's lights from the single-storey cell that
+// contains the 4.44 m floor.
 function shaderIndoorAt(x, y, z) {
   const ss = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
   return Math.max(Math.max(ss(18.57, 18.65, z), 1 - ss(-11.39, -11.31, z)), ss(15.61, 15.71, x))
@@ -698,14 +706,16 @@ function upperFloorAudit(lights, grid) {
     out.rooms[rid] = {name: ROOMS[rid], points: n, energyMean: +(eSum / Math.max(1, n)).toFixed(3),
       idealMean: +(idealSum / Math.max(1, n)).toFixed(3), ratio: +ratio.toFixed(3), minRatio: worst === Infinity ? null : +worst.toFixed(3)}
     if (n && ratio < .75) out.ok = false
+    if (n && worst < .75) out.ok = false
   }
-  // qa5's two reference points (master and guest floor at the slab).
+  // qa5's two reference points (master and guest floor at the 4.44 m plane).
   for (const [name, rid, x, z] of [['master', 4, 9.6, -17.4], ['guest', 11, 20.0, 6.0]]) {
     const inner = shaderIndoorAt(x, 4.44, z)
     const b = gridCellIndex(x, 4.44, z)
     let e = 0
     for (let j = 0; j < GRID.slots; j++) { const id = grid.bins[b * GRID.slots + j]; if (id === 65535) break; e += lightEnergyAt(lights[id], x, 4.44, z, inner) }
-    // Reference: the same point 7 cm above the floor (cell y = 5, a single-room cell).
+    // Reference: the same point 7 cm above the floor. With y origin -3.10
+    // both points are in cell y = 5, the single-room cell that holds the floor.
     const innerUp = shaderIndoorAt(x, 4.51, z), bUp = gridCellIndex(x, 4.51, z)
     let eUp = 0
     for (let j = 0; j < GRID.slots; j++) { const id = grid.bins[bUp * GRID.slots + j]; if (id === 65535) break; eUp += lightEnergyAt(lights[id], x, 4.51, z, innerUp) }
@@ -928,14 +938,21 @@ export function audit(opts = {}) {
     check('grid.noForeignInteriorInRoom', newMetrics.foreignInteriorSelected === 0, {count: newMetrics.foreignInteriorSelected, cells: newMetrics.foreignInteriorCells})
     const roomsFit = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15]
     check('grid.smallRoomsNoOwnPush', roomsFit.every(r => rooms[r].ownPushedMax === 0), Object.fromEntries(roomsFit.map(r => [r, rooms[r].ownPushedMax])))
-    // Slab cells (y = 4, spanning 3.00-4.50) must carry the upper room's own
-    // lights, and the upper floor must get at least 75% of its own-room
-    // energy; the two reviewed points (master/guest floor) must match the
-    // single-room cell just above them.
-    const slabRooms = {}
-    for (const [id, room] of Object.entries(rooms)) if (room.slabCells) slabRooms[id] = {slabCells: room.slabCells, withOwn: room.slabCellsWithOwn, ownSelectedMin: room.slabOwnSelectedMin, ownSelectedMean: room.slabOwnSelectedMean}
-    check('grid.slabUpperLights', Object.values(slabRooms).every(r => r.withOwn === r.slabCells && r.ownSelectedMin >= 1), slabRooms)
+    // The y origin at -3.10 must keep the 4.44 m upper floor in a cell with
+    // no lower-only room. Any cell containing rooms from both storeys (or
+    // dropping an own light from such a cell) fails, as does an upper room
+    // that loses own lights in a wall-adjacent multi-room cell. The upper
+    // floor must reach 75% of its own-room+outdoor ideal both on average and
+    // at the worst sampled point.
+    check('grid.noCrossFloorCells', newMetrics.crossFloorCells === 0, {cells: newMetrics.crossFloorCells})
+    check('grid.noCrossFloorOwnDrop', newMetrics.crossFloorOwnDropped === 0,
+      {dropped: newMetrics.crossFloorOwnDropped, cells: newMetrics.crossFloorOwnDroppedCells})
+    const upperOwn = [4, 9, 10, 11, 12]
+    check('grid.upperRoomsNoOwnPush', upperOwn.every(r => rooms[r].multiOwnPushedMax === 0),
+      Object.fromEntries(upperOwn.map(r => [r, rooms[r].multiOwnPushedMax])))
     check('grid.upperFloorLight', upper.ok, {rooms: upper.rooms, points: upper.points})
+    check('grid.upperFloorMin', Object.values(upper.rooms).every(r => r.minRatio == null || r.minRatio >= .75),
+      Object.fromEntries(Object.entries(upper.rooms).map(([id, r]) => [id, r.minRatio])))
     check('lounge.downlights=10', loungeDown.length === 10 && lounge.lensMatched === 10, {downlights: loungeDown.length, matched: lounge.lensMatched})
     check('lounge.noGhostLights', lounge.ghosts.length === 0, {count: lounge.ghosts.length, ghosts: lounge.ghosts})
     check('lounge.noCoincidentLights', lounge.coincidentPairs.length === 0, {pairs: lounge.coincidentPairs})

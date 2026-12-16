@@ -127,15 +127,15 @@ export class Bed {
   // `mirrored` swaps the diagonal for a back shell whose grid is built
   // with emit(1-u,...). Mirroring u reverses the physical u direction, so
   // the same local diagonal becomes the opposite diagonal in world space.
-  // Matching the front diagonal keeps the two thin shells parallel; the
-  // swapped order also preserves the downward winding/normal.
+  // Matching the front diagonal keeps the two thin shells parallel; both
+  // mirrored triangles share that A-D diagonal and keep the downward winding.
   patch(n,m,emit,mirrored=false){
     const first=this.xyz.length/3
     for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
       emit(i/n,j/m)
       if(i===n||j===m)continue
       const a=first+j*(n+1)+i,b=a+n+1
-      if(mirrored)this.indices.push(a,a+1,b+1,a,b,b+1)
+      if(mirrored)this.indices.push(a,a+1,b+1,a,b+1,b)
       else this.indices.push(a,a+1,b,b,a+1,b+1)
     }
   }
