@@ -28,8 +28,12 @@ inline float indoorAt(float3 p){
 }
 inline float3 irradiance(float3 p,float3 n,float inside,constant Frame &f){
     float dx=p.z< -11.35f?(-11.35f-p.z):p.z>18.6f?(p.x<12.56f?p.z-18.6f:min(p.x-15.66f,26.02f-p.z)):p.x-15.66f;
-    float3 sky=hemispheric(n)*f.climate.z*f.skyTint.rgb;
-    float3 outside=sky*.564f+warmLED*.043f*f.climate.w;
+    // New target: ambient sky fill is cooler than the olive/warm ground and
+    // foliage read; keep the blue in the sky shader, trim it in the fill.
+    float3 sky=hemispheric(n)*f.climate.z*f.skyTint.rgb*float3(1.f,1.f,.86f);
+    // 042: cool sky fill gives up ground to the practicals; the wet-stone
+    // terrace and the room read warm instead of grey-blue.
+    float3 outside=sky*.52f+warmLED*.075f*f.climate.w;
     float side=saturate(dot(n,breakDirection)*.82f+.18f);
     outside+=float3(.139f,.183f,.245f)*side*f.climate.z*skyBreakPower(f)*f.skyTint.rgb;
     float window=exp(-.48f*max(0.f,dx));
@@ -37,13 +41,13 @@ inline float3 irradiance(float3 p,float3 n,float inside,constant Frame &f){
     // energy than the stone surfaces of the kitchen and gallery.
     float upper=smoothstep(4.18f,4.56f,p.y);
     float lined=upper*(1.f-smoothstep(16.f,19.f,p.z));
-    float3 bounce=mix(float3(.318,.211,.139),float3(.237,.158,.098),lined);
-    float3 interior=sky*(.094f+.284f*window)+bounce*f.climate.w;
+    float3 bounce=mix(float3(.285,.188,.112),float3(.205,.132,.078),lined);
+    float3 interior=sky*(.055f+.165f*window)+bounce*f.climate.w;
     // A grazing cool fill only at the window reveals and on the faces
     // turned towards them. Preserve warm practical lights deeper inside.
     float3 opening=p.z< -11.35f?float3(0,0,1):
         p.z>18.6f&&p.x<12.56f?float3(0,0,-1):float3(-1,0,0);
-    interior+=window*(.041f+.124f*saturate(dot(n,opening)))*float3(.41f,.752f,1.13f)*f.climate.z*f.skyTint.rgb;
+    interior+=window*(.015f+.045f*saturate(dot(n,opening)))*float3(.41f,.752f,1.13f)*f.climate.z*f.skyTint.rgb;
     return mix(outside,interior,inside)+f.air.x*coldSun*(.86f-.48f*inside);
 }
 inline float visibility(instance_acceleration_structure tree,float3 p,float3 d,float maxd){
@@ -313,6 +317,7 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
     float4 dye=((1.f-bc.x-bc.y)*float4(a.dye)+bc.x*float4(b.dye)+bc.y*float4(c.dye))/255.f;
     float3 color=linearize(dye.rgb);
     float3 add=0.f;
+    float leafSheen=0.f;
     float fx=float(a.fx.x);
     float lod=clamp(log2(max(1.f,(distance(f.eye.xyz,origin)+hit.distance)*963.f*f.viewport.w)),.0f,5.f);
     if(fam==0 || fam==3){
@@ -341,10 +346,18 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
         float layer=float(a.aux.w);
         float back=layer==2.f?1.f:(layer==3.f?.35f:1.f-smoothstep(-.29f,.29f,dot(safeUnit(rawN),n)));
         float3 stable=(1.f-bc.x-bc.y)*float3(a.p)+bc.x*float3(b.p)+bc.y*float3(c.p);
-        color=reflectedLeafWet(a,dye,st,lod,back,stable,n,env,f);
+        // The wet path returns (rgb, weather-side water-film sheen); the
+        // sheen is added as emission below, like the raster cuticle.
+        float4 lw=reflectedLeafWet(a,dye,st,lod,back,stable,n,d,w,env,f);
+        color=lw.rgb;
+        leafSheen=lw.a;
     }
     if(fam==10){color=float3(.018);if(k==1)add=warmLED*4.84f*f.climate.w;}
     float3 light=irradiance(w,n,indoorAt(w),f);
+    // Round50 A03: reflected foliage ambient carries a mild yellow-green
+    // cast (the global sky fill already trims blue; keep this gentle so
+    // glass/pool leaves match the clump instead of over-saturating).
+    if(fam==4u)light*=float3(1.f,1.025f,.90f);
     uint base=lightBin(w);
     for(uint j=0;j<5;j++){
         uint id=scene.cell[base+j];if(id>=f.stats.y)break;
@@ -374,6 +387,12 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
         // The broadened film lobe stands in for sub-pixel beads here.
         float film=wet*smoothstep(.12f,.72f,exposed);
         add+=sky*(glint+.55f*film)*exposed*wet;
+        // Same weather-side film sheen as floraCuticle (064 QA-L-04), so a
+        // leaf seen in glass or pool water keeps its highlights. Only
+        // family-4 blades return a non-zero value (palms excluded).
+        // New target 064: wet-leaf highlights are yellow-green, not cyan;
+        // mirror Botany.floraCuticle's emission tint (A03). Keep strength.
+        if(leafSheen>0.f)add+=floraSheen*leafSheen*(f.climate.z*f.skyTint.rgb+f.air.x);
     }
     if(fromPool && poolNarrow<1.f){
         // A cove diffuser or lamp bulb fills only part of the pool's rough
@@ -442,6 +461,9 @@ kernel void illuminate(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buff
     float3 offset=w+N*clamp(length(f.eye.xyz-w)*.000094f,.0016f,.0077f);
     float3 F0=mix(float3(.039),albedo,metal);
     float3 key=irradiance(w,N,inner,f);
+    // Round50 A03: mild yellow-green foliage ambient (the global sky fill
+    // already trims blue); direct warm lamps and map fill untouched by hue.
+    if(group==4u)key*=float3(1.f,1.025f,.90f);
     float3 specular=0.f;
     float3 rayDir=reflect(-V,N);
     float rim=fresnel(saturate(dot(N,V)));
@@ -674,7 +696,10 @@ kernel void illuminate(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buff
                   // The narrow uprights and cap mask part of the diffuser.
                   transmission+=visible*(wall*reach)*.65f*(ratio-1.f);
               }
-              float3 incident=warmLED*(energy*transmission);
+              // 042/terrace: practicals carry more of the interior and the
+              // garden light pools; path lamps (profile 2) drive the wet stone.
+              float warmGain=bulb.power.x==2.f?1.28f:1.18f;
+              float3 incident=warmLED*(energy*transmission*warmGain);
               direct+=incident;
               if(!backlit){
                   float radius2=bulb.power.y*bulb.power.y;
@@ -688,7 +713,7 @@ kernel void illuminate(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buff
            // support-weighted ambient fill estimated from the tested lights.
            if(conservative && untested>0.f){
               float fill=min(estimate,.55f)*(.35f+.65f*support);
-              direct+=warmLED*(untested*fill);
+              direct+=warmLED*(untested*fill*1.18f);
            }
            // Only tighten the indirect fill where a blocker is physically
            // within 11.5 cm. Leave emitters and their reflections untouched.

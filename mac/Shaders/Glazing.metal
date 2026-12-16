@@ -126,7 +126,7 @@ kernel void film(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buffer(1)]
                 float clear=visibility(tree,exitPoint+N*.002f,R,120.f);
                 if(clear>.0f){
                     float3 high=normalize(float3(R.x,max(R.y,.18f),R.z));
-                    ref+=horizonLight(high,f,env,.37f,false)*(lift*clear*1.35f);
+                    ref+=horizonLight(high,f,env,.37f,false)*(lift*clear*1.55f);
                 }
             }
         }

@@ -203,18 +203,37 @@ inline float terraceGlint(float3 n,float3 v,float3 l,float range,float rough,flo
     float bank=smoothstep(.000046f,.00032f,dot(n.xz,n.xz));
     float width=1.f+oblique*(.83f*smoothstep(.32f,.81f,nl)+film*(.46f*bank-.22f));
     // The opal diffuser stands above the flagstones. Beyond the point
-    // mirror the reflected ray leaves the stone higher than the lamp, so
-    // the image lengthens toward the viewer: widen only that along-track
-    // mismatch, and let the far tail carry the post energy that the point
-    // mirror drops. The cross-track width is unchanged, so the streak
-    // stays narrow enough to break on mortar and relief instead of
-    // becoming a broad sheen.
-    float stretch=smoothstep(.07f,.235f,reflected.y-l.y);
-    float2 q=float2(crossTrack,.62f*(reflected.y-l.y))/
-             float2(width*(.016f+.032f*blur+.027f*footprint)*(1.f+.5f*stretch),
-                    .22f+.09f*blur+.081f*footprint);
+    // mirror the reflected ray leaves the stone lower than the lamp, so
+    // the near/mid streak only gets a small widening and keeps the energy
+    // of the reference; the far end — where the point mirror has already
+    // dropped the post — is carried by a separate shallow tail that the
+    // flagstone lean breaks into small separate glints toward the viewer.
+    float dy=reflected.y-l.y;
+    float widen=smoothstep(.06f,.26f,dy);
+    // Restore the near/mid post energy that the first build13 pass removed
+    // (lamp foot fell from 9.75% to 6.83%). The stretched lobe carries the
+    // foot and mid rows back to about four-fifths of the earlier streak,
+    // without the 2.5x gain that over-brightened them before. Amplitudes
+    // are scaled for the a08 warm-light path (+28% path lamps): a19 alone
+    // uses mix(4.75,1.60) and far 1.60; together use these lower values.
+    float stretch=smoothstep(.07f,.235f,dy);
+    float2 q=float2(crossTrack,.68f*dy)/
+             float2(width*(.016f+.032f*blur+.027f*footprint)*(1.f+.45f*widen),
+                    .19f+.09f*blur+.081f*footprint);
     float lobe=1.f/(1.f+dot(q,q));
-    return gate*mix(4.6f,1.52f,blur)*(distribution/width)*lobe*lobe*(1.f+1.5f*stretch);
+    // Far tail. The previous lean gate keyed on dot(n.xz,l.xz) was zero on
+    // the viewer side of the mirror, so rows 520+ stayed dark. Break the
+    // tail with a deterministic per-flag ripple pick instead, so separate
+    // glints appear toward the leaf edge instead of one continuous column.
+    float tail=smoothstep(.20f,.26f,dy);
+    float2 qf=float2(crossTrack,.56f*dy)/
+              float2(width*(.016f+.032f*blur+.027f*footprint)*(1.f+.10f*widen),
+                     .42f+.09f*blur+.081f*footprint);
+    float far=1.f/(1.f+dot(qf,qf));
+    float pick=fract(dot(n.xz,float2(23.7f,19.1f))+range*.173f);
+    float breakUp=smoothstep(.40f,.60f,pick);
+    float factor=gate*mix(3.32f,1.12f,blur)*(distribution/width);
+    return factor*(lobe*lobe*(1.f+1.40f*stretch)+1.12f*far*far*tail*breakUp);
 }
 
 inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture2d<float> slate){

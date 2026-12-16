@@ -318,12 +318,11 @@ kernel void luminous(constant Frame &f [[buffer(0)]],
 // a numeric check use the same curve.
 inline float3 filmResponse(float3 c){
     // Soft toe: quadratic from black (zero slope at 0) joining the linear
-    // response with unit slope at .003. It lands at .0015 there, so linear
-    // values above the toe sit .0015 lower (a deliberate seated black of
-    // about 2-5 display codes, not an identity match); the black point
-    // stays at zero.
-    float3 toe=clamp(c,0.f,.003f);
-    c=max(0.f,c-.003f)+toe*toe*(1.f/.006f);
+    // response with unit slope at .016. It seats the black at .008 linear
+    // (~2 display codes) and deepens the bottom ~30 display codes, matching
+    // the final target's high-dynamic shadow floor; the black point stays 0.
+    float3 toe=clamp(c,0.f,.006f);
+    c=max(0.f,c-.006f)+toe*toe*(1.f/.012f);
     float peak=max(max(c.x,c.y),c.z);
     // Unit slope at a .60 knee, then a long 1-1/(1+t) shoulder. The old
     // t*(1+.5t) tail reached .998 by c=8, flattening cloud breaks, orange
@@ -365,7 +364,25 @@ kernel void develop(constant Frame &f [[buffer(0)]],
         bloom+=s*(.0094f-.00089f*j);
     }
     c=(c*f.lens.x+bloom)*(1.f-.102f*dot(uv-.5f,uv-.5f));
-    c=displaySRGB(saturate(filmResponse(c)));
+    // Imaging trim for the final target (round50 A27; see a27-film-audit.md).
+    // Rollback-able constants: +0.21 EV exposure, the seated train above,
+    // and a luminance-weighted print chroma boost that leans on shadows and
+    // midtones and rolls off toward white so cloud gaps, orange lampshades
+    // and pool glints keep their hue. Luma-preserving, no spatial masks.
+    constexpr float printExposure=1.10f;
+    constexpr float printSaturation=.17f;
+    constexpr float printShadowSaturation=.06f;
+    c=displaySRGB(saturate(filmResponse(c*printExposure)));
+    float lum=luminance(c);
+    float chroma=1.f+printSaturation*(1.f-smoothstep(.55f,.92f,lum))
+                    +printShadowSaturation*(1.f-smoothstep(.10f,.35f,lum));
+    c=float3(lum)+(c-float3(lum))*chroma;
+    float maxChannel=max(c.x,max(c.y,c.z));
+    if(maxChannel>.985f){
+        float k=(.995f-lum)/max(maxChannel-lum,1e-4f);
+        c=float3(lum)+(c-float3(lum))*k;
+    }
+    c=saturate(c);
     c+=(hash21(float2(id))-.5f)/255.f;
     dst.write(float4(c,1),id);
 }

@@ -155,12 +155,12 @@ fragment half4 rainRingFragment(RainRing i [[stage_in]],constant Frame &f [[buff
     float2 crossWind=float2(-f.weather.y,f.weather.x);
     float streak=sin(dot(i.offset,f.weather.xy)*43.f+age*7.1f+i.state.w*17.f)
                 *sin(dot(i.offset,crossWind)*31.f-age*4.3f+i.state.w*9.f);
-    float broken=.82f+.18f*smoothstep(-.46f,.32f,streak);
+    float broken=.78f+.22f*smoothstep(-.46f,.32f,streak);
     float glint=max(0.f,crest)*(.036f+.964f*arc*broken)*decay*impulse;
     // Concentrate the explicit lip on heavy drops and let their arc survive
     // past the old .257 s cutoff; light drops keep low contrast.
     float rimLife=1.26f-.98f*smoothstep(.049f+.085f*big,.257f+.18f*big,age);
-    float rim=glint*(.30f+.70f*i.state.w)*(.50f+.50f*big)*rimLife;
+    float rim=glint*(.30f+.70f*i.state.w)*(.40f+.60f*big)*rimLife;
     return half4(half2(slope),half(dot(slope,slope)),half(rim));
 }
 inline float4 rainSample(float2 xz,texture2d<float> rings) {
@@ -265,7 +265,7 @@ inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2
     float facing=max(0.f,-dot(slope,source));
     float foam=smoothstep(.09f,.36f,r.z)*strength;
     float glints=side*(.012f*unresolved+.34f*facing+.009f*foam);
-    glints+=r.w*(.86f+.14f*resolved)*strength*(pool?.52f:.19f)*(.12f+.88f*side);
+    glints+=r.w*(.75f+.25f*resolved)*strength*(pool?.52f:.19f)*(.12f+.88f*side);
     glints*=.43f+.81f*grazing;
     // Low daylight leaves the sky term almost black; the same arcs and foam
     // are lit by the lamps instead, through one broad warm fill shared with
@@ -275,7 +275,7 @@ inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2
         // Keep a smaller refracted share for top-down views and hand the
         // grazing share to the deferred reflection (properties.w), where
         // Fresnel weights it instead of extinguishing it with (1-Fresnel).
-        s.emission+=ringLight*glints*1.10f;
+        s.emission+=ringLight*glints*1.02f;
         s.coat=saturate(glints);
     }else{
         s.emission+=ringLight*glints*.54f;
@@ -383,7 +383,7 @@ inline void rainTrace(float3 p,float3 v,float radius,float exposure,float energy
     }
     b.traces[id]={a,z,beam,light};
 }
-inline void rainStreak(float3 p,float3 v,float size,float gate,float touch,
+inline void rainStreak(float3 p,float3 v,float size,float gate,float touch,float layer,
                       constant Frame &f,thread const RainBatch &b) {
     float range=distance(p,f.eye.xyz);
     // A tall sensor resolves more than one trace per distant pixel.
@@ -393,20 +393,31 @@ inline void rainStreak(float3 p,float3 v,float size,float gate,float touch,
     // term only adds the extra sub-pixel rows a high sensor can resolve, so
     // far drops below pixel size still lengthen and dim into a local veil at
     // 720p/1080p instead of staying identical to the near streaks.
-    float tall=.34f+.66f*smoothstep(816.f,1490.f,f.viewport.y);
+    float tall=.78f+.22f*smoothstep(816.f,1490.f,f.viewport.y);
     float above=smoothstep(-.17f,.19f,(p.y-f.eye.y)/max(.05f,range));
+    // 095: close drops against the sky read as short, sparse near streaks;
+    // the same range seen low over the pool keeps its near response. The
+    // far curtain turns into a longer, dimmer local veil (stronger at 4K
+    // where the sensor resolves the extra rows).
+    float near=1.f-smoothstep(2.0f,7.0f,range);
+    float skyNear=layer*near*smoothstep(.05f,.42f,above);
     float farLayer=tall*smoothstep(2.4f,11.5f,range)*(.37f+.63f*above);
     float storm=smoothstep(.53f,1.44f,f.climate.x);
     float shutter=(.0105f+.0134f*size)*mix(.43f,1.f,smoothstep(.7f,5.f,range));
     shutter*=1.f+.18f*storm;
+    // Keep the far shutter within the room-bounds envelope (far<=1 uses
+    // the tested .21+.226*size); tall only raises the far layer at 720p
+    // where it used to be .34 of the envelope.
     shutter*=1.f+farLayer*(.21f+.226f*size);
+    shutter*=1.f-.22f*skyNear;
     float exposure=shutter-touch;
     if(exposure<.00025f)return;
     float strength=gate*(.116f+.235f*size*size)*smoothstep(0.f,.003f,exposure);
     strength*=.87f+.40f*storm;
     // Thin, distant traces need enough integrated energy to survive the
     // temporal pass. Close drops keep their own finite projected diameter.
-    strength*=(.84f+.47f*smoothstep(2.4f,12.f,range))*(1.f-.35f*farLayer);
+    strength*=(.84f+.47f*smoothstep(2.4f,12.f,range))*(1.f-.52f*farLayer);
+    strength*=(1.f-.34f*skyNear);
     rainTrace(p,v,.00054f+.00097f*size,exposure,strength,false,f,b);
 }
 // Height of the real surface below a falling drop. Mirrors estate.js and
@@ -482,7 +493,7 @@ inline void rainVolume(uint id,uint stratum,constant Frame &f,thread const RainB
     float veil=smoothstep(14.f,34.f,range);
     float weight=fine?.63f*band*band:.98f*band;
     weight*=(1.f-.31f*veil*saturate(f.environment.z))*(.82f+.28f*smoothstep(.8f,4.6f,range));
-    rainStreak(p,velocity,size,gate*sqrt(rain)*weight,0.f,f,b);
+    rainStreak(p,velocity,size,gate*sqrt(rain)*weight,0.f,1.f,f,b);
 }
 
 inline float rainTeeth(float r,float size){return 4.f+floor(7.f*fract(7.73f*r+.31f*size));}
@@ -542,7 +553,7 @@ inline void rainContact(device const float *s,constant Frame &f,thread const Rai
         float3 p=target+min(0.f,coming.age)*v;
         float gate=coming.energy*(1.f-smoothstep(.12f,.286f,-coming.age));
         gate*=(.84f+.32f*smoothstep(-.041f,0.f,coming.age))*rainBand(target,f);
-        rainStreak(p,v,coming.size,gate,max(0.f,coming.age),f,b);
+        rainStreak(p,v,coming.size,gate,max(0.f,coming.age),0.f,f,b);
     }
     float age=ev.age;
     size=ev.size;
@@ -699,7 +710,7 @@ inline void rainEave(device const float *s,constant Frame &f,thread const RainBa
         float3 velocity=v+tauDrop*g;
         if(t<.19f)rainTrace(p,velocity,.0027f*size,min(t,.009f),
             gate*start*.66f*(1.f-smoothstep(.05f,.19f,t)),true,f,b);
-        rainStreak(p,velocity,size,gate*1.32f*start,max(0.f,dt),f,b);
+        rainStreak(p,velocity,size,gate*1.32f*start,max(0.f,dt),0.f,f,b);
     }
     if(dt<=0.f || rainInside(p))return;
     if(dt<.074f)

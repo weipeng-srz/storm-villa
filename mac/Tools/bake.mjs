@@ -278,7 +278,7 @@ const report={
   wind:null,
   cull:{groups:0,singleSidedTriangles:0,doubleSidedTriangles:0,closedOutward:0,closedInverted:0,closedZeroVolume:0,open:0,forcedTwoSided:0,mixedQuads:0,negativeScaleMeshes:0,byGroup:[]}
 }
-let trianglesDropped=0,sourceDropped=0,roundedDropped=0,zeroNormalsReplaced=0,negativeScaleMeshes=0
+let trianglesDropped=0,sourceDropped=0,roundedDropped=0,zeroNormalsReplaced=0,negativeScaleMeshes=0,interiorDoubleSided=0
 let singleSidedTriangles=0,doubleSidedTriangles=0,classifiedDoubleSided=0,closedOutward=0,closedInverted=0,closedZeroVolume=0,openTris=0,forcedTwoSided=0,mixedQuads=0,cullGroups=0
 
 for(const {m,family,rig,clear,variant} of entries){
@@ -440,27 +440,46 @@ for(const {m,family,rig,clear,variant} of entries){
   if(worldRounded>roundedLimit)fail(`${name}: ${worldRounded} triangles collapse only after the float32 world translate (limit ${roundedLimit}); check thin rounded boxes or set CAPE_BAKE_MAX_ROUNDED_DEGENERATE`)
   if(dropped){trianglesDropped+=dropped;sourceDropped+=sourceDegenerate;roundedDropped+=worldRounded}
   let ib,cullRuns=null,cull=0
+  const label=m.name||(['Wet paving','Masonry','Interior','Slate'][family]??'Fixture')
+  // 023: tag batches that belong to one room so the camera pass can filter
+  // rooms by visible openings; -1 keeps shared structure always drawn.
+  const bounds=[box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z]
+  const room=family===2?batchRoomId(label,bounds,family):-1
   if(cullFamily){
     if(!kept.length)fail(`${name}: all triangles are degenerate`)
-    const result=classifyCull(name,family,n,f32,kept,codeLocal)
-    cullRuns=result.cullRuns;cull=result.cull
-    if(cull)cullGroups++
-    singleSidedTriangles+=result.stats.single
-    doubleSidedTriangles+=cull?result.stats.double:0
-    classifiedDoubleSided+=result.stats.double
-    closedOutward+=result.stats.closedOutward
-    closedInverted+=result.stats.closedInverted
-    closedZeroVolume+=result.stats.closedZeroVolume
-    openTris+=result.stats.open
-    forcedTwoSided+=result.stats.forcedTwoSided
-    mixedQuads+=result.stats.mixedQuads
-    report.cull.byGroup.push({name,family,rig,verts:n,tris:result.stats.triangles,cull:cull?1:0,
-      single:result.stats.single,double:result.stats.double,runs:cullRuns,
-      closedOutward:result.stats.closedOutward,closedInverted:result.stats.closedInverted,
-      closedZeroVolume:result.stats.closedZeroVolume,open:result.stats.open,
-      forcedTwoSided:result.stats.forcedTwoSided,mixedQuads:result.stats.mixedQuads})
-    ib=new Uint32Array(result.order.length)
-    for(let i=0;i<result.order.length;i++)ib[i]=nv+result.order[i]
+    if(room>=0){
+      // Interior room shell: the camera is inside the closed volume, so
+      // back-face culling would remove the walls facing the viewer (the
+      // batch8 dark-interior regression). Keep the source order and draw the
+      // whole group double-sided; only exterior shells may carry cullRuns.
+      ib=new Uint32Array(kept.length)
+      for(let i=0;i<kept.length;i++)ib[i]=nv+kept[i]
+      const tris=kept.length/3
+      classifiedDoubleSided+=tris
+      interiorDoubleSided+=tris
+      report.cull.byGroup.push({name,family,rig,verts:n,tris,cull:0,interior:1,single:0,double:tris,runs:null,
+        closedOutward:0,closedInverted:0,closedZeroVolume:0,open:0,forcedTwoSided:0,mixedQuads:0})
+    }else{
+      const result=classifyCull(name,family,n,f32,kept,codeLocal)
+      cullRuns=result.cullRuns;cull=result.cull
+      if(cull)cullGroups++
+      singleSidedTriangles+=result.stats.single
+      doubleSidedTriangles+=cull?result.stats.double:0
+      classifiedDoubleSided+=result.stats.double
+      closedOutward+=result.stats.closedOutward
+      closedInverted+=result.stats.closedInverted
+      closedZeroVolume+=result.stats.closedZeroVolume
+      openTris+=result.stats.open
+      forcedTwoSided+=result.stats.forcedTwoSided
+      mixedQuads+=result.stats.mixedQuads
+      report.cull.byGroup.push({name,family,rig,verts:n,tris:result.stats.triangles,cull:cull?1:0,
+        single:result.stats.single,double:result.stats.double,runs:cullRuns,
+        closedOutward:result.stats.closedOutward,closedInverted:result.stats.closedInverted,
+        closedZeroVolume:result.stats.closedZeroVolume,open:result.stats.open,
+        forcedTwoSided:result.stats.forcedTwoSided,mixedQuads:result.stats.mixedQuads})
+      ib=new Uint32Array(result.order.length)
+      for(let i=0;i<result.order.length;i++)ib[i]=nv+result.order[i]
+    }
   }else{
     if(!outLen)fail(`${name}: all triangles are degenerate`)
     ib=out.subarray(0,outLen)
@@ -471,12 +490,8 @@ for(const {m,family,rig,clear,variant} of entries){
     fs.writeSync(deformFile,wb)
     leafCount+=n
   }
-  const label=m.name||(['Wet paving','Masonry','Interior','Slate'][family]??'Fixture')
-  // 023: tag batches that belong to one room so the camera pass can filter
-  // rooms by visible openings; -1 keeps shared structure always drawn.
-  const bounds=[box.min.x,box.min.y,box.min.z,box.max.x,box.max.y,box.max.z]
   const group={leaves:m.userData.leafCount,trees:m.userData.treeCount,name:label,family,rig,clear,
-    room:batchRoomId(label,bounds,family),
+    room,
     first:ni,count:ib.length,base:n,lo:box.min.toArray(),hi:box.max.toArray()}
   if(cull){group.cull=1;group.cullRuns=cullRuns}
   groups.push(group)
@@ -531,6 +546,7 @@ if(windMeta){
   report.wind={...windMeta,bytes:deformSize,legacyReadBytesPerFrame:leafCount*48,packedReadBytesPerFrame:leafCount*32,savedBytesPerDirtyVertex:16,fullDirtySaving:leafCount*16}
 }
 report.cull.groups=cullGroups
+report.cull.interiorDoubleSidedTriangles=interiorDoubleSided
 report.cull.singleSidedTriangles=singleSidedTriangles
 report.cull.doubleSidedTriangles=doubleSidedTriangles
 report.cull.classifiedDoubleSidedTriangles=classifiedDoubleSided

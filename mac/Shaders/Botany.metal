@@ -2,6 +2,12 @@
 // match the normalized buffers emitted by the offline plant generators.
 // Bottom-left atlas origin, unorm RGB. The main light pass expects linear RGB.
 
+// Wet foliage catches the cloud break through a green-yellow film, not a
+// cold white mirror: the final target reads RGB (45,66,38) on the leaf clump
+// (B well under G), so the same constant feeds the raster sheen, the
+// reflected sheen and the Light add-back.
+constant float3 floraSheen=float3(.82f,.94f,.66f);
+
 inline void animateBotany(thread VertexOut &i, constant Frame &f) {
     float clock = f.eye.w;
     // The swept forest bounds are derived for rain<=2 (Forest.Pose clamps
@@ -412,6 +418,10 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
                              + .22f * pore + .07f * individual);
     float wet = rain * weather * filmShare
               * (1.f - .42f * lower - .16f * rim) * (1.f - .60f * damage);
+    // How much of the blade sits on the weather side. The wet film and the
+    // water-fed pigment follow this gate, while blades folded into the lee
+    // keep a deeper green and their own wet absorption.
+    float side = smoothstep(.28f, .94f, weather);
     float sheet = smoothstep(.274f, .92f, wet) * (.637f + .363f * pore);
     // A thin film still follows the fine texture of the leaf. Only
     // coalesced water in troughs makes a smooth continuous reflector.
@@ -427,6 +437,30 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
     s.rough = clamp(mix(dry, film, sheet) + .102f * relief, .202f, .87f);
     s.coat = saturate(.047f + .079f * wax + (.196f + .124f * wax + .371f * pooled) * wet
                     - .046f * lower - .034f * relief + broad * wet * (.132f * pooled - .072f));
+    // A water film on the weather side mirrors the open sky. A broad lobe
+    // reads as a wet sheet at arm's length instead of isolated sparkles,
+    // and the near falloff keeps the sheen on the enclosing foreground.
+    // Palms and the lee get no film light, so the clump gains highlight
+    // separation without lifting its shaded interior or the palm stands.
+    float3 viewW = safeUnit(f.eye.xyz - i.w);
+    float3 mirror = reflect(-viewW, s.normal);
+    float skyUp = saturate(.5f + .5f * mirror.y);
+    // A somewhat broader band than the first pass, so the mid-bright
+    // blades enter the highlight tail too, but still narrow enough to keep
+    // the clump's shaded interior from lifting.
+    // Build17 calibration: the cloud band and grazing rim were still too
+    // broad/bright (P95 109 / >90 13.7% / contrast 17.4 vs target 99 / 10.6%
+    // / 12.9). Narrow both lobes and cut the tail weight so only the
+    // cloud-aligned top ~10% stays hot.
+    float cloud = powr(saturate(dot(mirror, breakDirection)), 4.f);
+    float grazing = powr(saturate(1.f - dot(s.normal, viewW)), 3.f);
+    float closeW = 1.f - smoothstep(4.5f, 9.5f, distance(i.w, f.eye.xyz));
+    float broadBlade = step(.5f, abs(i.dye.x * 255.f - 6.f));
+    float sheen = wet * side * broadBlade * (.62f * windward + .38f * exposed)
+                * (1.f - .55f * lower)
+                * (.034f * skyUp * skyUp + .28f * cloud + .22f * grazing)
+                * (.2f + .8f * closeW);
+    s.emission += floraSheen * sheen * (f.climate.z * f.skyTint.rgb + f.air.x);
     // Integrate the two lips of the blade over one pixel. Keep geometry
     // coverage for Film, but broaden glints and pass more light through
     // the thin margin even when both edges land in the same footprint.
@@ -454,10 +488,21 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
                           * (1.f - .50f * damage), .11f, .843f);
     // Apply water absorption once. Occlusion belongs to the contact term
     // below and the shared visibility rays, not another dark pigment layer.
-    float absorption = (.58f * rain + .42f * wet) * (.207f + .089f * basal + .039f * worn);
+    // The final target leaf clump is brighter and much more yellow-green
+    // than the cold build13 pass (and the first dark rollback): a little
+    // less water absorption and a G-forward, B-cut cuticle tint. The
+    // ambient lift in Light.illuminate carries the rest of the exposure so
+    // dry blades follow the same hue. The weather gate keeps the exposed/lee
+    // separation but no longer crushes the whole clump.
+    // Build17 calibration: the lee/inner blades were crushed and the mid
+    // tones lacked red (G/R 1.62 vs target 1.46, dark p10-25 R -7). Relax
+    // the side gate on absorption/albedo so inner blades lift, and move the
+    // cuticle tint red-forward, blue-down (R +8.7%, G +1.4%, B -9.7%).
+    float absorption = (.58f * rain + .42f * wet) * (.195f + .084f * basal + .037f * worn)
+                     * mix(1.03f, .96f, side);
     float interlayer = smoothstep(.27f, .96f, access);
-    s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.015f,1.051f,.786f)
-              * mix(1.f, .816f + .184f * interlayer, rain);
+    s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.12f,1.09f,.65f)
+              * mix(1.f, .816f + .184f * interlayer, rain) * mix(.95f, 1.07f, side);
     // The baked exposure estimates crowding towards the stem. On a leaf
     // arching clear of the crown, reserve most of the occlusion for the
     // actual light rays. Folds on its underside retain the contact shade.

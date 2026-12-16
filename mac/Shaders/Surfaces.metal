@@ -60,9 +60,13 @@ inline float3 bumpStone(texture2d<float> map,float2 st,float2 span,float3 N,floa
 // over the pixel footprint and fold it into roughness instead of dropping
 // the detail, so the GGX lobe widens and keeps its energy (the material
 // does not simply become matte). Called once on the final G-buffer normal.
-inline float surfaceRoughness(float3 normal,float rough,uint family){
+inline float surfaceRoughness(float3 normal,float rough,uint family,uint code){
     // Water and sea carry their own capillary variance and reflection model.
-    if(family==8u||family==9u)return rough;
+    // Glazed porcelain (room family, porcelain code 5) already folds its
+    // pinhole and facet tilt into roughness in House.metal; folding the same
+    // micro-normal variance in a second time only dulls the glaze highlight.
+    // Wet stone, metal and leaves keep the unresolved-variance path (036).
+    if(family==8u||family==9u||(family==2u&&code==5u))return rough;
     float3 u=safeUnit(normal);
     float3 dx=dfdx(u),dy=dfdy(u);
     // For a unit normal |dn| is the local tilt in radians. A square pixel

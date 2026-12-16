@@ -43,7 +43,10 @@ const leatherUse={
   ],
   'Sea suite':[
     [13.612,.50,-13.002,.34,.10,.32,.7],[13.626,.78,-13.18,.34,.28,.22,.6],
-    [13.64,.79,-12.38,.60,.08,.36,.72]
+    [13.64,.79,-12.38,.60,.08,.36,.72],
+    // The leather foot-of-bed bench is sat on when dressing; without this
+    // anchor it would stay at the untouched-hide gloss and lose its worn band.
+    [9.61,.50,-17.173,1.10,.11,.32,.9]
   ]
 }
 

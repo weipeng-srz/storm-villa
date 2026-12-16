@@ -230,9 +230,10 @@ inline LitSurface paintShade(VertexOut i,constant Frame &f,
     if(family==0u||family==2u||family==8u)rainRipples(s,i,f,rings);
     // Fold the sub-pixel tilt of the shading normal into roughness so
     // unresolved microdetail keeps its energy instead of spiking. Family
-    // 8/9 are returned unchanged by surfaceRoughness.
+    // 8/9 and glazed porcelain (code 5, already roughened in House) are
+    // returned unchanged by surfaceRoughness.
     s.normal=safeUnit(s.normal);
-    s.rough=surfaceRoughness(s.normal,s.rough,family);
+    s.rough=surfaceRoughness(s.normal,s.rough,family,i.code);
     LitSurface out;
     out.color=half4(half3(clamp(s.albedo,0.f,2.f)),half(s.rough));
     out.normal=half4(half3(s.normal),half(s.metal));

@@ -163,8 +163,9 @@ inline float3 reflectedLeaf(MeshVertex a,float4 dye,float2 st,float lod,thread c
 // Light.metal reflectedHitGap) so raster and rays share one definition.
 // `lower` is the face identity (0 front, 1 back, .35 rim) and `stable` the
 // undeformed canopy position, both interpolated by the ray kernel.
-inline float3 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
-        float lower,float3 stable,float3 n,thread const Horizon &env,constant Frame &f){
+inline float4 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
+        float lower,float3 stable,float3 n,float3 rayDir,float3 hitPoint,
+        thread const Horizon &env,constant Frame &f){
     uint k=a.dye.r;
     float seed=dye.y,age=dye.z;
     float r=abs(st.x-.5f)*2.f,t=st.y;
@@ -185,7 +186,7 @@ inline float3 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
         }else if(dye.x>.294f) pigment=linearize(float3(.266f,.227f,.174f)*(.743f+.47f*patch))*.62f;
         else pigment=linearize(float3(.091f,.144f,.105f)*(.417f+.978f*patch))*.72f;
         pigment*=1.f-.17f*wet;
-        return pigment;
+        return float4(pigment,0.f);
     }
     if(k==6 && a.aux.w>=4){
         pigment=mix(float3(.137f,.307f,.193f),float3(.34f,.448f,.128f),seed);
@@ -228,6 +229,7 @@ inline float3 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
     }else if(k==14) pigment=float3(.91f,.771f,.372f);
     else pigment=mix(float3(.73f,.076f,.059f),float3(.964f,.542f,.091f),t*(k==15?1.f:.13f));
     bool leaf=a.family==4u && (k<=7u || k==17u);
+    float sheen=0.f;
     if(leaf){
         // Mirror floraCuticle's single water absorption and cuticle gain, so
         // a reflected blade is not brighter and drier than the same blade
@@ -244,15 +246,39 @@ inline float3 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
         float filmShare=saturate(.33f+.25f*catchment+.24f*exposed+.21f*windward+.11f);
         float cover=rain*weather*filmShare*(1.f-.42f*lower-.16f*rim)
                    *(1.f-.60f*(k==6u?worn:damage));
-        float absorption=(.58f*rain+.42f*cover)*(.207f+.089f*basal+.039f*worn);
+        // Mirror the raster cuticle's weather-side gate (064 QA-L-04): the
+        // film pigment and water absorption follow `side`, so a reflected
+        // blade keeps the same exposed/lee separation as the main view.
+        float side=smoothstep(.28f,.94f,weather);
+        // Mirror floraCuticle's final-target retune (Round50 A03): slightly
+        // less absorption and the same G-forward, B-cut cuticle tint.
+        // Build17 calibration (a03 v2): same relaxed side gate and
+        // red-forward / blue-down cuticle tint as floraCuticle.
+        float absorption=(.58f*rain+.42f*cover)*(.195f+.084f*basal+.037f*worn)
+                        *mix(1.03f,.96f,side);
         float interlayer=smoothstep(.27f,.96f,dye.a);
-        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)*float3(1.015f,1.051f,.786f)
-                *mix(1.f,.816f+.184f*interlayer,rain);
+        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)*float3(1.12f,1.09f,.65f)
+                *mix(1.f,.816f+.184f*interlayer,rain)*mix(.95f,1.07f,side);
+        // The same water-film sheen the raster cuticle adds on the weather
+        // side. Here the reflected ray defines the view and mirror, and the
+        // leaf's distance to the real eye keeps the near falloff identical.
+        // Palms are excluded exactly as in floraCuticle (broadBlade).
+        float broadBlade=step(.5f,abs(float(a.dye.x)-6.f));
+        if(broadBlade>.5f){
+            float3 viewW=safeUnit(-rayDir);
+            float3 mirror=safeUnit(reflect(-viewW,n));
+            float skyUp=saturate(.5f+.5f*mirror.y);
+            float cloud=powr(saturate(dot(mirror,breakDirection)),4.f);
+            float grazing=powr(saturate(1.f-dot(n,viewW)),3.f);
+            float closeW=1.f-smoothstep(4.5f,9.5f,distance(f.eye.xyz,hitPoint));
+            sheen=cover*side*(.62f*windward+.38f*exposed)*(1.f-.55f*lower)
+                 *(.034f*skyUp*skyUp+.28f*cloud+.22f*grazing)*(.2f+.8f*closeW);
+        }
     }
     // One reflection sample has no screen derivatives; retain the baked
     // exposure approximation and the fixed leaf absorption of the old path.
     float occlusion=mix(.37f,.96f,dye.a)*(leaf?.56f:1.f);
-    return linearize(saturate(pigment))*occlusion;
+    return float4(linearize(saturate(pigment))*occlusion,sheen);
 }
 // The ray at a mirror point and the ray from the real eye define a local
 // tangent plane. Reflect the camera's pixel basis about it; this also works

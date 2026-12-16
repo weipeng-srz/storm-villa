@@ -107,13 +107,11 @@ inline float3 farSea(float3 background,float3 dir,float2 coast,float2 west,
     float h=smoothstep(.003f,.057f,below);
     float mist=clamp(f.environment.z,0.f,2.f)-1.f;
     float contrast=(.18f+.82f*amplitude)*(1.f-.24f*mist);
-    // Linear fog endpoints. horizonLight multiplies this layer by the same
-    // climate.z*skyTint*1.16 gain as the sky; the endpoints are fitted so
-    // that after that gain the far fog equals the mesh emission at the
-    // hand-off range (700-890 m, below~.035-.045) and opens into the horizon
-    // glow. The 512-888 m cross-fade then stays continuous instead of
-    // stepping ~20% brighter toward the horizon.
-    float3 fog=displaySRGB(mix(float3(.0720f,.1424f,.2142f),float3(.0409f,.0855f,.1316f),
+    // Linear fog endpoints, fitted after the shared 1.16 gain that both this
+    // layer (via horizonLight) and the mesh emission carry. At the 700-890 m
+    // hand-off the far fog then matches the mesh channels; the h gradient
+    // opens into the horizon glow without a brightness step.
+    float3 fog=displaySRGB(mix(float3(.0835f,.1652f,.2485f),float3(.0474f,.0992f,.1527f),
                                saturate(h*(1.f-.25f*mist))));
     float3 colour=fog*(1.f+contrast*(.226f*crest+.124f*(group-.5f)+.105f*(detail-.5f)));
     colour+=float3(.119,.14,.162)*spray;
@@ -254,14 +252,14 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
         float pm=b.k<.35f?1.f:.25f;
         float2 phaseGrad=float2(dot(warp,patchSlopeX),dot(warp,patchSlopeZ));
         float angle=b.k*(along+turn*bend+dot(warp,currentWarp)+dot(refraction,current))
-                   +1.5f*pm*dot(warp,patchVec)
+                   +3.0f*pm*dot(warp,patchVec)
                    -b.omega*t+b.phase;
         float2 grad=(d+turn*bendGradient)*b.k;
         // driftP = (.041,-.052)*x + (.083,.039)*y, so d/dx and d/dy are the
         // column combinations below (verified against finite differences).
         grad+=b.k*float2(dot(skew,float2(.041,-.052))+dot(refraction,slopeX),
                          dot(skew,float2(.083,.039))+dot(refraction,slopeZ));
-        grad+=1.5f*pm*phaseGrad;
+        grad+=3.0f*pm*phaseGrad;
         // Both sidebands move at the group speed. Their oblique interference
         // lets separate, short sections of a front curl and then subside.
         float2 axisA=(crossDir*.851f+d*.327f)*b.k;

@@ -89,9 +89,11 @@ export function lounge(m,move){
   m.group(4.252,top,22.021,-.196,()=>folio(m))
   spectacles(m,4.196,top+.09945,21.615,.063)
   trace(m,3.726,top,21.581,.061,'927b62')
-  // A second coaster waits on the reading side, where the armchair guest
-  // sets a cup; it stays clear of the vase foot and the old ring.
-  coaster(m,3.10,top,21.66,.104,'b08a5e',false)
+  // A second cork coaster waits on the reading side, where the armchair
+  // guest sets a cup; it stays clear of the vase foot and the old ring. Its
+  // muted taupe and grain read as cork on the pale travertine, not as a flat
+  // orange disc in the close-up table shot.
+  coaster(m,3.10,top,21.66,.090,'8a765a',false)
   // One chair was turned as the diner left the table.
   move([8.737,-.01,22.733],[8.728,-.01,22.785],-.192,within(.323,.922,.304))
   citrus(m)

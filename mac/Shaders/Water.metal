@@ -429,14 +429,17 @@ inline float2 waveCapillaries(float3 world,float3 view,float4 amplitude,float2 w
     // energy is integrated by the rough coverage instead.
     float rainAlong=dot(rain,axis);
     float rainRatio=rainAlong*(2.f*reach/size);
-    float rainKeep=rsqrt(1.f+rainRatio*rainRatio);
+    // b12 plan: let the ring axial slope keep ~2x more of the strip width
+    // (residual ~0.5 -> ~1.1 widths) so ring arcs still modulate the cove
+    // mirror; coverage .07 keeps the narrow warm emitters integrated.
+    float rainKeep=max(rsqrt(1.f+rainRatio*rainRatio),.18f);
     float rainLost=rainAlong*(1.f-rainKeep);
     // Split the envelopes: capillary waves and the drifting tail keep their
     // original .128 band so the mirror's centre stripe is not flattened; the
     // much wider ring band (.200) only filters the ring slope it was added
     // for. Both fade with lamplight and carry the same .054/.070 onset.
     float blendCap=(1.f-smoothstep(.054f,.128f,miss))*smoothstep(0.f,.22f,f.climate.w);
-    float blendRing=(1.f-smoothstep(.070f,.200f,miss))*smoothstep(0.f,.22f,f.climate.w);
+    float blendRing=(1.f-smoothstep(.070f,.160f,miss))*smoothstep(0.f,.22f,f.climate.w);
     return ripple-axis*((lost*blendCap+rainLost*blendRing)/dot(axis,axis));
 }
 inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,

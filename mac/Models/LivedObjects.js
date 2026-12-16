@@ -78,12 +78,35 @@ export function trace(m,x,y,z,r,tint){
     m.ball(x+sin(a)*r*d,y+.00083,z+cos(a)*r*d,s,.00082,s*.85,wet,0,8)
 }
 
-// A thin cork coaster: the underside rests on the table and the cup rides
-// 3 mm up. A used one keeps a faint matte ring from the cup foot.
+// A cork coaster: the underside rests on the table and the cup rides 3 mm
+// up. The side wall is a darker cork band with a chamfered rim, the top is a
+// separate inset disc dusted with cork grains, and a three-step contact
+// shadow fades into the stone under the rim. A spare coaster therefore reads
+// as a thick textured mat instead of a flat orange disk in the stone close-up.
 export function coaster(m,x,y,z,r=.105,tint='a97d53',used=false){
-  const cork=finish('paper',tint,1,.06)
-  m.turn(x,y,z,[[0,0],[r-.02,0],[r-.006,.0008],[r,.0021],[r-.0015,.0029],
-    [r-.012,.003],[0,.003]],cork,40)
+  const side=finish('paper','6f5a44',1,.05)
+  const top=finish('paper',tint,1,.07)
+  // Contact shadow: nested rings just above the stone, fading at the rim.
+  for(const [j,shade] of [[0,'4f4134'],[1,'665545'],[2,'7c6a56']]){
+    const a0=r+.0015+j*.0044,a1=a0+.0044
+    m.sheet(36,1,(s,t)=>{
+      const a=s*tau,w=a0+t*(a1-a0)
+      return [x+w*sin(a),y+.00025,z+w*cos(a)]
+    },finish('paper',shade,1,.04))
+  }
+  // Body and chamfered rim, then an inset top disc 0.2 mm proud of the rim.
+  m.turn(x,y,z,[[0,0],[r-.016,0],[r-.004,.0009],[r,.0022],[r-.0016,.0028],
+    [r-.008,.0028],[0,.0028]],side,40)
+  m.turn(x,y,z,[[0,.0027],[r-.010,.0027],[r-.010,.0030],[r-.012,.0030],
+    [0,.0030]],top,40)
+  // Cork grains: deterministic flecks instead of the random stream, so the
+  // rest of the room batch keeps its geometry.
+  for(let i=0;i<26;i++){
+    const a=2.39996*i,rr=Math.sqrt((i+.5)/26)*(r-.016)
+    const s=.0014+.0018*((i*7)%5)/4
+    m.ball(x+Math.cos(a)*rr,y+.00295,z+Math.sin(a)*rr,s,.00034,s*.82,
+      i%3?top:side,a,6)
+  }
   if(used){
     const ring=paper('6d5238')
     m.sheet(24,1,(s,t)=>{
