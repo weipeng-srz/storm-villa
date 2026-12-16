@@ -69,7 +69,7 @@
 | 路径 | 内容 |
 |---|---|
 | `R6-build26.md` | 本文件（build26 终审；70，> b23） |
-| `R6-build23.md`（69 最终候选）、`R6-build25.md`（65 含 P0）、`R6-build24.md`（69–70 边际）、`R6-build21.md`（67）、`R6-build22.md`（63） | 历史/终值 |
+| `R6-build23.md`（69 回退候选）、`R6-build25.md`（65 含 P0）、`R6-build24.md`（69–70 边际）、`R6-build21.md`（67）、`R6-build22.md`（63） | 历史/终值 |
 | `ROUND50.md §④–§⑨`、`R6-final.md` | 卡/迭代/交付口径 |
 | `reports/build26_compare.{json,md}`、`build26_after_metrics.json`、`build26_analysis.txt` | build26 对比/三方（b24|b25|b26）原始量 |
 | `shots/build26/{lens,night,photo4k,extra,frozen}/`、`logs/build26/` | 采集与日志（verified-build=cr-84845c744a2583b5） |

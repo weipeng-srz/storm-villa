@@ -264,13 +264,12 @@
 
 #### 证据索引
 
-- 提交/构建：**HEAD `5f955fa`** → `8eb0fd2`（batch4/round50 源 + 最终目标基线）；`verify-commit-source` PASS（139/1 skipped/0 mismatch；source `010af3ba…`==build21）；`fingerprint verify`=cr-65024acc3b85a6fb；repo `mac/Build`=build21；tests 113/113/0/0。
-- 检查：`mac/Proof/cr-65024acc3b85a6fb/checks-b21`（15 文件）+ `checks-b21.log`（`CHECK_EXIT=0`/Wind check passed/Checks complete）；b21 compile-shader 24/24；still 820（build20 回退 A26；818 仅 build14–19）；nav 4mm/3.879mm@seat10；audio/geometry/rain/wind/trace 全过。
-- 视觉：`docs/R6-build21.md`（67/100，64–69，不验收）、`docs/ROUND50.md`、`docs/TARGET-ANALYSIS.md`、`CapeRain-Codex/03-final-target.jpg`；`reports/build21_compare.md`（16:55）；历史：`R6-final.md`（build12b §0.2）、`R6-build13.md`、`R6-build20.md`、`R6-build18.md`。
-- 性能：`docs/ROUND50-WINDOW.md`（窗口3 干净 A/B，build20）、`verify-perf/FINAL.md` v8 §14、`perf-verify.md`；历史窗口1/2。
-- A43 溯源：a43-05=build13、06=build15、07=build18、08=build19、09=build20、**10=build21**（`round50/a43-10-build21-inputs-vs-HEAD.patch`：55,385B/977 行/16 输入；sha256 `312de96e…f42b`；HEAD+a43-10→source `010af3ba…`==build21；verify-build→cr-65024acc… exit 0）；a43-01..04 未落；`a43-verify-commit.sh` 已备（commit 后回执）。
-- 100 条/海量审计：`/tmp/caperain-opt/TRACEABILITY.md`（662 行）、`/tmp/caperain-opt/BATCH3-PLAN.md`（247 行）、`qa5/{light,world,perf,integrity}/FINDINGS*.md`、`round50/{ASSIGNMENTS,STATUS}.md`。
-
+- 提交/构建：**HEAD `75d9d74`**（docs-only 收尾；父 `86915f9` 源 commit → 父 `809f0d6`）；source `bb2e7bfe…`==build26；`verify-commit-source` PASS（139/1 skipped/0 mismatch）；`fingerprint verify`=cr-84845c744a2583b5；repo `mac/Build`=build26；tests 113/113/0/0。
+- 检查：`mac/Proof/cr-84845c744a2583b5/checks-b26`（15 文件 + `b26-check.log`：`CHECK_EXIT=0`/`Checks complete for cr-84845c744a2583b5`）；b26 compile-shader；still 820（Slate 136；818 仅 build14–19）；nav 4mm/3.879mm@seat10；audio/geometry/rain/wind/trace 全过；历史 `checks-b23`/`checks-b21` 保留。
+- 视觉：`docs/R6-build26.md`（70/100，69–71，不验收）、`docs/ROUND50.md`、`docs/ROUND50-FINAL.md`、`docs/TARGET-ANALYSIS.md`、`CapeRain-Codex/03-final-target.jpg`；回退候选 `R6-build23.md`（69）；历史：`R6-build24/25/21/20/18/13.md`、`R6-final.md`（build12b §0.2）。
+- 性能：`docs/ROUND50-WINDOW.md`（窗口3 干净 A/B，仅 build20；build21–26 未测）、`verify-perf/FINAL.md` v8 §14、`perf-verify.md`；历史窗口1/2。
+- A43 溯源：a43-05=build13、06=build15、07=build18、08=build19、09=build20、10=build21、11 未产出、12=build23、13/14 中间未采纳、**15=build26**（5 输入/11,458B/191 行/sha `b5462948…520ce0`；HEAD `809f0d6`+a43-15→source `bb2e7bfe…`==build26；`a43-verify-commit 86915f9`=SOURCE_MATCH=yes/VERIFY_OK=yes）；a43-01..04 未落。
+- 100 条/海量审计：`/tmp/caperain-opt/TRACEABILITY.md`（685 行）、`/tmp/caperain-opt/BATCH3-PLAN.md`（257 行）、`qa5/{light,world,perf,integrity}/FINDINGS*.md`、`round50/{ASSIGNMENTS,STATUS}.md`。
 ## 7. 未完成、回退与风险
 
 - **未完成/未验证**：**低档性能回退仍在（build8 q1/q0/FX −26%/−29%/−28%；不是 lanes/resync；待 batch3 定位新 shader/046/048/023/Transport/022 拆分；build10 是否随 cull 默认关改善待复测）**；**P0 变暗根因=022 cull（build8；build10 默认关 + 恢复 4 shader；build10 R6 复评 14:18 变暗恢复、v9 WARN、081 全 PASS；仍总体未通过；性能复测未完成）**；**batch2/build8 不可验收；build11 `cr-59e7a4729706e7d3`（R6 终评/check 候选；Rain.metal 14:33 改后 stale）→ **最终候选：build12b `cr-6915e052a926f573`（b12src 快照：含 Rain+Reflections+Clouds/Ocean，不含 14:41 后 House/Paving/Glazing 等 batch4；14:39:55 装入 repo `mac/Build`；预装 smoke PASS、fingerprint verify PASS、certify buildBound=true；shader 420,854 B；数据同 build8；已 commit（HEAD `a6f30fb`；build12b=HEAD 构建））**；build11 `cr-59e7a4729706e7d3`=R6 终评基础；build10 过渡、build9 诊断；batch2/build8 不可验收；**build12b 6 机位已复拍/未验收**。、未复测/未验收**；60 Hz 前台窗口 20 分钟（未测、未达标）；`present`（本机不可用）；M3 Max 新值（未复测）；`paired`/`walk`/`walkbench`/4K/8K/20 分钟热稳定（未测）；R6 复评（build10）仍总体未通过（051/053/054/064/082/095 未过/回退；v9 WARN；081 全 PASS）；部分 18 条（`015/022/023/031/032/046/048/065/075/076/077/078/090/091/092/094/098/100`）与未做 17 条（`016/024/026/027/028/035/037/041/042/049/050/084/088/089/093/096/099`）；完整 12 阶段（早先 pass-after 受扰/负载偏高，不作依据；build8 有效 base pass 仅 q2/q1/q0 部分阶段；new pass 14:01–14:05 污染作废）；**build10 未复测、未 commit；check/夜景/4K/性能终值/指纹（见顶部最终状态）**。
