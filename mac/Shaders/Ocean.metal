@@ -478,7 +478,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // only a genuinely steep crest breaks out there.
     float threshold=.307f-.041f*shelf-.025f*wind;
     threshold+=.263f*(sector-.5f)+.072f*(1.f-gust);
-    float fresh=threshold+.064f*offshore*(.55f+.45f*(1.f-resolved))+.026f*(1.f-resolved);
+    float fresh=threshold+.052f*offshore*(.55f+.45f*(1.f-resolved))+.024f*(1.f-resolved);
     // Aeration begins on the narrow advancing shoulder, before the crest.
     float face=dot(meanN.xz,air);
     float shoulder=smoothstep(-.116f,.212f,face)*smoothstep(-.45f,.74f,rising);
@@ -488,7 +488,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float4 wake=smoothstep(threshold-.098f,threshold+.103f,i.fx+.85f*breakup);
     float aged=max(max(.89f*wake.x,.79f*wake.y),max(.63f*wake.z,.41f*wake.w));
     // Old froth is carried back over the shelf; offshore it thins out sooner.
-    aged*=.64f+.36f*shelf;
+    aged*=.72f+.28f*shelf;
     float leak=.68f*chopBand.b+.34f*chopBand.a+.37f*fine.b;
     float2 tracer=p-.58f*shift-float2(.29f,.081f)*t-.183f*drift;
     float4 lace=micro.sample(repeatFilter,tracer*float2(.046,.026)+.027f*chopBand.xy);
@@ -522,8 +522,8 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float roping=trace*(.18f+.78f*newBreak)*(.18f+.66f*broken+.39f*filament);
     lip+=roping*(.57f+.29f*gust);
     float froth=saturate(streak+lip)*(.746f+.254f*saturate(.5f+.5f*dot(n.xz,dir)));
-    froth+=filament*(.026f+.079f*shelf+.105f*aged)*(.37f+.68f*ragged);
-    froth*=.48f+.52f*resolved;
+    froth+=filament*(.040f+.085f*shelf+.115f*aged)*(.37f+.68f*ragged);
+    froth*=.62f+.38f*resolved;
 
     // Wind tears streamers off the steep front. Packets of spray have a
     // shorter response time than the wind waves which lift them.
@@ -533,8 +533,8 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float mist=smoothstep(.237f,.561f,compression)*smoothstep(-.41f,.93f,rising);
     mist*=smoothstep(.31f,.84f,tear)*wind*gust*resolved;
     froth=saturate(froth+.218f*mist*(1.f-froth));
-    float bright=.625f+.150f*group+.188f*grains+.110f*saturate(n.y)+.065f*ragged;
-    float3 white=float3(.860f,.925f,.985f)*bright;
+    float bright=.650f+.150f*group+.190f*grains+.112f*saturate(n.y)+.066f*ragged;
+    float3 white=float3(.900f,.950f,.990f)*bright;
     float mottling=saturate(.52f+.64f*(chopBand.r-.5f)+.31f*(fine.g-.5f)+.17f*turbulence);
     float3 deep=linearize(body)+float3(.005,.014,.021)*(aged+.41f*steep);
     // A wind ripple tilts the face through the reflected cloud bank. Limit
@@ -555,7 +555,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     deep+=float3(.021,.038,.051)*windEdge*gust*(1.f-spray);
     float shortFace=dot(wavelets,float2(.876f,-.48f));
     float scud=smoothstep(.078f,.272f,shortFace+.31f*compression+.33f*breakup);
-    float silverCap=scud*(.058f+.312f*mesh+.298f*web)*(.36f+.64f*shoulder);
+    float silverCap=scud*(.078f+.380f*mesh+.360f*web)*(.36f+.64f*shoulder);
     froth=saturate((froth+silverCap*resolved)*shoreAeration);
     // The reference storm keeps its white water on the shelf; offshore the
     // same pattern reads as scattered caps. Weight the froth toward the
@@ -566,7 +566,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // surf still 1.5x target). Add coverage offshore, trim it at the shore,
     // and deepen the troughs.
     froth=saturate(froth*(1.44f-.54f*shelf));
-    deep*=.66f;
+    deep*=.68f;
     float3 open=mix(deep,linearize(white),froth*(.56f+.44f*froth));
     float foam=froth,opacity=coverage;
     if(tide>0.f || beach>.01f){
@@ -633,7 +633,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
         wet=max(wet,soak*shoreW*blue*(1.f-.45f*front));
         float weight=reach*(1.f-opacity)*saturate(.08f+.92f*front+.86f*wet);
         float3 shallow=float3(.159,.306,.423)+float3(.001f,.044f,.039f)*(ebb+.48f*impact);
-        float3 wash=mix(shallow,white*.93f,swash);
+        float3 wash=mix(shallow,white*.91f,swash);
         float3 sand=float3(.260f,.272f,.300f)*(.80f+.30f*ragged+.12f*grains);
         // A sheen of broken sky light stays on the wet film between grains.
         sand+=float3(.024f,.031f,.038f)*wet*(.35f+.65f*saturate(.7f*ragged+.5f*grains));

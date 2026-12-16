@@ -385,7 +385,7 @@ kernel void develop(constant Frame &f [[buffer(0)]],
     constexpr float printExposure=1.10f;
     constexpr float printSaturation=.17f;
     constexpr float printShadowSaturation=.06f;
-    float toeDepth=mix(.006f,.008f,smoothstep(.15f,.55f,f.climate.z));
+    float toeDepth=mix(.006f,.007f,smoothstep(.15f,.55f,f.climate.z));
     c=displaySRGB(saturate(filmResponse(c*printExposure,toeDepth)));
     float lum=luminance(c);
     float chroma=1.f+printSaturation*(1.f-smoothstep(.55f,.92f,lum))

@@ -137,14 +137,14 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     // The opening is narrow: a broad glow washes the whole western sky to
     // grey, so keep the soft lip close to the slit and let the sharp core
     // carry the light.
-    float illumination=exp2(-side*side*34.f)*toward;
-    float overcast=illumination*exp2(-slope*slope*664.f);
+    float illumination=exp2(-side*side*38.f)*toward;
+    float overcast=illumination*exp2(-slope*slope*740.f);
     // Ragged lower and upper lips intercept different parts of the source.
     // The narrow opening follows their overlap as the banks shear apart.
     float slit=smoothstep(-.026f,.002f,slope+.012f*(scales-.5f))
               *(1.f-smoothstep(.000f,.024f,slope+.013f*(tatters-.5f)));
     float offset=side+.0021f+.0025f*(scales-.5f);
-    float aperture=exp2(-offset*offset*1700.f)*slit*toward*storm;
+    float aperture=exp2(-offset*offset*1950.f)*slit*toward*storm;
     float source=skyBreakPower(f);
     float incoming=source*(.008f*overcast+.98f*aperture);
     float bright=saturate(.24f+.49f*high+.29f*scales+.48f*(amount-.87f));
@@ -158,6 +158,8 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     skylight*=1.f-.78f*(1.f-smoothstep(.02f,.09f,d.y));
     skylight*=mix(float3(1.f,.94f,.87f),float3(1.f,1.07f,1.17f),smoothstep(.04f,.22f,d.y));
     skylight=mix(clearSky,skylight,storm);
+    // b24/b29: trim blue/ambient lift; gap stays hot via incoming.
+    skylight*=float3(1.04f,.97f,.92f);
 
     // Front-to-back extinction. Interpolate the two slab intersections
     // instead of solving the curved-ray quadratic for every density tap.
@@ -181,7 +183,7 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
         float occlusion=humidityAt(tex,p+breakDirection*.086f);
         float silver=exp2(-max(.0f,occlusion-.258f)*6.8f);
         float coverage=1.f-exp2(-rho*tauStep);
-        float3 interior=mix(float3(.030f,.062f,.108f),float3(.120f,.205f,.295f),silver);
+        float3 interior=mix(float3(.032f,.060f,.096f),float3(.128f,.200f,.268f),silver);
         interior*=1.29f-.41f*base+.18f*(erosion-.5f);
         // Density and light direction darken the underside of thick bases
         // while the gap-facing tops keep their silver.

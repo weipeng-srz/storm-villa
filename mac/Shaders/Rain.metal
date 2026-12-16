@@ -459,7 +459,7 @@ inline float rainFloor(float3 p) {
 // trajectory of a visible drop. Wind displacement is integrated by Player.
 inline void rainVolume(uint id,uint stratum,constant Frame &f,thread const RainBatch &b) {
     uint h=id*133771u+51249u;
-    float rain=f.climate.x,rate=.81f*rain;
+    float rain=f.climate.x,rate=.60f*rain;
     float gate=1.f-smoothstep(rate,rate+.078f,rainRand(h+4));
     if(gate<.005f)return;
     float3 seed=float3(rainRand(h),rainRand(h+1),rainRand(h+2));
@@ -697,7 +697,7 @@ inline void rainEave(device const float *s,constant Frame &f,thread const RainBa
     float t=fract(clock)/hz-delay;
     if(t<=0.f || t>1.54f)return;
     uint k=as_type<uint>(phase)+uint(floor(clock));
-    float rate=.61f*load;
+    float rate=.55f*load;
     float gate=smoothstep(.09f,.67f,load)*(1.f-smoothstep(rate,rate+.09f,rainRand(k)));
     if(gate<.005f)return;
     float hit=(v.y+sqrt(v.y*v.y+19.62f*max(.001f,outlet.y-level)))/9.81f;
@@ -709,8 +709,8 @@ inline void rainEave(device const float *s,constant Frame &f,thread const RainBa
         float start=smoothstep(0.f,.04f,t);
         float3 velocity=v+tauDrop*g;
         if(t<.19f)rainTrace(p,velocity,.0027f*size,min(t,.009f),
-            gate*start*.66f*(1.f-smoothstep(.05f,.19f,t)),true,f,b);
-        rainStreak(p,velocity,size,gate*1.32f*start,max(0.f,dt),0.f,f,b);
+            gate*start*.60f*(1.f-smoothstep(.05f,.19f,t)),true,f,b);
+        rainStreak(p,velocity,size,gate*1.20f*start,max(0.f,dt),0.f,f,b);
     }
     if(dt<=0.f || rainInside(p))return;
     if(dt<.074f)
