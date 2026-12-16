@@ -1,4 +1,7 @@
+> **交付状态（17:42）**：最终候选=build23 `cr-cf511a73d82c95b0`（源 commit `5e2969c`）；**性能 clean A/B 仍仅针对 build20 `cr-c257d5d33ac19b57`（窗口3）**；build21/build22/build23/build24 均未测，不继承 build20 数字；60 FPS 未达。
+
 # 窗口3（Round 50）干净 A/B 报告 — verify-perf
+
 
 > **状态：有效干净窗口（2026-12-16 16:46:04–16:51:57，DURATION=16，4 块 base→b12b→bF→base2）**
 > 操作者：verify-perf（一人连跑；qa5-perf 只读观察 + 独立复算）；lead 冻结窗口、不启动 build/check/capture。
