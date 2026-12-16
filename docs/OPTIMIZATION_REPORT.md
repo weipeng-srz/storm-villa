@@ -255,7 +255,7 @@
 - opt-plan/opt-room-bounds：046 bounce 消费；048 扩展/check 接入；StillView.seaSweep。
 - opt-frame/fix-ux-frame/fix-audio：096 阵雨带、099 footstep 同步；041 曝光。
 - 几何（opt-geometry）：COP 余量（opt-hydro/opt-interior-lights/opt-data-core/opt-props-a/b/opt-gym）；coplanar-check 接入 check.sh；baseline 刷新。
-- 文档/构建：docs-only 收尾（已随本次提交完成：§6 本表重嵌、README:69、R6-build21:76、build13 61–63 统一、ROUND50-FINAL:11 081 口径注）；`LICENSE` 待 human；T6b 待 build（a43-01/02）。
+- 文档/构建：docs-only 收尾（已随本次提交完成：§6 本表重嵌、README:69、R6-build21:76、build13 61–63 统一、ROUND50-FINAL:11 081 口径注）；`LICENSE` 版权人未定（human）；T6b 未修（a43-01/02 未落，后续 build）。
 
 #### 证据索引
 
