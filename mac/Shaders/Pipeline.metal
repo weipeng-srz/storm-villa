@@ -127,6 +127,33 @@ vertex VertexOut geometry(uint idx [[vertex_id]],constant Frame &f [[buffer(0)]]
     MeshVertex a=points[idx];
     return deformedVertex(a,idx,f,rig,wind);
 }
+// Leaf triangles are split into two disjoint sets at load time: those whose
+// attributes can never trigger a cutout, and all the others. Each pass masks
+// the vertices of the other set before touching the geometry stream, so the
+// pair rasterises the exact same triangles as the single old draw while the
+// safe pass has no fragment discard and can use hidden-surface removal.
+inline VertexOut culledVertex(){
+    VertexOut i;
+    i.clip=float4(1e6f,1e6f,1e6f,1.f);
+    i.w=float3(0.f);i.local=float3(0.f);i.n=float3(0.f);
+    i.uv=float2(0.f);i.dye=float4(0.f);i.aux=float4(0.f);i.fx=float4(0.f);
+    i.gloss=0.f;i.family=0u;i.code=0u;
+    return i;
+}
+vertex VertexOut geometryLeafSafe(uint idx [[vertex_id]],constant Frame &f [[buffer(0)]],
+      device const MeshVertex *points [[buffer(1)]],constant Rig &rig [[buffer(2)]],
+      device const WindPoint *wind [[buffer(3)]],device const uchar *leafRisk [[buffer(4)]]) {
+    if(leafRisk[idx]!=0u)return culledVertex();
+    MeshVertex a=points[idx];
+    return deformedVertex(a,idx,f,rig,wind);
+}
+vertex VertexOut geometryLeafCut(uint idx [[vertex_id]],constant Frame &f [[buffer(0)]],
+      device const MeshVertex *points [[buffer(1)]],constant Rig &rig [[buffer(2)]],
+      device const WindPoint *wind [[buffer(3)]],device const uchar *leafRisk [[buffer(4)]]) {
+    if(leafRisk[idx]==0u)return culledVertex();
+    MeshVertex a=points[idx];
+    return deformedVertex(a,idx,f,rig,wind);
+}
 // Previous door-leaf translation along X. `rig.index.z` carries the rig id
 // (World.rigs: 1/2 terrace door, 3/4 entrance door; static and vegetation 0).
 // The previous frame's eased opening is read from the previous Frame slot.

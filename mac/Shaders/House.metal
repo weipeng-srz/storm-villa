@@ -312,7 +312,7 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
         float3 leaf=dye;
         if(court||lounge){
             float4 tex=botany.sample(clampFilter,st);
-            if(tex.a<.445f)discard_fragment();
+            if(cutoutsEnabled && tex.a<.445f)discard_fragment();
             leaf*=tex.rgb;
         }
         float u=court||lounge?fract(st.x*4.f):st.x;

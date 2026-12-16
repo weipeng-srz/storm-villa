@@ -392,7 +392,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float tide=max(shoreW*cove*(1.f-smoothstep(.477f,.601f,shore.y)),
         westW*(1.f-shoreW)*(1.f-smoothstep(.162f,.274f,sea.y)));
     tide*=cliff*(1.f-smoothstep(347.f,567.f,d));
-    if(max(coverage,tide)<.005f)discard_fragment();
+    if(cutoutsEnabled && max(coverage,tide)<.005f)discard_fragment();
 
     float3 seaPlate=ocean.sample(clampFilter,sea,level(0)).rgb;
     float3 shorePlate=bay.sample(clampFilter,shore,level(0)).rgb;
@@ -400,7 +400,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // Only blue or already aerated surf receives swash near the rocks.
     float blue=smoothstep(.272f,.544f,coast.b)*smoothstep(.038f,.158f,coast.b-coast.r);
     tide*=blue;
-    if(max(coverage,tide)<.005f)discard_fragment();
+    if(cutoutsEnabled && max(coverage,tide)<.005f)discard_fragment();
 
     float2 point=i.local.xz;
     float2 dir=waveBands[0].dir,air=f.weather.xy;

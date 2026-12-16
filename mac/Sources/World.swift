@@ -189,7 +189,21 @@ final class World {
         windInput=packedInput
         windBase=packedBase
         usesPackedWind=packedInput != nil
-        forest=try Forest(gpu,manifest,vertices,indices,wind)
+        // The bake exports the conservative raster cutout proof next to the
+        // vertex/index streams. Older scene files without it fall back to the
+        // identical in-memory build in Forest, so both paths stay compatible.
+        let proofURL=path.appendingPathComponent("leafcut.bin")
+        let leafRisk:MTLBuffer?
+        if let data=try? Data(contentsOf:proofURL,options:.mappedIfSafe) {
+            guard data.count==manifest.nv else {throw Failure("Unexpected byte length leafcut.bin")}
+            leafRisk=try checked(data.withUnsafeBytes { ptr in
+                gpu.makeBuffer(bytes:ptr.baseAddress!,length:data.count,options:.storageModeShared)
+            },"Leaf cutout proof")
+            leafRisk?.label="Leaf cutout proof"
+        }else{
+            leafRisk=nil
+        }
+        forest=try Forest(gpu,manifest,vertices,indices,wind,risk:leafRisk)
         // The first build uses the rest pose. Positions and packed normals are
         // addressed by the same absolute index as the immutable vertex stream.
         // Static sectors are never bent or refitted; they read this rest pose

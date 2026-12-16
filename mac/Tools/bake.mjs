@@ -269,6 +269,52 @@ function classifyCull(name,family,n,pos,kept,codeLocal){
   return {order,cull,cullRuns,stats:st}
 }
 
+// Raster cutout proof for foliage. Triangles that can hit a fragment discard
+// (Monstera holes, aged tears, the dormant atlas-alpha branch or the garden
+// wing openings) are propagated through every shared-vertex component, so a
+// triangle is always wholly safe or wholly cut. The renderer rasterises the
+// two halves with a cutout-free pipeline and the normal cutout pipeline, each
+// masking the other set in its vertex shader. This mirrors floraLeafGap,
+// floraGroveGap and floraSpecimen in Botany.metal; add the corresponding
+// condition here when a new cutout is introduced. The proof depends only on
+// per-vertex attributes, so it is deterministic and can run at bake time.
+function leafCutoutProof(vb,ib,n,base,family){
+  if(family===5){
+    return {risk:new Uint8Array(n).fill(1),safe:0,cut:ib.length/3}
+  }
+  const parent=new Int32Array(n),risk=new Uint8Array(n),attr=new Uint32Array(n)
+  for(let i=0;i<n;i++){
+    parent[i]=i
+    const at=48*i
+    const k=vb[at+32],age=vb[at+34],layer=vb[at+39]
+    attr[i]=(vb[at+12]&255)|(k<<8)|(age<<16)|(layer<<24)
+    risk[i]=layer!==3&&(k===5||(k>0&&k<6&&age/255>.71)||(k<=3&&layer===0))?1:0
+  }
+  function find(x){
+    let r=x
+    while(parent[r]!==r)r=parent[r]
+    let c=x
+    while(parent[c]!==c){const next=parent[c];parent[c]=r;c=next}
+    return r
+  }
+  function union(a,b){
+    a=find(a);b=find(b)
+    if(a===b)return a
+    parent[b]=a;risk[a]|=risk[b]
+    return a
+  }
+  let safe=0,cut=0
+  for(let j=0;j<ib.length;j+=3){
+    const a=ib[j]-base,b=ib[j+1]-base,c=ib[j+2]-base
+    if(a<0||a>=n||b<0||b>=n||c<0||c>=n)fail('leaf cutout proof: foliage index outside its vertex span')
+    union(a,b);union(a,c)
+    if(attr[a]!==attr[b]||attr[a]!==attr[c])risk[find(a)]=1
+  }
+  for(let i=0;i<n;i++)risk[i]=risk[find(i)]
+  for(let j=0;j<ib.length;j+=3)risk[ib[j]-base]?cut++:safe++
+  return {risk,safe,cut}
+}
+
 const report={
   version:2,
   geometry:{trianglesDropped:0,sourceDegenerate:0,worldRoundedDropped:0,zeroNormalsReplaced:0,nonFinite:0,negativeScaleMeshes:0,byGroup:[]},
@@ -280,6 +326,8 @@ const report={
 }
 let trianglesDropped=0,sourceDropped=0,roundedDropped=0,zeroNormalsReplaced=0,negativeScaleMeshes=0,interiorDoubleSided=0
 let singleSidedTriangles=0,doubleSidedTriangles=0,classifiedDoubleSided=0,closedOutward=0,closedInverted=0,closedZeroVolume=0,openTris=0,forcedTwoSided=0,mixedQuads=0,cullGroups=0
+const leafRiskChunks=[]
+let leafRiskCount=0,leafSafeTriangles=0,leafCutTriangles=0
 
 for(const {m,family,rig,clear,variant} of entries){
   const g=m.geometry,a=g.attributes,n=a.position.count
@@ -490,6 +538,13 @@ for(const {m,family,rig,clear,variant} of entries){
     fs.writeSync(deformFile,wb)
     leafCount+=n
   }
+  if(rig===5){
+    const proof=leafCutoutProof(vb,ib,n,nv,family)
+    leafRiskChunks.push({offset:nv,risk:proof.risk})
+    leafRiskCount+=n
+    leafSafeTriangles+=proof.safe
+    leafCutTriangles+=proof.cut
+  }
   const group={leaves:m.userData.leafCount,trees:m.userData.treeCount,name:label,family,rig,clear,
     room,
     first:ni,count:ib.length,base:n,lo:box.min.toArray(),hi:box.max.toArray()}
@@ -505,6 +560,14 @@ report.geometry.worldRoundedDropped=roundedDropped
 report.geometry.zeroNormalsReplaced=zeroNormalsReplaced
 report.geometry.negativeScaleMeshes=negativeScaleMeshes
 if(leafFirst===null||!leafCount)fail('empty foliage stream')
+if(leafRiskCount!==leafCount)fail(`leafcut.bin covers ${leafRiskCount} vertices, expected ${leafCount}`)
+{
+  const leafRisk=new Uint8Array(nv)
+  for(const chunk of leafRiskChunks)leafRisk.set(chunk.risk,chunk.offset)
+  write('leafcut.bin',Buffer.from(leafRisk.buffer,leafRisk.byteOffset,leafRisk.byteLength))
+  report.leafCut={file:'leafcut.bin',bytes:nv,safeTriangles:leafSafeTriangles,cutTriangles:leafCutTriangles}
+  console.log('leafcut:',nv.toLocaleString(),'vertices;',leafSafeTriangles.toLocaleString(),'cut-free triangles,',leafCutTriangles.toLocaleString(),'cutout triangles')
+}
 const deformSize=fs.statSync(resolve(folder,'deform.dat')).size
 if(deformSize!==leafCount*32)fail(`deform.dat size ${deformSize} != ${leafCount*32}`)
 

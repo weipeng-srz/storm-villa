@@ -127,6 +127,11 @@ final class Forest {
     private let patches:[Patch]
     private(set) var sectors:[Sector]=[]
     let lanes:MTLBuffer
+    // One byte per scene vertex: 1 when the raster triangle must run through
+    // the cutout pipeline. Built once from the immutable geometry before the
+    // index stream is partitioned, so the renderer can split the exact same
+    // triangle set into a cutout-free pass and a cutout pass.
+    let leafRisk:MTLBuffer
     private var lastWeather:Pose?
     private var lastEye:Vec3?
     private var lastProjection:Mat4?
@@ -155,7 +160,10 @@ final class Forest {
     private(set) var farTriangles=0
     var dispatch:Bool { work>0 }
 
-    init(_ gpu:MTLDevice,_ m:Manifest,_ vertices:MTLBuffer,_ indices:MTLBuffer,_ temporary:MTLBuffer)throws {
+    init(_ gpu:MTLDevice,_ m:Manifest,_ vertices:MTLBuffer,_ indices:MTLBuffer,_ temporary:MTLBuffer,
+         risk:MTLBuffer? = nil)throws {
+        if let risk {leafRisk=risk}
+        else {leafRisk=try Forest.makeLeafRisk(gpu,m,vertices,indices)}
         panels=ForestPanels(m,vertices,indices)
         stillLeaves=ForestStill(gpu,indices,m,vertices)
         let vi=vertices.contents()
@@ -725,7 +733,75 @@ final class Forest {
         panels.blocked(centerRelative,extent)
     }
 
-    func draw(_ encoder:MTLRenderCommandEncoder,_ indices:MTLBuffer) {
+    // Conservative raster cutout proof. A triangle only needs the discard
+    // shader when one of its vertices is in a risky species/layer/age class,
+    // or when its interpolated attributes could cross such a class boundary.
+    // Triangles that can be cut are propagated to their whole shared-vertex
+    // component, so the two raster passes always own a complete triangle and
+    // never split one. The rules mirror floraLeafGap/floraGroveGap, the
+    // dormant atlas-alpha branch in floraSpecimen, and the shader cutout
+    // function constants in Shared.metal; keep them in sync when a new cutout
+    // is added.
+    private static func makeLeafRisk(_ gpu:MTLDevice,_ m:Manifest,_ vertices:MTLBuffer,
+                                     _ indices:MTLBuffer) throws -> MTLBuffer {
+        let nv=max(1,m.nv)
+        let output=try checked(gpu.makeBuffer(length:nv,options:.storageModeShared),"Leaf cutout proof")
+        output.label="Leaf cutout proof"
+        guard m.nv>0 else{return output}
+        let size=m.nv
+        let parent=UnsafeMutablePointer<Int32>.allocate(capacity:size)
+        let rootRisk=UnsafeMutablePointer<UInt8>.allocate(capacity:size)
+        let attr=UnsafeMutablePointer<UInt32>.allocate(capacity:size)
+        defer { parent.deallocate();rootRisk.deallocate();attr.deallocate() }
+        let vp=vertices.contents()
+        for i in 0..<size {
+            parent[i]=Int32(i)
+            let p=vp.advanced(by:i*48)
+            let family=p.load(fromByteOffset:12,as:UInt16.self)
+            let species=p.load(fromByteOffset:32,as:UInt8.self)
+            let age=p.load(fromByteOffset:34,as:UInt8.self)
+            let layer=p.load(fromByteOffset:39,as:UInt8.self)
+            attr[i]=UInt32(family&0xff)|(UInt32(species)<<8)|(UInt32(age)<<16)|(UInt32(layer)<<24)
+            var risky:UInt8=0
+            if family==5 {
+                // The garden wing can cut its own grove openings (and shares
+                // the atlas-alpha branch), so it keeps the full discard shader.
+                risky=1
+            }else if family==4 && layer != 3 {
+                let k=Int(species)
+                // k=5 has modelled Monstera holes; k=1..4 can tear with age;
+                // layer-0 k<=3 still uses the atlas-alpha silhouette.
+                if k==5 || (k>0 && k<6 && Float(age)/255.0 > 0.71) || (k<=3 && layer==0) {risky=1}
+            }
+            rootRisk[i]=risky
+        }
+        @inline(__always) func find(_ x:Int)->Int {
+            var r=x
+            while Int(parent[r]) != r {r=Int(parent[r])}
+            var c=x
+            while Int(parent[c]) != c {let next=Int(parent[c]);parent[c]=Int32(r);c=next}
+            return r
+        }
+        let ix=indices.contents().assumingMemoryBound(to:UInt32.self)
+        for g in m.groups where g.rig==World.vegetation && g.solid && (g.family==4 || g.family==5) {
+            let n=g.count/3
+            for t in 0..<n {
+                let a=Int(ix[g.first+t*3]),b=Int(ix[g.first+t*3+1]),c=Int(ix[g.first+t*3+2])
+                guard a>=0,a<size,b>=0,b<size,c>=0,c<size else {continue}
+                var ra=find(a),rb=find(b)
+                if ra != rb {parent[rb]=Int32(ra);rootRisk[ra] |= rootRisk[rb]}
+                ra=find(a);rb=find(c)
+                if ra != rb {parent[rb]=Int32(ra);rootRisk[ra] |= rootRisk[rb]}
+                if attr[a] != attr[b] || attr[a] != attr[c] {rootRisk[find(a)]=1}
+            }
+        }
+        let risk=output.contents().assumingMemoryBound(to:UInt8.self)
+        for i in 0..<size {risk[i]=rootRisk[find(i)]}
+        return output
+    }
+
+    func draw(_ encoder:MTLRenderCommandEncoder,_ indices:MTLBuffer,
+              safe:MTLRenderPipelineState,cut:MTLRenderPipelineState) {
         var previous:Bool?
         for (id,sector) in sectors.enumerated() where !sector.runs.isEmpty {
             if previous != sector.direct {
@@ -734,11 +810,18 @@ final class Forest {
                 encoder.setVertexBytes(&entry,length:MemoryLayout<Rig>.stride,index:2)
                 previous=sector.direct
             }
-            if stillLeaves.draw(id,encoder) {continue}
-            for i in sector.runs {
-                let run=runs[i]
-                encoder.drawIndexedPrimitives(type:.triangle,indexCount:run.count,indexType:.uint32,
-                                              indexBuffer:indices,indexBufferOffset:4*run.lowerBound)
+            if stillLeaves.draw(id,encoder,safe:safe,cut:cut) {continue}
+            // Both passes see the complete visible runs. The vertex functions
+            // mask the disjoint safe/cut triangle sets, so the pair preserves
+            // the old single draw's exact geometry while the safe pass runs
+            // with no fragment discard.
+            for state in [safe,cut] {
+                encoder.setRenderPipelineState(state)
+                for i in sector.runs {
+                    let run=runs[i]
+                    encoder.drawIndexedPrimitives(type:.triangle,indexCount:run.count,indexType:.uint32,
+                                                  indexBuffer:indices,indexBufferOffset:4*run.lowerBound)
+                }
             }
         }
     }

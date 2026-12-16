@@ -459,7 +459,7 @@ final class Renderer {
     let adaptive=AdaptiveScale()
     private var scaling=false
     let device: MTLDevice
-    let paint,glass: MTLRenderPipelineState
+    let paint,glass,paintLeafSafe,paintLeafCut: MTLRenderPipelineState
     let sway,gather,filter,illumination,film,filmNoGlass,temporal,lights,develop: MTLComputePipelineState
     let depth: MTLDepthStencilState
     // Submission counters belong to the last *completed* diagnostic frame.
@@ -542,6 +542,30 @@ final class Renderer {
                                     detail:"MTLDevice.makeRenderPipelineState(\(name)) failed: \(error.localizedDescription) [\(String(describing:error))]")
             }
         }
+        // `paint` is compiled twice: with cutouts (the broad surfaces and the
+        // risky foliage pass) and without any discard (the provably cut-free
+        // foliage pass). The latter is what lets hidden-surface removal work.
+        func paintFunction(cutouts:Bool)throws->MTLFunction{
+            let values=MTLFunctionConstantValues()
+            var flag=cutouts
+            values.setConstantValue(&flag,type:.bool,index:0)
+            do { return try library.makeFunction(name:"paint",constantValues:values) }
+            catch {
+                throw RenderFailure(.pipeline,"渲染管线 paint 创建失败",
+                                    detail:"MTLLibrary.makeFunction(paint, cutouts=\(cutouts)) failed: \(error.localizedDescription) [\(String(describing:error))]")
+            }
+        }
+        func leafPipeline(_ vertexName:String,_ fragment:MTLFunction)throws->MTLRenderPipelineState{
+            let p=MTLRenderPipelineDescriptor()
+            p.vertexFunction=try fn(vertexName);p.fragmentFunction=fragment
+            p.depthAttachmentPixelFormat = .depth32Float
+            for (i,fmt) in [MTLPixelFormat.rgba16Float,.rgba16Float,.rgba16Float,.rgba8Unorm].enumerated(){p.colorAttachments[i].pixelFormat=fmt}
+            do { return try gpu.makeRenderPipelineState(descriptor:p) }
+            catch {
+                throw RenderFailure(.pipeline,"叶片渲染管线 \(vertexName) 创建失败",
+                                    detail:"MTLDevice.makeRenderPipelineState(\(vertexName)) failed: \(error.localizedDescription) [\(String(describing:error))]")
+            }
+        }
         func compute(_ name:String)throws->MTLComputePipelineState{
             let function=try fn(name)
             do { return try gpu.makeComputePipelineState(function:function) }
@@ -550,7 +574,9 @@ final class Renderer {
                                     detail:"MTLDevice.makeComputePipelineState(\(name)) failed: \(error.localizedDescription) [\(String(describing:error))]")
             }
         }
-        paint=try pipeline("paint",[.rgba16Float,.rgba16Float,.rgba16Float,.rgba8Unorm])
+        paint=try leafPipeline("geometry",try paintFunction(cutouts:true))
+        paintLeafSafe=try leafPipeline("geometryLeafSafe",try paintFunction(cutouts:false))
+        paintLeafCut=try leafPipeline("geometryLeafCut",try paintFunction(cutouts:true))
         glass=try pipeline("glazing",[.rgba16Float,.rgba16Float])
         sway=try compute(world.windKernelName)
         gather=try compute("gatherLight")
@@ -1038,6 +1064,7 @@ final class Renderer {
             e.setFragmentBuffer(frames,offset:offset,index:0)
             e.setVertexBuffer(world.vertices,offset:0,index:1)
             e.setVertexBuffer(world.wind,offset:0,index:3)
+            e.setVertexBuffer(world.forest.leafRisk,offset:0,index:4)
             let names=["finishes","slate","botany","shore","sea","seaDetail"]
             for (index,name) in names.enumerated(){e.setFragmentTexture(world.maps[name],index:index)}
             if !clear {
@@ -1076,7 +1103,7 @@ final class Renderer {
             }
             if !clear {
                 e.setCullMode(.none)
-                world.forest.draw(e,world.indices)
+                world.forest.draw(e,world.indices,safe:paintLeafSafe,cut:paintLeafCut)
             }
             e.endEncoding()
         }

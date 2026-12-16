@@ -31,6 +31,12 @@ struct Frame {
     float4 skyTint;     // spectral daylight balance, flash pulse
     float4 wakes[12]; // x,z,t,amplitude
 };
+// Runtime cutouts (leaf gaps/tears, atlas alpha and shore coverage) are
+// compiled out of the raster pipeline used for foliage whose triangles are
+// provably cut-free. A draw that uses the no-cutout pipeline must contain
+// only such triangles; World builds the per-vertex proof from the same
+// attribute rules as floraLeafGap/floraGroveGap and the shader discards.
+constant bool cutoutsEnabled [[function_constant(0)]];
 // A shared pressure field travels from the sea through the courtyard.
 // Vegetation carries its root phase. Rain, foam and spray use world metres.
 constant float3 breakDirection=float3(-.8634021f,.0705215f,-.4995633f);

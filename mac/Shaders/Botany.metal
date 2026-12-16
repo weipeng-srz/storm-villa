@@ -577,7 +577,7 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
                       uint k, uint layer, float dist) {
     float seed = i.dye.y, age = i.dye.z;
     float4 surface = floraSpecimen(atlas, i.uv, k, seed, layer);
-    if (surface.a < floraAlphaCut(dist)) discard_fragment();
+    if (cutoutsEnabled && surface.a < floraAlphaCut(dist)) discard_fragment();
     float r = abs(i.uv.x - .5f) * 2.f;
     float t = i.uv.y;
     // The blade narrows to a point. Fade the raised bundles and folds with
@@ -589,7 +589,8 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
     float phase = k == 5u ? t * (8.f + seed * 4.f) - r * .86f + seed * 37.f
                           : t * mix(17.f, 39.f, seed) - r * (.51f + .87f * seed) + seed * 37.f;
     float scar = fract(37.f * seed + floor(phase) * .632f);
-    if (floraLeafGap(k, float(layer), i.uv, seed, age, length(fwidth(i.uv)))) discard_fragment();
+    if (cutoutsEnabled &&
+        floraLeafGap(k, float(layer), i.uv, seed, age, length(fwidth(i.uv)))) discard_fragment();
     float3 pigment = floraSpecimenTint(k, surface.rgb, seed, age);
     float chlorophyll=.9f+.203f*noise2(float2(seed*43.f,age*5.f));
     float firstFlush=1.f-smoothstep(.052f,.313f,age);
@@ -851,7 +852,8 @@ inline void floraGrove(thread Surface &s, VertexOut i, constant Frame &f) {
     float wet = floraWetness(f);
     // Same opening function as the ray passes (floraLeafGap/floraGroveGap),
     // so a gap seen in the main view is also open to shadows and reflections.
-    if (floraGroveGap(i.dye.x, stable, seed, i.dye.w, s.normal, safeUnit(f.eye.xyz - i.w),
+    if (cutoutsEnabled &&
+        floraGroveGap(i.dye.x, stable, seed, i.dye.w, s.normal, safeUnit(f.eye.xyz - i.w),
                       length(fwidth(stable))))
         discard_fragment();
     if (i.dye.x > .74f) {

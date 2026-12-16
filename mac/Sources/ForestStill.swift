@@ -560,11 +560,15 @@ final class ForestStill {
         return Selection(calls:calls,packed:packed)
     }
 
-    func draw(_ id:Int,_ encoder:MTLRenderCommandEncoder)->Bool {
+    func draw(_ id:Int,_ encoder:MTLRenderCommandEncoder,
+              safe:MTLRenderPipelineState,cut:MTLRenderPipelineState)->Bool {
         guard let pick=selected[id] else{return false}
-        for call in pick.calls {
-            encoder.drawIndexedPrimitives(type:.triangle,indexCount:call.range.count,indexType:.uint32,
-                indexBuffer:call.source ? indices:pick.packed!,indexBufferOffset:4*call.range.lowerBound)
+        for state in [safe,cut] {
+            encoder.setRenderPipelineState(state)
+            for call in pick.calls {
+                encoder.drawIndexedPrimitives(type:.triangle,indexCount:call.range.count,indexType:.uint32,
+                    indexBuffer:call.source ? indices:pick.packed!,indexBufferOffset:4*call.range.lowerBound)
+            }
         }
         return true
     }
