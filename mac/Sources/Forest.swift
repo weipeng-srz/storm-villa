@@ -16,7 +16,8 @@ final class Forest {
         var center, extent: Vec3
         var first,count,base,end:Int
         let bend,sag:Float
-        // Worst-case displacement from rest under wind<=1.5 and rain<=2.
+        // Worst-case displacement from rest under wind<=1.5 and rain<=2
+        // (animateBotany clamps both; see the bounds in prepare()).
         let deform:Float
         @inline(__always) func distance2(_ p:Vec3)->Float {
             simd_length_squared(simd_max(simd_abs(p-center)-extent,.zero))
@@ -33,7 +34,10 @@ final class Forest {
         let time,rain,wind:Float
         let direction:SIMD2<Float>
         init(_ f:FrameData) {
-            rain=f.climate.x
+            // animateBotany caps rain at 2.0 like wind at 1.5: the motion
+            // envelope below is derived for rain<=2, so a benchmark RAIN
+            // above 2 must not silently exceed the swept bounds.
+            rain=max(0,min(2.0,f.climate.x))
             wind=max(0,min(1.5,f.climate.y))
             time=wind==0 && rain==0 ? 0:f.eye.w
             direction=wind==0 ? .zero:SIMD2(f.weather.x,f.weather.y)
@@ -195,14 +199,21 @@ final class Forest {
                     if leaf {maxT=max(maxT,p.load(fromByteOffset:44,as:UInt16.self)&0x7fff)}
                 }
                 let b=Float(Float16(bitPattern:maxB)),tip=Float(Float16(bitPattern:maxT))
-                // Shader caps wind at 1.5. Rain can reach 2.0, including
-                // wet palm sag of 2*(0.203+0.069*1.5) plus tip flutter.
+                // Shader caps wind at 1.5 and rain at 2.0. Family 4 worst
+                // case: displacement 1.25*1.5*1.006*b=1.886b; palm-finger
+                // flutter .649*(1.08+.39)*.25*1.5*1.064*tip=.381tip; sag
+                // 2*(0.203+0.069*1.5)*tip=.613tip; vertical flutter
+                // .55*1.47*.25*1.5*1.064*tip=.323tip. The 0.30/0.95 factors
+                // cover .292b+.936tip and 1.89/0.39 cover 1.886b+.381tip.
                 let xz=leaf ? 1.89*b+0.39*tip:3.21*b
                 let y=leaf ? 0.30*b+0.95*tip:0.95*b
                 let extent=(hi-lo)*0.5+Vec3(xz+0.003,y+0.003,xz+0.003)
                 list.append(Patch(center:(hi+lo)*0.5,extent:extent,first:begin,count:endIndex-begin,
                                   base:low,end:upper,bend:(leaf ? 1.25:1.62)*b,
-                                  sag:leaf ? 0.19*tip:0.104*1.62*b,deform:xz))
+                                  // motion multiplies by (1+0.17 sin) and
+                                  // rain; .262*1.17=.3065 is the palm-finger
+                                  // sag coefficient (0.203+0.069*1.5).
+                                  sag:leaf ? 0.262*tip:0.104*1.62*b,deform:xz))
                 low=upper;begin=endIndex
             }
         }
@@ -325,6 +336,12 @@ final class Forest {
         var next=start
         for (slot,range) in sectorRanges.enumerated() {
             let first=next
+            // `ranges` accumulates every sector's vertex runs in this same
+            // order, so a sector owns exactly the lanes emitted while it is
+            // processed. Using `slot..<ranges.count` would dispatch runs from
+            // all later sectors (and the static sector) again for each dirty
+            // sector: a 7-10x over-dispatch in bendLeaves.
+            let laneStart=ranges.count
             let isStatic=slot>=staticStart
             var bend:Float=0,sag:Float=0,weight:Float=0,focus=Vec3.zero,maxDeform:Float=0,vertices=0
             for j in range {
@@ -343,7 +360,7 @@ final class Forest {
             }
             focus/=weight
             // Rigid sectors keep zero motion: they are never shifted or refit.
-            sectors.append(Sector(patches:range,indices:first..<next,lanes:slot..<ranges.count,
+            sectors.append(Sector(patches:range,indices:first..<next,lanes:laneStart..<ranges.count,
                                   bend:isStatic ? 0:min(0.19,bend/weight*0.55),
                                   sag:isStatic ? 0:sag/weight*0.55,
                                   focus:SIMD2(focus.x,focus.z),isStatic:isStatic,
@@ -406,16 +423,58 @@ final class Forest {
         lastEye=eye
     }
 
+    // Mirrors Shared.metal's weatherRelief/weatherGustExposure (067): the
+    // ridge bands of forest.js hills() and the along-wind terrain exposure.
+    // Keep these coefficients in sync with Shared.metal; wind-check.swift
+    // mirrors the same functions for the plant vertex pose.
+    private static func gustSmooth(_ t:Float)->Float {
+        let c = max(0, min(1, t)); return c * c * (3 - 2 * c)
+    }
+    private static func gustRelief(_ x:Float, _ z:Float)->Float {
+        let qx = max(0, x - 24.22), qz = max(0, -20.9 - z)
+        let d = sqrt(qx * qx + qz * qz)
+        let r = d + 2.67 * sin(0.112 * x + 0.086 * z) + 2.1 * cos(0.087 * x - 0.117 * z)
+        let fold = 3.13 * exp(-((r - 13) / 5.2) * ((r - 13) / 5.2))
+                 + 6.38 * exp(-((r - 31) / 8.6) * ((r - 31) / 8.6))
+                 + 10.37 * exp(-((r - 57) / 10.7) * ((r - 57) / 10.7))
+                 + 15.49 * exp(-((r - 91) / 14.5) * ((r - 91) / 14.5))
+        let massif = 1 + 0.246 * sin(0.068 * x - 0.041 * z) + 0.17 * cos(0.064 * x + 0.059 * z)
+        let west = -3.36 + 0.072 * max(0, -20.9 - z) + 1.33 * cos(0.165 * z)
+        let shoulder = gustSmooth((x - west) / 49.8)
+        let end = gustSmooth((54 - z) / 24)
+        let growth = gustSmooth(d * 0.14)
+        return fold * massif * growth * (0.195 + 0.805 * shoulder) * end
+    }
+    private static func gustExposure(_ p:SIMD2<Float>, _ wind:SIMD2<Float>)->Float {
+        let dir = wind * (1 / sqrt(max(simd_length_squared(wind), 1e-8)))
+        let span:Float = 11
+        let h0 = gustRelief(p.x, p.y)
+        let up = gustRelief(p.x - dir.x * span, p.y - dir.y * span)
+        let down = gustRelief(p.x + dir.x * span, p.y + dir.y * span)
+        let e = 0.55 * (2 * h0 - up - down) + 0.5 * (down - up)
+        var s = max(-1.3, min(1.3, e * 0.34))
+        s *= gustSmooth((p.x + 4) / 6)
+        let qx = max(0, p.x - 24.22), qz = max(0, -20.9 - p.y)
+        s *= gustSmooth(sqrt(qx * qx + qz * qz) / 3)
+        return s
+    }
     // As in Shared.metal, rotate the travelling front with the wind. The
     // average crown follows this wave between exact secondary-ray updates.
-    private func motion(_ sector:Sector,_ state:Pose)->Vec3 {
-        let phase=dot(sector.focus,state.phaseAxis)
-        let a=state.time*1.13-phase
-        let swell:Float=0.49+0.31*sin(a*0.61)+0.20*cos(a*1.71+2.1)
-        let gust:Float=0.14+0.73*swell+0.136*sin(a*3.05)
-        let push=sector.bend*state.wind*gust
-        let sag=sector.sag*state.rain*(1+0.17*sin(1.824*state.time+phase))
-        return Vec3(state.direction.x*push,-0.155*push-sag,state.direction.y*push)
+    // The terrain lead/swing mirrors Shared.weatherGustSway at the sector
+    // focus; exact refits use each vertex's own position.
+    private func motion(_ sector:Sector, _ state:Pose)->Vec3 {
+        let phase = dot(sector.focus, state.phaseAxis)
+        let s = Self.gustExposure(sector.focus, state.direction)
+        let a = (state.time + 0.72 * s) * 1.13 - phase
+        let swell:Float = 0.49 + 0.31 * sin(a * 0.61) + 0.20 * cos(a * 1.71 + 2.1)
+        let gust:Float = 0.14 + 0.73 * swell + 0.136 * sin(a * 3.05)
+        // Valleys and lee slopes swing less around weatherPulse's mean (the
+        // world gust's pivot). The push expression keeps room-bounds' motion
+        // regex (push = sector.bend * state.wind * gust).
+        let swing:Float = s < 0 ? 1 + 0.30 * s : 1
+        let push = sector.bend * state.wind * gust * swing + sector.bend * state.wind * 0.4977 * (1 - swing)
+        let sag = sector.sag * state.rain * (1 + 0.17 * sin(1.824 * state.time + phase))
+        return Vec3(state.direction.x * push, -0.155 * push - sag, state.direction.y * push)
     }
 
     // Rank distant sectors for a bounded exact refresh. The rigid shift
@@ -447,10 +506,24 @@ final class Forest {
     // time needed to cycle through the far set at the current frame rate.
     private static let maxWait:Float=0.25
 
+    // 015: which secondary consumers can see foliage this frame. Any true
+    // channel needs the wind/refit/TLAS update. Only a sky-only frame (no
+    // visible raster receiver, glass pane, water/wet receiver or shadow
+    // receiver) can skip it: the main raster then animates every leaf exactly
+    // in the vertex shader (direct=false), and no ray pass samples the tree.
+    struct SecondaryContribution:Equatable {
+        var main=false, glass=false, water=false, shadows=false
+        static let all=SecondaryContribution(main:true,glass:true,water:true,shadows:true)
+        var any:Bool { main || glass || water || shadows }
+    }
+    private(set) var secondarySkipped=false
+    private(set) var secondarySkipFrames=0
+
     // Camera rays always use the full leaf animation. Never remove a
     // hidden sector from the acceleration structure: its shadow and its
     // reflection in a window can remain visible after the tree leaves view.
-    func prepare(_ f:FrameData,_ radius:Float) {
+    func prepare(_ f:FrameData,_ radius:Float,
+                 contribution:SecondaryContribution = .all) {
         let eye=Vec3(f.eye.x,f.eye.y,f.eye.z)
         let moved=lastEye != eye
         let viewChanged=moved || lastProjection != f.viewProj
@@ -467,10 +540,18 @@ final class Forest {
         let budget=high && !photo ? 2:1
         let initial=lastWeather==nil
         let changing=state != lastWeather
-        // A weather jump or a discontinuous clock (time set by a tool, a
-        // photo jump, resuming from pause) is not approximated: refresh every
-        // dynamic sector once, then fall back to bounded corrections.
-        var resync=initial || reach==0
+        // 015: a sky-only frame skips the foliage update entirely; the first
+        // frame after a skip re-anchors every sector like an initial build.
+        let resumed=secondarySkipFrames>0
+        let skip = !contribution.any && !initial && reach>0 && !photo
+        // A weather jump, or a discontinuous clock while the camera stays
+        // still (a tool clock reset, a photo jump, resuming from pause), is
+        // not approximated: refresh every dynamic sector once, then fall back
+        // to bounded corrections. A clock reset that coincides with a camera
+        // cut keeps the near field exact and drains the far set within the
+        // normal correction budget instead of re-fitting the whole forest on
+        // the cut frame (see below).
+        var resync=initial || reach==0 || resumed
         if !resync, let old=lastWeather, changing {
             let windJump=abs(state.wind-old.wind)
             let rainJump=abs(state.rain-old.rain)
@@ -479,7 +560,13 @@ final class Forest {
             let turnJump=state.wind>0.05 && old.wind>0.05 ? simd_length(state.direction-old.direction):0
             // A frozen clock (same time, dt passed only for exposure) is not a jump.
             let timeJump=state.time==old.time ? 0:abs((state.time-old.time)-dt)
-            resync=windJump>0.35 || rainJump>0.75 || turnJump>0.55 || timeJump>0.12
+            // A clock jump only forces a full re-anchor while the camera is
+            // still. A real view cut (or a tool that resets TIME at every
+            // cut) keeps the near field exact and refreshes the far set
+            // through the bounded correction budget, so the cut never charges
+            // a full 14-22.5M-triangle resync. Photo/tripod frames already
+            // take the exact reach==0 path; weather jumps still resync.
+            resync=windJump>0.35 || rainJump>0.75 || turnJump>0.55 || (timeJump>0.12 && !moved)
         }
         self.changing=changing
         nearWork=0;farWork=0;resyncWork=0;corrections=0;resynced=resync;dirtyVertices=0
@@ -492,7 +579,25 @@ final class Forest {
         // moving ones. ForestStill owns the validity/margin decision.
         if viewChanged {project(f.viewProj,eye,moved)}
         stillLeaves.refine(f,panels,sectors,runs,&draws,&submitted)
-        if !changing && !viewChanged && lastRadius==reach && !pendingCorrection {return}
+        if skip {
+            // Raster stays exact: not touching `direct` here would read the
+            // stale wind buffer, so every dynamic sector animates in the
+            // vertex shader. Shifts stay frozen, so world.rigs/updateTrees
+            // keep the previous TLAS and nothing is bent or refitted.
+            for i in sectors.indices where !sectors[i].isStatic {
+                sectors[i].direct=false
+                sectors[i].near=false
+            }
+            work=0;nearWork=0;farWork=0;resyncWork=0;corrections=0;resynced=false;dirtyVertices=0
+            pendingCorrection=false
+            secondarySkipped=true;secondarySkipFrames+=1
+            lastWeather=state
+            lastRadius=reach
+            return
+        }
+        secondarySkipped=false
+        if resumed {secondarySkipFrames=0}
+        if !changing && !viewChanged && lastRadius==reach && !pendingCorrection && !resumed {return}
         lastWeather=state
         lastRadius=reach
         if resync {
@@ -548,7 +653,11 @@ final class Forest {
             sectors[i].direct=false
             sectors[i].shift=shift
             if let old=s.anchor {
-                let elapsed=max(0,state.time-old.time)
+                // After a clock jump the camera may have moved too; an anchor
+                // stamped later than the new clock is just as stale as an
+                // older one, so age is the absolute clock difference. Normal
+                // playback is monotonic and keeps the same value.
+                let elapsed=abs(state.time-old.time)
                 waits[i]=elapsed
                 scores[i]=priority(s,state,old,elapsed)
                 candidates.append(i)

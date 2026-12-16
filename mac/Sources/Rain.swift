@@ -94,9 +94,15 @@ final class Rain {
         guard config.stride==48 else {return []}
         var occupied=Set<SIMD3<Int32>>(),result=[UInt32]()
         var start=0
+        let nv=config.nv
         for group in config.groups {
+            // Defense in depth for callers that reach leafTips without
+            // AssetCatalog.validateScene: never index lo/hi or the vertex
+            // stream outside a batch that the manifest can address.
+            guard config.stride==48,nv>0,group.base>0,start>=0,start<nv,group.base<=nv-start else {break}
             defer {start+=group.base}
             guard group.family==4,group.rig==World.vegetation,
+                  group.lo.count>=3,group.hi.count>=3,
                   group.hi[0] > -1.5,group.lo[0]<15.7,group.hi[1]>0.3,
                   group.hi[2] > -10.1,group.lo[2]<26 else {continue}
             for i in start..<(start+group.base) {
@@ -297,7 +303,12 @@ final class Rain {
         var tiles=[UInt64](repeating:0,count:W)
         guard !receiverCells.isEmpty else{return (tiles,1,nil)}
         let frustum=Frustum(frame.viewProj)
-        for cell in receiverCells where frustum.sees(cell.lo,cell.hi) {
+        // A ring can reach `ringReach+ringGuard` beyond its receiver, so a
+        // cell just outside the frustum may still paint rings into view.
+        // Test the receiver AABB grown by that reach; a cell that is truly
+        // off-screen only costs its few tile words, never a missing arc.
+        let reach=Vec3(repeating:Float(Self.ringReach+Self.ringGuard))
+        for cell in receiverCells where frustum.sees(cell.lo-reach,cell.hi+reach) {
             for i in 0..<W {tiles[i] |= cell.tiles[i]}
         }
         let marked=tiles.reduce(0){$0+$1.nonzeroBitCount}
@@ -421,8 +432,13 @@ final class Rain {
             }
             let p=src.advanced(by:i*28)
             let x=p.load(as:Float.self),y=p.load(fromByteOffset:4,as:Float.self),z=p.load(fromByteOffset:8,as:Float.self)
-            let center=Vec3(x,y+1.75,z)-eye
-            if !world.forest.cameraBlocked(center,Vec3(repeating:1.75)) {
+            // Pool drops ride the basin height (+-0.79 m) and their incoming
+            // line starts above it; the strongest valid wind also drifts a
+            // line up to ~1.8 m sideways. Keep the whole swept box.
+            let pool=p.load(fromByteOffset:24,as:Float.self)>0.5
+            let center=Vec3(x,y+(pool ? 1.6:1.75),z)-eye
+            let extent=Vec3(1.9,pool ? 2.6:1.75,1.9)
+            if !world.forest.cameraBlocked(center,extent) {
                 dst.advanced(by:kept*28).copyMemory(from:p,byteCount:28)
                 kept+=1
             }
@@ -476,12 +492,16 @@ final class Rain {
             let b=abs(Float(v.load(fromByteOffset:42,as:Float16.self)))
             let tip=abs(Float(v.load(fromByteOffset:44,as:Float16.self)))
             // Same all-weather envelope as Forest/ForestStill, plus the
-            // wind travel (up to ~0.87*tip) and gravity fall (up to 1.75 m,
-            // plus wet sag) of the released droplets.
-            let xz=1.89*b+0.39*tip+0.9
-            let yExtent=0.30*b+0.95*tip+1.2
-            let center=Vec3(x,y-0.5,z)-eye
-            let extent=Vec3(xz,yExtent,xz)
+            // wind travel (up to ~2.0*tip) and the full gravity fall of the
+            // released droplets. Rain.metal now keeps a leaf drop until it
+            // passes rainFloor, so the tallest palm drops can fall ~9.9 m and
+            // drift ~2.1 m; the box must span that column or a panel would
+            // wrongly cull a drop that is still visible below it.
+            let xz=1.89*b+0.39*tip+2.4
+            let top=y+0.35*b+0.5*tip+0.1
+            let bottom=min(0.0,y-0.35*b-0.5*tip-0.2)
+            let center=Vec3(x,(top+bottom)*0.5,z)-eye
+            let extent=Vec3(xz,(top-bottom)*0.5,xz)
             if family != 4 || !world.forest.cameraBlocked(center,extent) {
                 dst[kept]=src[i]
                 kept+=1
@@ -504,7 +524,9 @@ final class Rain {
         if !raining {
             let wakes=base.advanced(by:MemoryLayout<FrameData>.stride).assumingMemoryBound(to:Vec4.self)
             guard (0..<12).contains(where: {
-                let age=frame.eye.w-wakes[$0].z
+                // Wake records use the independent wake clock, which keeps
+                // advancing while the visual world clock is paused.
+                let age=frame.optics.x-wakes[$0].z
                 return wakes[$0].w>0 && age>0 && age<=0.63
             }) else {return}
         }

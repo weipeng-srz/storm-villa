@@ -1,9 +1,29 @@
 import { Joinery, finish, kind } from './interiorModel.js'
 import { roomMesh } from './roomFinish.js'
 import { textiles } from './interiorTextiles.js'
-import { dress } from './interiorDetails.js'
+import { dress, loungeLanterns } from './interiorDetails.js'
 
 export const loungeSpot={name:'听雨客厅',u:5.86,v:24.29,yaw:.351,pitch:.002}
+
+// Room-local practical lights, explicit 6-tuples [x, y, z, power, profile,
+// radius] (the room mesh sits at y=3.7; power is final, bake adds no gain).
+// The ten recessed downlights sit on the visible lens x/z positions built in
+// envelope(); the three pendants and two lanterns share the geometry lists.
+// The six light positions with no fixture in the old bake table (including
+// the 2.4 W one over the coffee table) are gone; their power moved to the
+// nearest real lens. bake.mjs and light-audit.mjs consume this list.
+export const downlightY=3.427      // visible lens height (local)
+const downlightLightY=3.408        // practical light 1.9 cm below the lens
+const downlights=[
+  [1.02,20.36,.78],[3.38,20.36,2.4],[6.19,20.36,1.92],[9.75,20.36,2],[11.65,20.36,.89],
+  [1.02,24.78,.88],[3.38,24.78,2],[6.19,24.78,1.93],[9.75,24.78,2.21],[11.65,24.78,1.1]
+]
+const pendants=[[8.737,1.92],[9.75,2.04],[10.763,1.92]]
+export const loungeLights=[
+  ...downlights.map(([x,z,power])=>[x,downlightLightY,z,power,1,.066]),
+  [9.75,2.04,21.94,1.22,1,.18],[8.72,1.92,21.94,.95,1,.18],[10.78,1.92,21.94,.95,1,.18],
+  ...loungeLanterns.map(([x,z,base,height,power])=>[x,+(base+height).toFixed(2),z,power,0,.18])
+]
 
 // Furniture footprints with a small clearance for the walking camera. The
 // entrance and window-side aisle stay open. Wall and door limits belong to
@@ -26,9 +46,11 @@ export function loungeWalkable(x,z) {
 
 function palette(){
   return {
-    teak:finish('wood',[.79,.92,1.05],.74,.42),
+    // Authored palette values are already normalised onto [0,1] (finish()
+    // would do the same for >1 values, preserving the chromatic ratio).
+    teak:finish('wood',[.752,.876,1],.74,.42),
     smoked:finish('wood',[.47,.53,.63],.88,.39),
-    pale:finish('wood',[1.52,1.82,2.1],1.02,.31),
+    pale:finish('wood',[.724,.867,1],1.02,.31),
     slate:finish('rock',[.75,.8,.85],1.37,.19),
     travertine:finish('stone',[.94,.96,.99],.79,.51),
     floor:finish('floor',[.67,.69,.73],1,.47),
@@ -37,14 +59,14 @@ function palette(){
     cord:finish('paper','523c2a',1,.09),
     matte:finish('metal','241f1c',1,.42),
     umber:finish('metal','473630',1,.52),
-    flax:finish('cloth',[1.05,1.09,1.14],2.47,.13),
+    flax:finish('cloth',[.921,.956,1],2.47,.13),
     sand:finish('cloth',[.81,.79,.78],1.8,.14),
     russet:finish('cloth',[.8,.45,.29],1.92,.17),
     moss:finish('cloth',[.32,.41,.33],2.2,.16),
     rug:finish('rug',[.68,.64,.62],1.48,.09),
     leather:finish('cloth',[.72,.46,.32],2.6,.38),
-    shade:finish('shade',[1.11,.784,.429],1,.18),
-    gauze:finish('silk',[1.1,1.1,1.14],6,.11),
+    shade:finish('shade',[1,.706,.386],1,.18),
+    gauze:finish('silk',[.965,.965,1],6,.11),
     lamp:finish('lit','ffd893',1,0,1.12),
     diffuser:finish('diffuser','ffb86d'),
     strip:finish('lit','ffb563',1,0,1.02),
@@ -81,13 +103,11 @@ function envelope(m,k){
   for(const z of [18.69,25.714]){
     m.box(6.34,3.39,z,11.87,.128,.169,inlay(k.smoked,3.414))
   }
-  for(const x of [1.02,3.38,6.19,9.75,11.65]){
-    for(const z of [20.36,24.78]){
-      // The outer collar only surrounds the luminous lens. No opaque disc
-      // sits immediately behind the diffuser.
-      m.turn(x,3.427,z,[[.033,.004],[.039,.001],[.051,.002],[.058,.011],[.058,.029]],k.matte,28)
-      m.turn(x,3.427,z,[[0,0],[.03,.001],[.033,.004]],k.lamp,28)
-    }
+  for(const [x,z] of downlights){
+    // The outer collar only surrounds the luminous lens. No opaque disc
+    // sits immediately behind the diffuser.
+    m.turn(x,downlightY,z,[[.033,.004],[.039,.001],[.051,.002],[.058,.011],[.058,.029]],k.matte,28)
+    m.turn(x,downlightY,z,[[0,0],[.03,.001],[.033,.004]],k.lamp,28)
   }
   // Recessed pivot entrance with a continuous brass pull.
   for(let i=0;i<23;i++)m.box(5.33+i*.094,1.69,25.743,.078,3.38,.102,k.teak,.003)
@@ -189,9 +209,9 @@ function dining(m,k){
   for(const x of [8.88,10.62]){
     m.turn(x,.002,21.94,[[0,0],[.268,0],[.235,.08],[.158,.652],[.207,.702],[0,.702]],k.smoked,32,1,1.3)
   }
-  const diningTop=finish('wood',[.747,.969,1.18],.585,.43)
+  const diningTop=finish('wood',[.633,.821,1],.585,.43)
   m.box(9.75,.737,21.94,2.951,.096,1.159,diningTop,.046,0,3)
-  for(const x of [8.737,9.75,10.763]){
+  for(const [x,h] of pendants){
     for(const side of [-1,1]){
       const z=21.94+side*.793
       m.group(x,0,z,side===1?0:Math.PI,()=>{
@@ -211,7 +231,6 @@ function dining(m,k){
       })
     }
     // Spun metal pendants with an inset luminous diffuser.
-    const h=x===9.75?2.04:1.92
     m.pipe([x,h+.214,21.94],[x,3.46,21.94],.007,k.cord,.007,8)
     m.turn(x,h,21.94,[[.243,0],[.238,.035],[.205,.109],[.156,.161],[.076,.196],[.034,.201],[.031,.263],[0,.265]],k.bronze,40)
     m.turn(x,h,21.94,[[0,-.019],[.16,-.016],[.218,-.008],[.236,.002]],k.diffuser,40)
@@ -219,11 +238,11 @@ function dining(m,k){
   }
 }
 export function createLounge(parent){
-  const m=new Joinery(), materials=palette()
+  const m=new Joinery(), materials=palette(), lights=[...loungeLights]
   envelope(m,materials)
   cabinetry(m,materials)
   seating(m,materials)
   dining(m,materials)
   dress(m,materials)
-  return roomMesh(parent,m,{name:'Rain lounge',y:3.7})
+  return roomMesh(parent,m,{name:'Rain lounge',y:3.7,lights})
 }

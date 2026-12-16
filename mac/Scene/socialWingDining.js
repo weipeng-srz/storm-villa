@@ -102,7 +102,8 @@ function suspended(m,x,z,size,base,lights){
     m.pipe([0,.007,0],[0,.037,0],size*.274,c.bronze,size*.254,18)
     m.ball(0,.019,0,size*.237,.029,size*.233,c.light,0,14)
   })
-  lights.push([x,base-.016,z,.674])
+  // Rice-paper shade around the opal bulb: broad shaded source.
+  lights.push([x,base-.016,z,.674*1.58,0,.148])
 }
 function displayCabinet(m,lights){
   m.group(21.296,0,-2.577,-PI*.5,()=>{
@@ -129,7 +130,9 @@ function displayCabinet(m,lights){
     for(let j=0;j<5;j++)vessel(m,.163+j*.152,1.782,.057,.057,.153,c.smoke,1)
     stack(m,-.49,1.294,.036,5,.336)
   })
-  for(const y of [1.18,2.103])lights.push([21.106,y,-2.556,.527])
+  // One source in each display bay, seated just under the shelf strips
+  // (mesh x=21.066, z=-2.577 +/- .47) instead of inside the centre board.
+  for(const [y,z] of [[1.234,-3.047],[2.205,-2.107]])lights.push([21.066,y,z,.527*1.58,1,.06])
 }
 function service(m,lights){
   m.group(18.405,0,3.354,PI,()=>{
@@ -153,7 +156,8 @@ function service(m,lights){
     stack(m,1.043,.84,0,4,.368)
     vessel(m,.415,.84,.076,.096,.265,c.ink,1)
   })
-  for(const x of [16.569,20.241])lights.push([x,1.357,3.324,.574])
+  // On the axis of each pearl counter lamp at shade height.
+  for(const x of [16.569,20.241])lights.push([x,1.357,3.354,.574*1.58,0,.148])
 }
 function mural(m,lights){
   // A sculpted tide on the long wall: each stave has a different depth
@@ -167,7 +171,8 @@ function mural(m,lights){
   }
   m.box(18.251,2.715,-3.526,4.691,.05,.104,c.bronze)
   m.box(18.251,2.687,-3.496,4.576,.013,.016,c.strip)
-  for(const x of [17.122,19.434])lights.push([x,2.552,-3.228,.578])
+  // Grazing wash from the top LED strip above the tide relief.
+  for(const x of [17.122,19.434])lights.push([x,2.66,-3.46,.578*1.58,1,.06])
 }
 
 export function dining(m,lights){

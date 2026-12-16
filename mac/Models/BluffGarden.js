@@ -36,7 +36,9 @@ class Windbreak extends RidgeTree{
       const start=trunk((j+4)/(n+3))
       const reach=R*this.r(.764,1.326)*(1-.849*u**2.21)
       const height=h*this.r(.069,.231)*(1-.63*u)
-      const limb=arch(start,dir,reach,height,this.r(-.128,.073)*R,
+      // Long limbs leave the trunk level and sag under their own weight
+      // towards the cliff face instead of reaching out as straight rods.
+      const limb=arch(start,dir,reach,height,this.r(-.186,.02)*R,
         reach*.052,this.r(-.243,.309)*reach)
       const branches=4+(j%3===2?1:0)
       stalk(b,limb,leaf.bark,this.tint,.661,t=>radius*(.509-.462*t)*(1-.417*u),5,branches+2,.228+.179*u)
@@ -53,7 +55,7 @@ class Windbreak extends RidgeTree{
         for(let i=0;i<spires;i++){
           const w=(i+2)/(spires+1)
           const turn=yaw+(w===1?0:i%2?1:-1)*this.r(.684,1.585)
-          this.spire(branch(w),turn,.472*tilt+.21*u+this.r(-.792,.758),
+          this.spire(branch(w),turn,.472*tilt+.16*u+this.r(-.792,.758)-.075,
             exposure+.125*w+this.r(-.057,.107))
         }
       }
@@ -72,9 +74,13 @@ export function bluffGarden(scene,U){
       const z=-18.17+1.48*i+1.28*rng(),[x,y]=shoulder(d,z)
       const q=clamp(d/6)
       const h=(1.91+1.6*rng())*(.58+.42*q*q*(3-2*q))
-      // These two exposed shrubs grow under the broad windward paddles.
-      // Keep the roots, branch pattern and leaf sizes while lowering the crowns.
-      const shelter=row===0&&i===8?.80:row===0&&i===9?.65:1
+      // The seaward rank grows under the overhanging broad windward
+      // paddles. Keep the roots, branch pattern and leaf sizes while
+      // lowering the crowns: the two tallest exposed shrubs under the
+      // paddles keep their verified shelter, and the rest of the rank
+      // tapers with height so no spray crosses the big blades.
+      const exposed=row===0?1-.11*clamp((h-1.55)/.55):1
+      const shelter=row===0&&i===8?.80:row===0&&i===9?.65:exposed
       leaves+=new Windbreak(b,x,y-.221,z,(h+.206)*shelter).grow(floor(3*rng()),row)
       trees++
       if(i%5===4){

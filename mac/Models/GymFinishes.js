@@ -29,7 +29,6 @@ const t={
   canvas:finish('cloth','8c7c69',2.46,.15),
   towel:finish('rug','e4ddcc',3.25,.12),
   towelStripe:finish('rug','746e65',2.76,.28),
-  fern:finish('leaf','596a3c',1,.29),
   accent:finish('porcelain','a8422b',1,.41),
   sprint:finish('porcelain','d98530',1,.63),
   shadow:finish('metal','131416',1,.32),
@@ -56,11 +55,38 @@ export function bolt(m,x,y,z,s=1,r=.009,mat=t.inox){
 }
 export function torus(m,x,y,z,r,d,mat,motion=0,steps=34,cross=7){
   m.group(x,y,z,motion,()=>{
+    // Joinery.sheet winds along dP/ds x dP/dt, which points into the tube;
+    // reverse the winding and normals so they face away from the tube axis.
+    const from=flipStart(m)
     m.sheet(steps,cross,(s,t)=>{
       const a=s*tau,b=t*tau,R=r+Math.cos(b)*d
       return [R*Math.sin(a),R*Math.cos(a),Math.sin(b)*d]
     },mat)
+    flipEnd(m,from)
   })
+}
+// Reverse winding and normals for everything recorded since flipStart().
+// Positions, UVs, vertex order and index/face counts stay untouched; only
+// the in-triangle index order and the sign of the normals change.
+function flipStart(m){return [m.xyz.length/3,m.indices.length]}
+function flipEnd(m,[v,i]){
+  for(let k=v*3;k<m.norm.length;k++)m.norm[k]=-m.norm[k]
+  for(let k=i;k<m.indices.length;k+=3){
+    const swap=m.indices[k+1];m.indices[k+1]=m.indices[k+2];m.indices[k+2]=swap
+  }
+}
+// Joinery.sheet() winds triangles along dP/ds x dP/dt. Cloth, mats, leaves
+// and saddles whose outward side faces the other way use this wrapper.
+export function outwardSheet(m,cols,rows,position,mat,uv){
+  const from=flipStart(m)
+  m.sheet(cols,rows,position,mat,uv)
+  flipEnd(m,from)
+}
+// Same for a lathed profile whose normals point into the solid.
+export function outwardTurn(m,x,y,z,profile,mat,segments=32,sx=1,sz=1){
+  const from=flipStart(m)
+  m.turn(x,y,z,profile,mat,segments,sx,sz)
+  flipEnd(m,from)
 }
 // Numeric inscriptions are physical enamel segments on the devices.
 const digits=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgcde','abc','abcdefg','abfgcd']

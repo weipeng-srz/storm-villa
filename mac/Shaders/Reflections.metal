@@ -79,6 +79,9 @@ inline float3 reflectedStone(texture2d<float> slate,float2 uv,float2 size,float 
     float2 st=(floor(seed*count)+.5f+(fract(coord)-.5f)*orientation*float2(.923,.907))/count;
     return slate.sample(clampFilter,st,level(min(lod,4.f))).rgb;
 }
+// Legacy gap test, kept so a partial merge still compiles. Light's
+// reflectedHitGap supersedes it and adds age tears, rim safety and the
+// family-5 canopy openings through the shared Botany helpers.
 inline bool reflectedGap(MeshVertex a,float2 st,float3 local,thread const Horizon &env){
     uint k=a.dye.x;
     if(a.family==4){
@@ -99,6 +102,8 @@ inline bool reflectedGap(MeshVertex a,float2 st,float3 local,thread const Horizo
     }
     return false;
 }
+// Legacy single-sample leaf colour (no wet cuticle, old constants). Kept
+// for partial merges; Light.secondary calls reflectedLeafWet below.
 inline float3 reflectedLeaf(MeshVertex a,float4 dye,float2 st,float lod,thread const Horizon &env){
     uint k=a.dye.r;
     float seed=dye.y,age=dye.z;
@@ -139,6 +144,102 @@ inline float3 reflectedLeaf(MeshVertex a,float4 dye,float2 st,float lod,thread c
     else pigment=mix(float3(.73,.076,.059),float3(.964,.542,.091),t*(k==15?1.f:.13f));
     float absorption=k<=7||k==17?.56f:1.f;
     return linearize(saturate(pigment))*mix(.37f,.96f,dye.a)*absorption;
+}
+// Material evaluation for a reflected leaf or canopy hit. Openings are
+// tested by the callers through floraLeafGap / floraGroveGap (see
+// Light.metal reflectedHitGap) so raster and rays share one definition.
+// `lower` is the face identity (0 front, 1 back, .35 rim) and `stable` the
+// undeformed canopy position, both interpolated by the ray kernel.
+inline float3 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
+        float lower,float3 stable,float3 n,thread const Horizon &env,constant Frame &f){
+    uint k=a.dye.r;
+    float seed=dye.y,age=dye.z;
+    float r=abs(st.x-.5f)*2.f,t=st.y;
+    float wet=floraWetness(f);
+    float3 pigment;
+    float damage=0.f;
+    if(a.family==5u){
+        // Crowns keep the same rest-space mottle as floraGrove; the wet
+        // cuticle darkens the albedo here and drives the glint in
+        // Light.secondary.
+        float patch=floraMottle(stable*5.74f+seed*6.1f);
+        if(dye.x>.74f){
+            float3 tint=mix(float3(.124f,.271f,.174f),float3(.292f,.416f,.184f),seed);
+            tint*=mix(float3(.853f,.844f,.897f),float3(1.086f,1.143f,.971f),
+                      floraMottle(stable*1.92f+seed*17.f));
+            pigment=linearize(tint*(.561f+patch*.89f));
+            pigment*=mix(.42f,.94f,dye.a);
+        }else if(dye.x>.294f) pigment=linearize(float3(.266f,.227f,.174f)*(.743f+.47f*patch))*.62f;
+        else pigment=linearize(float3(.091f,.144f,.105f)*(.417f+.978f*patch))*.72f;
+        pigment*=1.f-.17f*wet;
+        return pigment;
+    }
+    if(k==6 && a.aux.w>=4){
+        pigment=mix(float3(.137f,.307f,.193f),float3(.34f,.448f,.128f),seed);
+        pigment=mix(pigment,float3(.449f,.551f,.208f),.76f*(1.f-smoothstep(.04f,.53f,age)));
+        pigment*=.792f+.25f*t+.17f*noise2(st*float2(3.5f,2.4f)+seed*16.f);
+        pigment+=float3(.14f,.11f,.048f)*exp(-r*13.f);
+        damage=smoothstep(.652f,.997f,age);
+    }else if(k<8 || k==17){
+        float2 uv=floraUV(st,k,seed,a.aux.w);
+        float3 base=env.foliage.sample(clampFilter,uv,level(min(5.5f,lod+.8f))).rgb;
+        // Same grading as the raster blade, then the detail terms that do
+        // not need screen derivatives. The old constants drifted from
+        // Botany.metal and made reflected leaves a different colour.
+        pigment=floraSpecimenTint(k,base,seed,age);
+        float rib=exp(-r*(56.f+22.f*t));
+        float vein=cos((t*(15.f+12.f*seed)-r*(.71f+.42f*r)+seed*29.3f)*tau);
+        float mottling=noise2(st*float2(8.17f,12.3f)+seed*23.87f);
+        float detail=1.f-smoothstep(1.25f,4.7f,lod);
+        pigment*=.836f+.196f*mix(.5f,mottling,detail)+.032f*vein*detail;
+        pigment+=float3(.084f,.115f,.058f)*rib*detail;
+        float ph=k==5u?t*(8.f+seed*4.f)-r*.86f+seed*37.f
+                      :t*mix(17.f,39.f,seed)-r*(.51f+.87f*seed)+seed*37.f;
+        float scar=fract(37.f*seed+floor(ph)*.632f);
+        pigment=mix(pigment,pigment.g*float3(.662f,.972f,.598f),lower*.47f);
+        damage=smoothstep(.818f,1.f,age+.035f*scar)*smoothstep(.21f,1.f,t+.29f*r);
+        pigment=mix(pigment,pigment.g*float3(.818f,.62f,.272f),damage);
+        float rim=(a.aux.w==3u)?1.f:0.f;
+        float sap=(k==1u?1.f:(k==5u?.48f:(k==6u?.26f:.34f)))*(1.f-damage)*(1.f-rim);
+        float firstFlush=1.f-smoothstep(.052f,.313f,age);
+        float worn=smoothstep(.652f,.997f,age);
+        float warm=saturate(.19f+.45f*seed+.28f*lower+.16f*firstFlush+.10f*(1.f-worn));
+        pigment*=1.f+sap*mix(float3(.004f,.016f,-.167f),float3(.112f,-.008f,-.416f),warm);
+        pigment=pigment*(1.f+lower*.103f)+rim*float3(.042f,.062f,.018f);
+    }else if(k==8 || k==9 || k==16){
+        pigment=mix(float3(.158f,.127f,.091f),float3(.375f,.291f,.212f),seed)*(.78f+.39f*noise2(st*float2(17,45)+seed));
+    }else if(k==10 || k==11){
+        pigment=mix(float3(.176f,.341f,.123f),float3(.416f,.315f,.121f),age*.62f);
+    }else if(k==12){
+        pigment=mix(float3(.999f,.487f,.094f),float3(.963f,.883f,.768f),smoothstep(.05f,.55f,t+.21f*r));
+    }else if(k==14) pigment=float3(.91f,.771f,.372f);
+    else pigment=mix(float3(.73f,.076f,.059f),float3(.964f,.542f,.091f),t*(k==15?1.f:.13f));
+    bool leaf=a.family==4u && (k<=7u || k==17u);
+    if(leaf){
+        // Mirror floraCuticle's single water absorption and cuticle gain, so
+        // a reflected blade is not brighter and drier than the same blade
+        // seen directly. The film coverage follows the 064 wet model with
+        // the pore/individual terms averaged out.
+        float basal=1.f-smoothstep(0.f,.723f,t);
+        float worn=smoothstep(.652f,.997f,age);
+        float rain=floraWetness(f);
+        float rim=(a.aux.w==3u)?1.f:0.f;
+        float exposed=smoothstep(.19f,.876f,dye.a);
+        float catchment=smoothstep(-.31f,.85f,dot(-safeUnit(floraFall(f)),n));
+        float windward=smoothstep(-.55f,.75f,-dot(n.xz,f.weather.xy));
+        float weather=saturate(.105f+.46f*exposed+.43f*windward+.14f*catchment);
+        float filmShare=saturate(.33f+.25f*catchment+.24f*exposed+.21f*windward+.11f);
+        float cover=rain*weather*filmShare*(1.f-.42f*lower-.16f*rim)
+                   *(1.f-.60f*(k==6u?worn:damage));
+        float absorption=(.58f*rain+.42f*cover)*(.207f+.089f*basal+.039f*worn);
+        float interlayer=smoothstep(.27f,.96f,dye.a);
+        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)*float3(1.015f,1.051f,.786f)
+                *mix(1.f,.816f+.184f*interlayer,rain);
+    }
+    // One reflection sample has no screen derivatives; retain the baked
+    // exposure approximation and the fixed leaf absorption of the old path.
+    float occlusion=mix(.37f,.96f,dye.a)*(leaf?.56f:1.f);
+    return linearize(saturate(pigment))*occlusion;
 }
 // The ray at a mirror point and the ray from the real eye define a local
 // tangent plane. Reflect the camera's pixel basis about it; this also works

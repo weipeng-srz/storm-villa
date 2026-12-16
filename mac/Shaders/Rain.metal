@@ -12,9 +12,16 @@ inline RainEvent rainEvent(float phase,float size,float ahead,constant Frame &f)
     float hz=1.02f+.39f*phase+.24f*size;
     float clock=f.eye.w*hz+phase,age=fract(clock)/hz;
     uint key=as_type<uint>(phase)*178391u+as_type<uint>(int(floor(clock)));
-    float shift=ahead-(age<.108f*rainRand(key^678491u)?1.f:0.f);
-    key+=as_type<uint>(int(shift));
-    age-=shift/hz+.108f*rainRand(key^678491u);
+    // Each site is born `.108*rand` seconds after its clock boundary. The
+    // delay belongs to the event, so age is always measured from that birth.
+    // `ahead` selects the current event (0) or the following one (1) and
+    // removes one whole period; both directions then subtract the fractional
+    // delay, so the incident streak, impact crown, cavity and ring share one
+    // birth instant. Age is negative until the event has started; callers
+    // cull negative ages exactly like ages past their visible window.
+    float delay=.108f*rainRand(key^678491u);
+    if(ahead>.5f && age>=delay){key+=1u;age-=1.f/hz;delay=.108f*rainRand(key^678491u);}
+    age-=delay;
     // The site controls the clock, the individual drop controls the mass.
     // An independent acceptance sample prevents light showers from always
     // picking the smallest, weakest rings. Keep phase and age continuous.
@@ -42,7 +49,7 @@ inline float2 rainJetOffset(float t,float phase,float r,float2 wind) {
 inline bool rainInside(float3 p) {
     if(p.y>7.93f || p.x<.05f || p.x>23.8f || p.z< -20.5f)return false;
     return (p.x>=.16f && p.z<=-10.06f) ||
-           (p.x>=14.88f && p.z<=26.24f) ||
+           (p.x>=14.88f && p.z<=26.02f) ||
            (p.y<7.62f && p.x<=12.67f && p.z>=17.18f && p.z<=26.7f);
 }
 // Trace back to the overhangs. The upper court projects farther than
@@ -82,7 +89,7 @@ vertex RainRing rainRingVertex(uint id [[vertex_id]], uint n [[instance_id]],
     float phase=s[2],size=s[3];
     RainEvent ev=rainEvent(phase,size,0.f,f);
     float t=ev.age;
-    if(ev.energy<.001f || t>=.498f)return {float4(2,2,2,1),float2(0),float4(0),float4(0)};
+    if(ev.energy<.001f || t<0.f || t>=.498f)return {float4(2,2,2,1),float2(0),float4(0),float4(0)};
     size=ev.size;
     float radius=.003f+(.196f+.079f*ev.variation+.084f*size)*t;
     float3 launch=rainRebound(size,ev.variation);
@@ -173,6 +180,24 @@ inline float4 rainSample(float2 xz,texture2d<float> rings) {
 inline float2 rainSlope(float4 field,float amplitude) {
     return waveRainSlope(field,amplitude);
 }
+// Broad warm fill for ring crests, lip and foam in low daylight. The warm
+// sources around the court and pool are small fixtures; a ring lip integrates
+// many sub-pixel facets, so a per-lamp inverse-square sum here would turn the
+// arcs back into isolated gold points (081). This field is deliberately
+// smooth and follows the lit front wall, the court lanterns, the underwater
+// lamp row and the terrace lanterns; it only becomes dominant as daylight
+// fades, so full-day rings stay sky coloured.
+inline float3 rainRingWarm(float3 p,constant Frame &f) {
+    float2 st=float2(p.x+.49f*p.z,p.z);
+    float front=exp(-abs(p.z+11.622f)*.16f);
+    float court=exp(-((p.z+5.4f)*(p.z+5.4f))/24.f);
+    float2 row=st-float2(7.43f,clamp(st.y,.82f,7.98f));
+    float pool=exp(-dot(row,row)*.17f);
+    float terrace=exp(-((p.z-15.6f)*(p.z-15.6f))/2.4f)*(1.f-smoothstep(.5f,12.9f,p.x));
+    float band=clamp(.42f+.36f*front+.28f*court+.42f*pool+.26f*terrace,0.f,1.f);
+    float dim=1.f-saturate(f.climate.z);
+    return warmLED*f.climate.w*(.10f+.40f*dim)*band;
+}
 // Apply the basin impulse before tracing the tiled floor. Both the Snell
 // transmission and deferred reflection now use one and the same normal.
 // The pool's otherwise unused fx carries the filtered packet to the finish.
@@ -184,13 +209,45 @@ inline void rainPoolNormal(thread VertexOut &i,constant Frame &f,texture2d<float
     i.fx=rainSample(i.w.xz,rings);
 }
 inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2d<float> rings) {
-    if((i.family!=8u && i.family!=0u) || f.climate.x<=0.f)return;
+    bool well=i.family==2u;
+    if((i.family!=8u && i.family!=0u && !well) || f.climate.x<=0.f)return;
     bool pool=i.family==8u;
+    // The planted light well is open to the sky: its wet slate, gravel, stone
+    // and wood take the same rings as the paving. The mask matches rainFloor
+    // and Light.lightWell so rings stay on the open bed and never the rooms.
+    float wellMask=0.f;
+    if(well){
+        wellMask=smoothstep(12.72f,12.90f,i.w.x)*(1.f-smoothstep(15.44f,15.56f,i.w.x))*
+                 smoothstep(18.82f,18.98f,i.w.z)*(1.f-smoothstep(25.92f,26.06f,i.w.z));
+        if(wellMask<.35f || i.n.y<.72f || rainSheltered(i.w,f))return;
+    }
     float4 r=pool?i.fx:rainSample(i.w.xz,rings);
-    if(!pool && (i.n.y<.72f || rainSheltered(i.w,f)))return;
+    if(!pool && !well && (i.n.y<.72f || rainSheltered(i.w,f)))return;
     float footprint=max(length(dfdx(i.w.xz)),length(dfdy(i.w.xz)));
     float resolved=1.f-smoothstep(.009f,.058f,footprint);
-    float strength=pool?1.f:smoothstep(.08f,.72f,s.coat)*.72f;
+    // The 9 m atlas has no surface type, so a ring packet centred on the deck
+    // can reach the water and one centred in the pool can reach the coping.
+    // Fade the receiver at the pool boundary instead of the source: the pool
+    // uses its own rim (water side), paving its distance outside the basin.
+    float2 ringSt=waveBasin(i.w.xz);
+    float edge;
+    if(pool){
+        float pside=min((8.25f-ringSt.x)*wavePaneN.x,min(ringSt.y,8.76f-ringSt.y));
+        edge=smoothstep(.02f,.26f,min(pside,ringSt.x*wavePaneN.x));
+    }else if(well){
+        edge=smoothstep(.35f,.85f,wellMask);
+    }else{
+        edge=smoothstep(.02f,.26f,max(0.f,-waveSide(ringSt)));
+    }
+    // A drain slot empties the basin field while run-off still flows through
+    // it. Paving already fills the gutter basin; keep the wetting front as a
+    // fallback so the channels, where impacts are most visible, cannot lose
+    // their rings if the receiver film is ever low again.
+    float film=max(s.coat,pavingDrain(i.w.xz)*smoothstep(.12f,.55f,rainOnStone(i.w,f)));
+    // The well's retained wetness comes from House; mirror it from weather.z
+    // so rings survive even before the receiver film reaches full.
+    if(well)film=max(film,wellMask*.72f*smoothstep(.15f,.74f,f.weather.z));
+    float strength=pool?edge:smoothstep(.08f,.72f,film)*.72f*edge;
     float2 slope=rainSlope(r,strength*(pool?.48f:.28f));
     if(!pool)s.normal=safeUnit(s.normal+float3(slope.x,0,slope.y));
     // Unresolved slope and lip energy do not vanish at distance; they turn
@@ -210,15 +267,18 @@ inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2
     float glints=side*(.012f*unresolved+.34f*facing+.009f*foam);
     glints+=r.w*(.40f+.60f*resolved)*strength*(pool?.52f:.19f)*(.12f+.88f*side);
     glints*=.43f+.81f*grazing;
-    float3 skyLight=coldSun*(f.skyTint.rgb*f.climate.z+1.21f*f.air.x);
+    // Low daylight leaves the sky term almost black; the same arcs and foam
+    // are lit by the lamps instead, through one broad warm fill shared with
+    // the deferred lip in Light.group 8.
+    float3 ringLight=coldSun*(f.skyTint.rgb*f.climate.z+1.21f*f.air.x)+rainRingWarm(i.w,f);
     if(pool){
         // Keep a smaller refracted share for top-down views and hand the
         // grazing share to the deferred reflection (properties.w), where
         // Fresnel weights it instead of extinguishing it with (1-Fresnel).
-        s.emission+=skyLight*glints*.92f;
+        s.emission+=ringLight*glints*.92f;
         s.coat=saturate(glints);
     }else{
-        s.emission+=skyLight*glints*.54f;
+        s.emission+=ringLight*glints*.54f;
     }
 }
 
@@ -242,6 +302,10 @@ struct RainBatch {
     device RainTrace *traces;
     device RainSheet *sheets;
     uint capacity;
+    // Upper bound for `sheets` for this dispatch (2 per surviving contact,
+    // 1 per surviving eave, 2 per wake). Keeps an emitter that grows later
+    // from writing past the allocation or inflating the indirect count.
+    uint sheetCapacity;
 };
 inline float3 rainLight(float3 p,constant Frame &f,thread const RainBatch &b) {
     float power=0.f;
@@ -325,7 +389,11 @@ inline void rainStreak(float3 p,float3 v,float size,float gate,float touch,
     // A tall sensor resolves more than one trace per distant pixel.
     // Spread each distant contribution along the true velocity instead
     // of adding another row of equally bright dash-shaped highlights.
-    float tall=smoothstep(816.f,1490.f,f.viewport.y);
+    // 095: keep the far curtain at every capture height. The tall-viewport
+    // term only adds the extra sub-pixel rows a high sensor can resolve, so
+    // far drops below pixel size still lengthen and dim into a local veil at
+    // 720p/1080p instead of staying identical to the near streaks.
+    float tall=.34f+.66f*smoothstep(816.f,1490.f,f.viewport.y);
     float above=smoothstep(-.17f,.19f,(p.y-f.eye.y)/max(.05f,range));
     float farLayer=tall*smoothstep(2.4f,11.5f,range)*(.37f+.63f*above);
     float storm=smoothstep(.53f,1.44f,f.climate.x);
@@ -340,6 +408,41 @@ inline void rainStreak(float3 p,float3 v,float size,float gate,float touch,
     // temporal pass. Close drops keep their own finite projected diameter.
     strength*=(.84f+.47f*smoothstep(2.4f,12.f,range))*(1.f-.35f*farLayer);
     rainTrace(p,v,.00054f+.00097f*size,exposure,strength,false,f,b);
+}
+// Height of the real surface below a falling drop. Mirrors estate.js and
+// layout.ground for the two flights and the viewing terrace, but keeps the
+// east beds, the stairs' cheek walls and the planters at their own low levels.
+// The old single ramp treated every x east of the stairs as the 3.7 m terrace,
+// so rain vanished 1-4 m above the east beds and palm drops were cut in air.
+inline float rainFloor(float3 p) {
+    float x=p.x,z=p.z;
+    // Gym light well (097): planted bed 4.62, trim gutter 4.44, gravel 4.54.
+    // It opens to the sky between the lounge and gym, so rain and leaf drops
+    // must stop on its bed instead of falling to the lower ground.
+    float well=smoothstep(12.72f,12.90f,x)*(1.f-smoothstep(15.44f,15.56f,x))*
+               smoothstep(18.82f,18.98f,z)*(1.f-smoothstep(25.92f,26.06f,z));
+    if(well>.001f){
+        float bed=x<14.60f?4.62f:(x<14.84f?4.44f:4.54f);
+        float base=z<=13.5f?.197f:(x<.24f?0.f:(x<=12.6f?3.7f:.197f));
+        return mix(base,bed,well);
+    }
+    if(z<=-4.98f)return x<.15f?0.f:.96f;          // rain court
+    if(z<=-2.92f){                                 // lower flight and its two beds
+        if(x>=4.03f && x<=7.06f)return .96f*saturate((-z-2.92f)/2.06f);
+        return x<4.03f?1.18f:1.01f;
+    }
+    if(z<=8.96f)return (x>13.2f && z>0.f)?.52f:0.f; // pool deck, east bed at .52
+    if(z<=13.5f){                                  // upper flight and cheek walls
+        float stair=3.7f*saturate((z-8.96f)/4.54f);
+        if(x<.02f)return 0.f;
+        if(x<=.95f || (x>9.64f && x<=10.58f))return stair+.17f;
+        if(x<=9.64f)return stair;
+        if(x<=12.9f)return .127f;
+        return .197f;
+    }
+    if(x<.24f)return 0.f;                          // west cliff / garden
+    if(x<=12.6f)return 3.7f;                       // viewing terrace
+    return .197f;                                  // east beds
 }
 // Camera-relative wrapping changes which periodic copy is drawn, never the
 // trajectory of a visible drop. Wind displacement is integrated by Player.
@@ -367,8 +470,7 @@ inline void rainVolume(uint id,uint stratum,constant Frame &f,thread const RainB
     gate*=smoothstep(0.f,.083f,min(limit.x,min(limit.y,limit.z)));
     if(p.x>-.49f*clamp(p.z,0.f,8.76f) && p.x<15.7f && p.z<20.f && p.z>-11.5f){
         // Near hard surfaces the final 1–3 m are drawn by rainContact.
-        float floor=3.7f*saturate((p.z-8.96f)/4.54f)+.96f*saturate((-p.z-2.92f)/2.06f);
-        gate*=smoothstep(.72f,2.63f,p.y-floor);
+        gate*=smoothstep(.72f,2.63f,p.y-rainFloor(p));
     }
     if(gate<.002f)return;
     float band=rainBand(p,f);
@@ -417,6 +519,10 @@ inline void rainSheet(float3 p,float age,float4 event,float3 motion,float energy
     if(energy<.002f)return;
     float4 light=float4(rainLight(p,f,b),energy);
     uint id=atomic_fetch_add_explicit(b.args+5,1u,memory_order_relaxed);
+    if(id>=b.sheetCapacity){
+        atomic_store_explicit(b.args+5,b.sheetCapacity,memory_order_relaxed);
+        return;
+    }
     b.sheets[id]={float4(p,age),event,float4(motion,jet?1.f:0.f),light};
 }
 inline void rainContact(device const float *s,constant Frame &f,thread const RainBatch &b) {
@@ -440,7 +546,7 @@ inline void rainContact(device const float *s,constant Frame &f,thread const Rai
     }
     float age=ev.age;
     size=ev.size;
-    if(ev.energy<.005f || age>.357f || size<.39f)return;
+    if(ev.energy<.005f || age<0.f || age>.357f || size<.39f)return;
     float r=ev.variation,life=rainDuration(size,r);
     base.xz+=rainWander(ev.key,spread);
     if(!rainVisible(f.viewProj*float4(base,1),.64f) || rainSheltered(base,f))return;
@@ -503,7 +609,6 @@ inline void rainLeaf(MeshVertex blade,constant Frame &f,thread const RainBatch &
     float hz=.217f+.176f*id.x;
     float clock=f.eye.w*hz+id.y+.019f*f.weather.w;
     float t=fract(clock+.028f)/hz;
-    if(t>.59f)return;
     float up=smoothstep(.05f,.53f,float(blade.norm.y));
     float supply=mix(saturate(f.weather.z),saturate(f.climate.x),.34f)*up;
     float gate=smoothstep(.06f,.48f,supply)*smoothstep(0.f,.16f,f.climate.x);
@@ -513,7 +618,8 @@ inline void rainLeaf(MeshVertex blade,constant Frame &f,thread const RainBatch &
     float flex=float(blade.fx.z),seed=float(blade.dye.y)/255.f;
     float2 axis=f.weather.xy,across=float2(-axis.y,axis.x);
     float turn=dot(origin.xz,weatherPhaseAxis(axis)-float2(.74f,-.395f));
-    float gust=weatherPulse(release,(float(blade.fx.x)-.5f)*96.f+turn);
+    // 067: leaf drips share the canopy's gust sway (ridge leads, lee lags).
+    float gust=weatherGustSway(release,(float(blade.fx.x)-.5f)*96.f+turn,origin.xz,axis);
     float pulse=release*4.9f+dot(origin.xz,float2(1.91f,2.42f))+23.f*seed;
     float wind=clamp(f.climate.y,0.f,1.5f);
     float bend=float(blade.fx.y)*1.25f*wind*gust;
@@ -523,20 +629,26 @@ inline void rainLeaf(MeshVertex blade,constant Frame &f,thread const RainBatch &
     origin.xz+=axis*bend+(.035f*axis+.648f*across)*side;
     origin.y+=-.155f*bend+.55f*side-sag;
     if(rainInside(origin))return;
+    // Tall canopy leaves need ~1.3 s to reach the bed; the old .59 s window
+    // cut their drops in mid-air. Keep the drop until it passes the surface
+    // below it (rainFloor) instead, fading over the last 11 cm so landing
+    // does not pop. A free fall to y=0 bounds the longest possible window.
+    float fall=(-.074f+sqrt(.074f*.074f+19.62f*max(0.f,origin.y-.002f)))/9.81f;
+    if(t>fall+.10f)return;
     float2 launch=across*(3.17f*flutter*(cos(pulse)-.594f*sin(2.2f*pulse+.9f)));
     float2 accel=axis*f.climate.y*(.72f+.32f*id.x);
-    float floorY=3.7f*saturate((origin.z-8.96f)/4.54f)+.96f*saturate((-origin.z-2.92f)/2.06f);
     for(uint k=0;k<2;k++){
         float age=t-(k==0?0.f:.044f);
         if(age<=0.f || (k>0 && id.x<.68f))continue;
         float3 p=origin;
         p.xz+=age*(launch+.5f*age*accel);
         p.y-=.002f+age*(.074f+4.905f*age);
-        if(p.y<floorY)continue;
+        float fy=rainFloor(p);
+        if(p.y<fy)continue;
         float2 drive=launch+age*accel;
         float3 velocity=float3(drive.x,-.074f-9.81f*age,drive.y);
         float radius=(.00187f+.00134f*id.y)*(k==0?1.f:.53f);
-        float energy=gate*(1.f-smoothstep(.29f,.54f,age))*(k==0?.68f:.39f);
+        float energy=gate*smoothstep(0.f,.11f,p.y-fy)*(k==0?.68f:.39f);
         rainTrace(p,velocity,radius,min(age,.0074f),energy,true,f,b);
     }
 }
@@ -547,7 +659,7 @@ inline void rainLeaf(MeshVertex blade,constant Frame &f,thread const RainBatch &
 inline void rainEave(device const float *s,constant Frame &f,thread const RainBatch &b) {
     float3 outlet=float3(s[0],s[1],s[2]);
     float phase=s[3],level=s[4],delay=s[5],size=s[6],scatter=s[7];
-    bool side=outlet.x>14.8f,street=outlet.z< -10.f;
+    bool side=outlet.x>14.8f && outlet.z<26.05f,street=outlet.z<0.f || outlet.z>20.f;
     float2 outward=side?float2(-1,0):float2(0,street?1.f:-1.f);
     outlet.xz+=outward*.012f;
     float2 accel=.81f*f.climate.y*f.weather.xy;
@@ -607,7 +719,9 @@ inline void rainEave(device const float *s,constant Frame &f,thread const RainBa
 // by wavePoolAt. Releasing the rain slider does not suppress player wakes.
 inline void rainKick(uint k,uint n,constant Frame &f,thread const RainBatch &b) {
     float4 mark=f.wakes[k];
-    float age=f.eye.w-mark.z;
+    // Wakes age on the real-time wake clock so a paused pond still spreads
+    // the ring; the base waves above stay on the frozen world clock.
+    float age=f.optics.x-mark.z;
     if(mark.w<=0.f || age<=0.f || age>.63f)return;
     float4 prev=f.wakes[(k+11)%12];
     float2 stepVec=mark.xy-prev.xy;
@@ -655,7 +769,9 @@ kernel void rainEmit(constant Frame &f [[buffer(0)]],
                      device const MeshVertex *vertices [[buffer(10)]],
                      constant uint2 &limits [[buffer(11)]],
                      uint id [[thread_position_in_grid]]) {
-    RainBatch b={lamps,grid,args,traces,sheets,limits.y};
+    // The sheet budget follows this dispatch: one contact can emit a film
+    // and a collapse jet, one eave one film, and the 12 wakes two each.
+    RainBatch b={lamps,grid,args,traces,sheets,limits.y,2u*counts.y+counts.z+24u};
     if(id<counts.x+counts.y+counts.z && f.climate.x<=.0001f)return;
     if(id<counts.x){
         // Dither the final stratum so resizing the window never adds

@@ -38,20 +38,26 @@ export const courtSolids=[
   [1,13.21,14.03,-13.38,-12.61]
 ]
 
-// World-space centres of the practical lights. The architecture uses the
-// same list for indirect light on the stone floor and the walls.
+// World-space centres of the practical lights as explicit six-field fittings:
+// [x, worldY, z, finalPower, profile, radius]. The final power already carries
+// the fixture gain (raw power x 1.58), so the baker uses it as authored.
+// Table lamps keep the fabric-shade treatment (0, .148); the pewter/iron
+// reading lamps and the three bronze lanterns are downlights (1, .10).
 export const courtLights=[
-  [3.315,2.076,-13.175,.78],
-  [3.14,2.94,-18.105,.92],
-  [6.81,2.265,-13.16,.62],
-  [10.745,2.093,-14.02,.85],
-  [14.445,2.135,-14.02,.92],
-  [10.78,2.919,-18.075,.86],
-  [13.83,2.219,-19.72,.71],
-  [7.71,5.512,-19.35,.84],
-  [11.51,5.512,-19.35,.84],
-  [10.75,5.485,-13.46,.66],
-  [14.47,5.644,-12.30,.74]
+  [3.315,2.076,-13.175,1.2324,1,.10],
+  [3.14,2.94,-18.105,1.4536,0,.148],
+  [6.81,2.265,-13.16,.9796,0,.148],
+  [10.745,2.093,-14.02,1.343,1,.10],
+  [14.445,2.135,-14.02,1.4536,0,.148],
+  // Three bronzed reception lanterns; each hung shade carries its own glow disc.
+  [10.78,2.919,-18.075,1.3588,1,.10],
+  [10.176,3.037,-18.075,1.3588,1,.10],
+  [11.384,3.037,-18.075,1.3588,1,.10],
+  [13.83,2.219,-19.72,1.1218,0,.148],
+  [7.71,5.512,-19.35,1.3272,0,.148],
+  [11.51,5.512,-19.35,1.3272,0,.148],
+  [10.75,5.485,-13.46,1.0428,1,.10],
+  [14.47,5.644,-12.30,1.1692,1,.10]
 ]
 
 export function furnishCourt(parent){

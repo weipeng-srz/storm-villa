@@ -118,7 +118,8 @@ function wardrobeSide(m,lights,sign){
       }
     }
   })
-  for(const x of [17.31,20.18])lights.push([x,2.152,-2.884*sign,.586])
+  // Under the wardrobe's mid glow strip (strip at z=-3.075*sign, y=2.203).
+  for(const x of [17.31,20.18])lights.push([x,2.18,-3.02*sign,.586*1.58,1,.06])
 }
 
 function watch(m,x,y,z,angle,i){
@@ -160,7 +161,8 @@ function island(m,lights){
   for(const z of [-.743,.743]){
     m.pipe([x,2.937,z],[x,2.193,z],.003,k.titanium)
     m.pipe([x,2.926,z],[x,2.952,z],.048,k.brass)
-    lights.push([x,2.159,z,.478])
+    // Under the oval glow ring: suspended downlight.
+    lights.push([x,2.159,z,.478*1.58,1,.10])
   }
   m.turn(x,2.214,0,[[.928,-.028],[1,-.028],[1,.031],[.928,.031],[.928,-.028]],k.brass,72,.307,1.122)
   m.turn(x,2.182,0,[[.939,-.003],[.995,-.003],[.995,.004],[.939,.004]],k.glow,72,.307,1.122)

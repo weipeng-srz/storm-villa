@@ -33,7 +33,6 @@ function screen(m,lights){
     m.box(cx,.057,3.333,.409,.113,.418,k.ebony,.018)
     m.box(cx,.745,3.346,.347,1.284,.385,k.iron,.02)
     for(const [y,r] of [[.404,.129],[.759,.127],[1.073,.082],[1.248,.041]])speaker(m,cx,y,3.154,r)
-    lights.push([cx,1.032,3.152,.274])
   }
   m.box(x,.284,3.338,3.923,.299,.431,k.ebony,.021)
   m.box(x,.446,3.333,3.96,.067,.45,k.ash,.016)
@@ -41,7 +40,11 @@ function screen(m,lights){
   m.box(x,.127,3.261,3.825,.016,.027,k.glow)
   m.box(x,.521,3.214,1.61,.077,.137,k.iron,.028)
   for(let j=-3;j<=3;j++)m.box(x+j*.207,.517,3.144,.201,.055,.013,charcoal,.006)
-  lights.push([x,.126,3.183,.38])
+  // Each screen halo strip carries a source: lower step strip, screen bottom
+  // strip and the top strip above the bezel.
+  lights.push([x,.54,3.42,.274*1.58,0,.06],
+    [x,2.59,3.42,.274*1.58,0,.06],
+    [x,.126,3.183,.38*1.58,0,.06])
 }
 
 function recliners(m){
@@ -107,7 +110,8 @@ function projection(m,lights){
   m.pipe([18.543,1.023,-3.319],[18.543,1.023,-3.281],.048,k.nickel,.048,24)
   m.box(18.274,1.022,-3.293,.224,.046,.006,k.iron)
   m.box(18.255,1.018,-3.289,.112,.005,.003,k.glow)
-  lights.push([17.053,1.404,-3.21,.291],[19.574,1.404,-3.21,.291])
+  // On the two rear vertical glow strips (x=16.649 / 20.071, y=1.901).
+  lights.push([16.649,1.901,-3.4,.291*1.58,0,.06],[20.071,1.901,-3.4,.291*1.58,0,.06])
   m.pipe([x,2.71,-2.359],[x,2.95,-2.359],.042,k.titanium,.042,20)
   m.box(x,2.649,-2.359,.497,.166,.399,k.iron,.038,0,2)
   m.pipe([x,2.651,-2.184],[x,2.651,-2.128],.071,k.titanium,.071,24)
@@ -129,7 +133,8 @@ function console(m,lights){
   band(m,x,.531,z,.201,.006,k.brass)
   candle(m,x-.047,.557,z,.041,.088)
   candle(m,x+.063,.557,z+.052,.036,.132)
-  lights.push([x,.74,z,.155])
+  // Between the two candle flames.
+  lights.push([x,.7,z,.155*1.58,0,.06])
   m.box(21.316,.461,2.396,.562,.863,1.58,k.ebony,.027)
   m.box(21.291,.903,2.396,.606,.079,1.583,k.soap,.012)
   m.box(21.555,1.86,2.396,.097,1.795,1.584,k.umber,.008)

@@ -71,7 +71,10 @@ export function branch(m,x,y,z,size,count=8,flowers=false){
         const base=.3+j*.225,r=size*(.139+m.random()*.151),s=j%2?1:-1
         const p=curve(base)
         m.sheet(4,6,(u,t)=>{
-          const width=Math.sin(PI*t)**.86*r*.194
+          // Keep a sliver of blade width at base and tip. A row collapsing
+          // to a single point produces zero-area triangles and an undefined
+          // shading normal there; 2% of the width is invisible at leaf scale.
+          const width=Math.max(.02,Math.sin(PI*t)**.86)*r*.194
           return [p[0]+s*t*r*.62,p[1]+r*(.873*t-.576*t*t)-width*Math.abs(u-.5),
             p[2]+t*r*.553+width*(u-.5)*2]
         },j===3||i%4===0?c.newLeaf:c.green)
@@ -126,9 +129,14 @@ export function stack(m,x,y,z,n=3,w=.276){
   for(let j=0;j<n;j++){
     const h=.021+.018*m.random()
     m.group(x,y+h/2,z,.108*m.random()-.054,()=>{
+      // The cover band caps the page block; the top and bottom guards stop
+      // at the band's rear edge so their faces meet it along an edge only.
+      // Overlapping them with the band (or recessing them vertically) would
+      // leave coplanar cover faces or a 1-2 mm cloth seam.
+      const band=w*.357,edge=band-.0045,half=w*.743/2
       m.box(0,0,0,w-.008,h-.005,w*.714,c.pulp)
-      m.box(0,0,w*.357,w,h,.009,cover[j%4])
-      for(const s of [-1,1])m.box(0,s*(h/2-.002),0,w,.004,w*.743,cover[j%4])
+      m.box(0,0,band,w,h,.009,cover[j%4])
+      for(const s of [-1,1])m.box(0,s*(h/2-.002),(-half+edge)/2,w,.004,edge+half,cover[j%4])
     })
     y+=h
   }

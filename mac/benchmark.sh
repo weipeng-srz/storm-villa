@@ -9,7 +9,7 @@ case "$mode" in
   *) echo 'Usage: bash mac/benchmark.sh [performance|present|paired|passes|walk|walkbench|walkclip|cost] [label]' >&2; exit 2 ;;
 esac
 [[ "$label" =~ ^[a-zA-Z0-9_-]+$ && $# -le 2 ]] || { echo 'Invalid label or arguments' >&2; exit 2; }
-app="$PWD/mac/Build/岬雨.app"
+app="$(bash mac/Tools/app-path.sh --require)"
 res="$app/Contents/Resources"
 verify(){
   codesign --verify --deep --strict "$app"
@@ -25,7 +25,7 @@ mkdir -p "$CLANG_MODULE_CACHE_PATH" "$PWD/mac/Proof/$id"
 bin="$(mktemp -d "$PWD/.mac-build/bench-XXXXXX")"
 trap 'rm -rf -- "$bin"' EXIT
 compiler=(swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -swift-version 5 -target arm64-apple-macos14.0 -O -whole-module-optimization)
-actors=(mac/Sources/{World,AssetCatalog,AssetValidation,Forest,ForestPanels,ForestStill,Rest,Navigation,Player,Walk}.swift)
+actors=(mac/Sources/{World,AssetCatalog,AssetValidation,HouseVisibility,Forest,ForestPanels,ForestStill,Rest,Navigation,Player,Adjustments,Walk}.swift)
 render=("${actors[@]}" mac/Sources/{Rain,Renderer,StillView,Visibility,Upscaler}.swift)
 echo "$out"
 case "$mode" in
@@ -56,11 +56,11 @@ case "$mode" in
   walk)
     "${compiler[@]}" "${actors[@]}" mac/Sources/Sound.swift mac/Tools/walk-audio.swift -o "$bin/audio"
     "${compiler[@]}" "${render[@]}" mac/Sources/Capture.swift mac/Tools/walk-movie.swift -o "$bin/movie"
-    fps="${FPS:-30}"
-    "$bin/audio" "$res" "$bin/audio.wav" --fps "$fps"
-    W="${W:-1280}" H="${H:-720}" FPS="$fps" LEVEL="${LEVEL:-2}" \
+    fps="${FPS:-30}"; w="${W:-1280}"; h="${H:-720}"
+    "$bin/audio" "$res" "$bin/audio.wav" --fps "$fps" --width "$w" --height "$h"
+    W="$w" H="$h" FPS="$fps" LEVEL="${LEVEL:-2}" \
       "$bin/movie" "$res" "$out" --wav "$bin/audio.wav"
-    "$bin/audio" "$res" "$bin/checked.wav" --fps "$fps" --camera "$out/camera.csv"
+    "$bin/audio" "$res" "$bin/checked.wav" --fps "$fps" --width "$w" --height "$h" --camera "$out/camera.csv"
     cmp "$bin/audio.wav" "$bin/checked.wav"
     ;;
   walkbench)

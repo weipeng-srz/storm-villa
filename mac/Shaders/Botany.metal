@@ -4,7 +4,10 @@
 
 inline void animateBotany(thread VertexOut &i, constant Frame &f) {
     float clock = f.eye.w;
-    float rain = f.climate.x;
+    // The swept forest bounds are derived for rain<=2 (Forest.Pose clamps
+    // the same way); keep the motion field inside them even if a benchmark
+    // or an environment override asks for more rain.
+    float rain = min(f.climate.x, 2.f);
     float wind = clamp(f.climate.y, 0.f, 1.5f);
     float2 along = f.weather.xy, across = float2(-along.y, along.x);
     // Both exporters store the root phase for the original offshore wind.
@@ -15,7 +18,7 @@ inline void animateBotany(thread VertexOut &i, constant Frame &f) {
         // Root and crown share a travelling pressure wave. Only the tips
         // carry the faster secondary motion and the weight of water.
         float phase = (i.fx.x - .5f) * 96.f + turn;
-        float gust = weatherPulse(clock, phase);
+        float gust = weatherGustSway(clock, phase, i.local.xz, along);
         float pulse = clock * 4.9f + dot(i.local.xz, float2(1.91f, 2.42f)) + i.dye.y * 23.f;
         float displacement = i.fx.y * 1.25f * wind * gust;
         float flutter = i.fx.z * .25f * wind * (.41f + .65f * gust);
@@ -37,7 +40,7 @@ inline void animateBotany(thread VertexOut &i, constant Frame &f) {
         i.n = safeUnit(i.n);
     } else if (i.family == 5) {
         float amplitude = i.fx.x * 1.62f;
-        float gust = weatherPulse(clock, i.fx.y * 188.f - 94.f + turn);
+        float gust = weatherGustSway(clock, i.fx.y * 188.f - 94.f + turn, i.local.xz, along);
         float sway = wind * amplitude * gust;
         float flutter = amplitude * i.dye.w * wind * (.107f + .19f * gust) *
             sin(4.18f * clock + dot(i.local, float3(.78f, 1.97f, -.74f)));
@@ -81,12 +84,18 @@ inline float floraRibPhase(float2 uv, uint species, float seed) {
          + .098f * sin(t * 35.f + pi * side + r * 4.2f);
 }
 
-inline float4 floraVenation(float2 uv, float angle, float seed, float age) {
+inline float4 floraVenation(float2 uv, float angle, float seed, float age, uint species) {
     float u = 2.f * uv.x - 1.f, r = abs(u);
     float pixel = fwidth(u);
     float midrib = exp(-r * (59.f + 39.f * uv.y)) * (1.f - smoothstep(.047f, .36f, pixel));
     float primary = floraVein(angle, .068f) * (1.f - .29f * r);
-    float fork = 3.f * angle + .56f * r + .077f * sin(angle * 4.86f + r * 7.2f);
+    // Lateral veins leave the midrib at species-specific density and open
+    // their forks as the blade ages; young leaves keep a tighter fan.
+    float fan = (species == 1u || species == 5u) ? 3.34f
+              : ((species == 7u || species == 17u) ? 2.7f : 3.f);
+    fan *= mix(.877f, 1.123f, smoothstep(.13f, .82f, age));
+    float fork = fan * angle + (.56f + .09f * (age - .5f)) * r
+               + .077f * sin(angle * 4.86f + r * 7.2f);
     float lateral = floraVein(fork, .072f) * smoothstep(.093f, .56f, r);
     float2 cells = uv * float2(41.f, 109.f) + seed;
     float grain = mix(noise2(cells), .5f, smoothstep(.32f, 1.62f, length(fwidth(cells))));
@@ -150,13 +159,21 @@ inline float3 floraTipBead(VertexOut i, constant Frame &f, float2 run, float sky
     float release = .719f + .093f * id.y;
     float fill = saturate(phase / release);
     float slip = saturate((phase - release) / (1.f - release));
+    // A raised lip still pins a pendant drop. The foreground paddles arch
+    // upward (their tips sit 0.2-0.7 m above the base), so requiring the
+    // local tip tangent to point downhill vetoed three of the seven birds
+    // at the default wind and any paddle whose tangent turns up with the
+    // wind. Gravity now biases the feed and release instead of gating them.
     float downhill = smoothstep(-.13f, .202f, run.y);
-    float supply = floraWetness(f) * smoothstep(-.081f, .471f, skyward) * downhill;
+    float supply = floraWetness(f) * smoothstep(-.081f, .471f, skyward)
+                 * mix(.62f, 1.f, downhill);
     float radius = (.00187f + .00134f * id.y) * powr(max(.001f, supply * fill), 1.f/3.f);
-    float travel = slip * slip;
+    // A drop on an uphill lip lingers instead of sliding off the end.
+    float travel = slip * slip * mix(.45f, 1.f, downhill);
     float seat = .013f + .019f * id.x;
-    // Paddles have a raised, separately modelled central rib. Water pools
-    // on either shoulder of it and converges as the lip narrows.
+    // Large blades (the foreground paddles and broad leaves) have a raised,
+    // separately modelled central rib. Water pools on either shoulder of it
+    // and converges as the lip narrows.
     float shoulder = min(.263f * width, .0042f + .0031f * id.x);
     float flank = copysign(shoulder, id.y - .5f) * (1.f - .42f * travel);
     float2 q = float2((i.uv.x - .5f) * width, (i.uv.y - 1.f) * i.gloss);
@@ -173,7 +190,9 @@ inline float3 floraTipBead(VertexOut i, constant Frame &f, float2 run, float sky
 }
 
 // Beads perturb the BRDF. The same droplets respond to the moving sky,
-// garden lamps and flash, including in the reflection pass.
+// garden lamps and flash. Reflection and indirect rays cannot resolve
+// individual domes; Reflections.reflectedLeaf and Light.secondary carry the
+// same retained wetness and broadened film lobe instead (see floraWetness).
 inline void floraWater(thread Surface &s, VertexOut i, constant Frame &f,
                        float3x3 basis, float wet, float2 density) {
     float3 gravity = floraFall(f);
@@ -227,6 +246,25 @@ inline void floraWater(thread Surface &s, VertexOut i, constant Frame &f,
     s.emission+=coldSun*film*(f.climate.z*f.skyTint.rgb+f.air.x);
 }
 
+// Each photographed specimen narrows towards its base and tip. Cover the
+// blade's own width at that row instead of sampling a fixed strip, so the
+// photographed central bundle keeps its natural share of the lamina and
+// the tip does not magnify it. Column 1's midrib sits left of the column
+// centre, column 3's slightly right; both are registered to uv.x = .5,
+// where the procedural midrib runs.
+inline float floraSpecimenWidth(float y, bool banana) {
+    float rise = smoothstep(0.f, .14f, y);
+    float shoulder = smoothstep(.08f, .34f, y);
+    float crown = smoothstep(.28f, .56f, y);
+    float tip = smoothstep(.52f, .80f, y);
+    float point = smoothstep(.74f, 1.f, y);
+    if (banana)
+        return .140f + .435f * rise + .177f * shoulder + .092f * crown
+                      - .072f * tip - .296f * point;
+    return .140f + .287f * rise + .295f * shoulder + .112f * crown
+                  - .135f * tip - .356f * point;
+}
+
 inline float2 floraUV(float2 uv, uint k, float seed, uint layer) {
     float col = float(min(k, 3u));
     float x = mix(uv.x, 1.f - uv.x, step(.5f, seed));
@@ -239,12 +277,16 @@ inline float2 floraUV(float2 uv, uint k, float seed, uint layer) {
             float flare = (.026f + .043f * seed) * (x - .5f);
             y += sin(pi * y) * (flare + .023f * sin(7.f * y + 19.f * seed));
         }
-        x = .515f + (x - .5f) * (.448f * sin(pi * y) + .139f);
-        y = .136f + .74f * y;
         if (k == 6) {
+            // Palm pinnae use the bright central strip of the banana leaf.
             col = 1.f;
-            x = .481f + (x - .5f) * .198f;
+            x = .484f + (x - .5f) * (.104f * sin(pi * y) + .033f);
+        } else {
+            float centre = k == 1u ? (.476f + .014f * y) : (.530f - .006f * y);
+            float spread = floraSpecimenWidth(y, k == 1u);
+            x = centre + (x - .5f) * spread;
         }
+        y = .136f + .74f * y;
     }
     return float2(col * .25f + .006f + .238f * x, .015f + .98f * y);
 }
@@ -253,8 +295,71 @@ inline float4 floraSpecimen(texture2d<float> atlas, float2 uv, uint k, float see
     // bundles above. Suppress the competing fine stripes of the specimen.
     float lodBias = k == 1 && layer != 0 ? 1.11f : 0.f;
     float4 pigment = atlas.sample(clampFilter, floraUV(uv,k,seed,layer), bias(lodBias));
+    // Only layer-0 sheets of the alpha-cut species (k<=3) keep the atlas
+    // silhouette; every modelled blade (k>3 or layer>0) is sealed. Current
+    // exports have no layer-0 family-4 leaf left, so this branch is dormant
+    // but kept for a future export; the ray path mirrors the same test in
+    // reflectedHitGap.
     if (k>3 || layer!=0) pigment.a = 1.f;
     return pigment;
+}
+
+// Shared specimen grading. The raster leaf and the reflected/ray leaf must
+// start from the same colour before either adds near-field detail.
+inline float3 floraSpecimenTint(uint k, float3 pigment, float seed, float age) {
+    pigment = mix(pigment, pigment.g * float3(.567f, .954f, .517f), .297f);
+    // Smooth the light already present in the specimen albedo. Direct
+    // light and real-time reflections should describe the wet cuticle.
+    float bleach=smoothstep(.213f,.544f,min(pigment.r,pigment.b));
+    pigment*=1.f-.273f*bleach;
+    float chlorophyll=.9f+.203f*noise2(float2(seed*43.f,age*5.f));
+    float firstFlush=1.f-smoothstep(.052f,.313f,age);
+    float worn = smoothstep(.652f, .997f, age);
+    pigment*=float3(.995f-.051f*firstFlush,.975f,1.f-.093f*firstFlush)*chlorophyll;
+    pigment *= mix(float3(1.096f, 1.116f, .99f), float3(.87f, .941f, .841f), smoothstep(.06f, .55f, age));
+    pigment *= mix(float3(.692f, .987f, 1.116f), float3(1.069f, .969f, .939f), seed);
+    if (k == 6) pigment *= float3(.78f, .91f, .87f);
+    if (k == 17) pigment *= mix(float3(.572f, .852f, .88f), float3(1.46f, .89f, .62f), seed);
+    return pigment;
+}
+
+// Coverage threshold for the dormant atlas-alpha sheets. Raster and ray
+// paths call the same curve so they cannot drift apart again.
+inline float floraAlphaCut(float dist) {
+    return mix(.421f, .268f, smoothstep(6.f, 32.f, dist));
+}
+
+// Physical openings of a blade, shared by raster, reflection, shadow and
+// indirect rays. k=5 holes and age tears live in the blade's front
+// coordinates (u=0.5 at the midrib), so the mirrored back shell (uv.x=1-u)
+// cuts the same opening. The sealed thickness rim (layer 3) is never cut:
+// its UV.x spans the thickness, not the lamina.
+// `footprint` is the pixel footprint in blade-UV units (raster: length of
+// fwidth(uv); rays: 0 until 037 supplies the hit footprint). It is reserved
+// for 037's sub-pixel coverage so raster and shadow share one AA width.
+inline bool floraLeafGap(uint k, float layer, float2 uv, float seed, float age, float footprint) {
+    (void)footprint;
+    if (layer == 3.f) return false;
+    float2 q = layer == 2.f ? float2(1.f - uv.x, uv.y) : uv;
+    float r = abs(q.x - .5f) * 2.f;
+    float t = q.y;
+    // The previous k=5 phase carried +.193*step(.5,uv.x). That term shifted
+    // the holes of the mirrored back shell against the front shell, so the
+    // two cutouts only partly overlapped and gaps read as dark thick holes.
+    float phase = k == 5u
+        ? t * (8.f + seed * 4.f) - r * .86f + seed * 37.f
+        : t * mix(17.f, 39.f, seed) - r * (.51f + .87f * seed) + seed * 37.f;
+    float d = abs(fract(phase) - .5f);
+    float scar = fract(37.f * seed + floor(phase) * .632f);
+    if (k == 5u) {
+        float hole = length(float2((r - .44f - .067f * scar) * 7.3f, (d - .02f) * 4.25f));
+        if ((t > .18f && t < .84f && scar > .44f && hole < 1.f) ||
+            (r > .28f + .23f * scar && d < (.018f + .10f * r) * smoothstep(.1f, .28f, t) && scar > .22f))
+            return true;
+    }
+    if (age > .71f && k > 0u && k < 6u && r > .47f + .25f * scar && scar > .62f && d < .012f)
+        return true;
+    return false;
 }
 
 // Each blade carries its own age, exposure along the rachis and dimensions.
@@ -296,8 +401,17 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
     float exposed = smoothstep(.19f, .876f, access);
     float pore = smoothstep(.056f, .912f, pockets + .132f * individual - .49f * relief);
     float rain = floraWetness(f);
-    float wet = rain * saturate(.344f + .367f * catchment + .189f * exposed + .288f * pore)
-              * (1.f - .39f * lower - .161f * rim) * (1.f - .591f * damage);
+    // Blades on the weather side of a clump face the rain and the wind;
+    // blades folded inside it or turned into the lee keep their wax and
+    // diffuse pigment. A single shared gloss would flatten the whole
+    // thicket, so the film follows the baked exposure, the wind-facing
+    // normal, the catchment angle and the draining pore field together.
+    float windward = smoothstep(-.55f, .75f, -dot(s.normal.xz, f.weather.xy));
+    float weather = saturate(.105f + .46f * exposed + .43f * windward + .14f * catchment);
+    float filmShare = saturate(.33f + .25f * catchment + .24f * exposed + .21f * windward
+                             + .22f * pore + .07f * individual);
+    float wet = rain * weather * filmShare
+              * (1.f - .42f * lower - .16f * rim) * (1.f - .60f * damage);
     float sheet = smoothstep(.274f, .92f, wet) * (.637f + .363f * pore);
     // A thin film still follows the fine texture of the leaf. Only
     // coalesced water in troughs makes a smooth continuous reflector.
@@ -324,17 +438,25 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
     float scatter = max(unresolved, partial);
     s.rough = mix(s.rough, max(s.rough, .498f), scatter);
     s.coat *= 1.f - .518f * scatter;
-    // Thicker central bundles absorb more than the fine lateral ribbons.
-    // Preserve a gap around the light pass's thin-surface threshold.
-    float tissue = traits.y + .151f * flush - .091f * worn + .063f * individual;
-    float thin = .148f * lower + .184f * rim + .067f * (1.f - basal) + .119f * partial;
-    s.transmission = clamp((tissue + thin) * (1.f - 1.87f * relief)
-                          * (1.f - .477f * damage), .11f, .843f);
+    // Young blades are thin and pass a yellow-green light; leathery old
+    // blades filter more. The pale underside is the more translucent face.
+    // Light entering through the back first crosses the spongy mesophyll
+    // and the raised bundles, so that entry path is damped; the midrib and
+    // primary ribs absorb far more than the lamina between them, and inner
+    // leaves wrapped in the clump transmit less than outer ones. Preserve a
+    // gap around the light pass's thin-surface threshold.
+    float tissue = traits.y + .176f * flush - .128f * worn + .051f * individual;
+    float thin = .102f * lower + .148f * rim + .046f * (1.f - basal) + .092f * partial;
+    float backEntry = mix(.84f, 1.f, lower);
+    float veil = mix(.74f, 1.f, exposed);
+    float bundles = max(.08f, 1.f - 2.05f * relief);
+    s.transmission = clamp((tissue + thin) * bundles * backEntry * veil
+                          * (1.f - .50f * damage), .11f, .843f);
     // Apply water absorption once. Occlusion belongs to the contact term
     // below and the shared visibility rays, not another dark pigment layer.
-    float absorption = (.58f * rain + .42f * wet) * (.289f + .123f * basal + .054f * worn);
+    float absorption = (.58f * rain + .42f * wet) * (.207f + .089f * basal + .039f * worn);
     float interlayer = smoothstep(.27f, .96f, access);
-    s.albedo *= (.704f + .296f * access) * (1.f - absorption) * float3(1.015f,1.051f,.786f)
+    s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.015f,1.051f,.786f)
               * mix(1.f, .816f + .184f * interlayer, rain);
     // The baked exposure estimates crowding towards the stem. On a leaf
     // arching clear of the crown, reserve most of the occlusion for the
@@ -406,33 +528,23 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
                       uint k, uint layer, float dist) {
     float seed = i.dye.y, age = i.dye.z;
     float4 surface = floraSpecimen(atlas, i.uv, k, seed, layer);
-    if (surface.a < mix(.421f, .268f, smoothstep(6.f, 32.f, dist))) discard_fragment();
+    if (surface.a < floraAlphaCut(dist)) discard_fragment();
     float r = abs(i.uv.x - .5f) * 2.f;
     float t = i.uv.y;
-    float phase = t * mix(17.f, 39.f, seed) - r * (.51f + .87f * seed) + seed * 37.f;
-    if (k == 5) phase = t * (8.f + seed * 4.f) - r * .86f + seed * 37.f + .193f * step(.5f, i.uv.x);
-    float d = abs(fract(phase) - .5f);
+    // The blade narrows to a point. Fade the raised bundles and folds with
+    // it so the tip reads as thin tissue instead of a shiny plastic keel.
+    float ridgeFade = 1.f - .54f * smoothstep(.56f, 1.f, t);
+    // `scar` still drives the pigment damage below; the opening itself
+    // comes from the shared floraLeafGap so every ray pass cuts the same
+    // hole and the sealed rim stays continuous.
+    float phase = k == 5u ? t * (8.f + seed * 4.f) - r * .86f + seed * 37.f
+                          : t * mix(17.f, 39.f, seed) - r * (.51f + .87f * seed) + seed * 37.f;
     float scar = fract(37.f * seed + floor(phase) * .632f);
-    if (k == 5) {
-        float hole = length(float2((r - .44f - .067f * scar) * 7.3f, (d - .02f) * 4.25f));
-        if ((t > .18f && t < .84f && scar > .44f && hole < 1.f) ||
-            (r > .28f + .23f * scar && d < (.018f + .10f * r) * smoothstep(.1f, .28f, t) && scar > .22f))
-            discard_fragment();
-    }
-    if (age > .71f && k > 0 && k < 6 && r > .47f + .25f * scar && scar > .62f && d < .012f)
-        discard_fragment();
-    float3 pigment = mix(surface.rgb, surface.g * float3(.567f, .954f, .517f), .297f);
-    // Smooth the light already present in the specimen albedo. Direct
-    // light and real-time reflections should describe the wet cuticle.
-    float bleach=smoothstep(.213f,.544f,min(pigment.r,pigment.b));
-    pigment*=1.f-.273f*bleach;
+    if (floraLeafGap(k, float(layer), i.uv, seed, age, length(fwidth(i.uv)))) discard_fragment();
+    float3 pigment = floraSpecimenTint(k, surface.rgb, seed, age);
     float chlorophyll=.9f+.203f*noise2(float2(seed*43.f,age*5.f));
     float firstFlush=1.f-smoothstep(.052f,.313f,age);
-    pigment*=float3(.995f-.051f*firstFlush,.975f,1.f-.093f*firstFlush)*chlorophyll;
-    pigment *= mix(float3(1.096f, 1.116f, .99f), float3(.87f, .941f, .841f), smoothstep(.06f, .55f, age));
-    pigment *= mix(float3(.692f, .987f, 1.116f), float3(1.069f, .969f, .939f), seed);
-    if (k == 6) pigment *= float3(.78f, .91f, .87f);
-    if (k == 17) pigment *= mix(float3(.572f, .852f, .88f), float3(1.46f, .89f, .62f), seed);
+    float worn=smoothstep(.652f,.997f,age);
     if ((k==3u||k==4u)&&layer>0u) {
         // Sap, age and surface mottling differ between branches. Retain
         // subtle pigment variation without painting a second midrib onto
@@ -453,18 +565,22 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
     float damage = smoothstep(.818f, 1.f, age + .035f * scar) * smoothstep(.21f, 1.f, t + .29f * r);
     pigment = mix(pigment, pigment.g * float3(.818f, .62f, .272f), damage);
     float near = 1.f - smoothstep(4.31f, 10.89f, dist);
-    float lower = layer == 2 ? 1.f : smoothstep(.014f, .794f, -s.normal.y);
-    if (layer == 1 && (k == 3 || k == 4))
-        lower = mix(lower, floraBack(i, s.normal), k == 3 ? 1.f : .61f);
+    // Which face is being seen is a property of the blade, not of how far
+    // it has curled or drooped: the stored normal identifies the waxy
+    // front, and the mirrored back shell is always the lower face. A curled
+    // or hanging front is not mistaken for the underside. The sealed rim
+    // between them stays neutral.
+    float lower = layer == 2 ? 1.f : (layer == 3 ? .35f : floraBack(i, s.normal));
     float rim = layer == 3 ? 1.f : 0.f;
     float3x3 basis = floraLeafFrame(i, s.normal);
     float breadth = smoothstep(.023f, .146f, float(i.code) * .001f);
     float relief = 0.f, pockets = .5f;
     if (near > .001f && k > 0 && k != 2 && k < 6) {
         float ridges = floraRibPhase(i.uv, k, seed);
-        float4 veins = floraVenation(i.uv, ridges, seed, age);
+        float4 veins = floraVenation(i.uv, ridges, seed, age, k);
         float amplitude = near * (layer == 2 ? -1.f : 1.f) * (1.f - rim);
-        s.normal = safeUnit(s.normal + amplitude * (basis[0] * veins.x + basis[1] * veins.y));
+        s.normal = safeUnit(s.normal + amplitude * ridgeFade
+                           * (basis[0] * veins.x + basis[1] * veins.y));
         float stain = noise2(i.uv * float2(5.1f, 8.56f) + float2(seed * 19.f, seed * 31.f));
         // Wide blades buckle between the midrib and the lip. These long
         // folds survive beyond the distance where the small ribs merge.
@@ -472,7 +588,7 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
                    - r * (.41f + .33f * age) + seed * 19.7f;
         float visible = 1.f - smoothstep(.089f, .43f, fwidth(bend));
         float buckle = sin(tau * bend + .912f * stain);
-        float slope = amplitude * visible * (.022f + .081f * breadth) * (.22f + .78f * r);
+        float slope = amplitude * visible * ridgeFade * (.022f + .081f * breadth) * (.22f + .78f * r);
         s.normal = safeUnit(s.normal + slope * (basis[1] * buckle
                           + basis[0] * sign(i.uv.x - .5f) * (.47f - stain)));
         pockets = mix(.5f, stain + .091f * veins.w + .124f * buckle * visible, near);
@@ -483,7 +599,7 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
             float pleat=sin(tau*ridges+.653f*stain+.23f*veins.w);
             float flute=(.019f+.059f*stain)*coverage*pleat*(.314f+.686f*r)
                        + .065f*(veins.w-.5f);
-            s.normal=safeUnit(s.normal+basis[1]*amplitude*flute);
+            s.normal=safeUnit(s.normal+basis[1]*amplitude*flute*ridgeFade);
             pockets += near * (.31f * (veins.w - .5f) - .13f * coverage * pleat);
         }
         pigment *= 1.f + near * ((veins.w - .5f) * .131f + (stain - .5f) * .169f);
@@ -501,15 +617,19 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
         pockets = mix(.5f, noise2(i.uv * float2(3.2f, 1.94f) + 21.f * seed), near);
     }
     pigment = mix(pigment, pigment.g * float3(.662f, .972f, .598f), lower * .47f);
-    if (k == 1u || k == 5u) {
-        // Golden-green transmitted light under the thin, folded paddles.
-        // Keep the sky reflection and individual beads spectrally neutral.
-        float sap = (k == 1u ? 1.f : .48f) * (1.f - damage) * (1.f - rim);
-        float warm = saturate(.19f + .45f * seed + .28f * lower + .16f * firstFlush);
-        pigment *= 1.f + sap * mix(float3(.004f, .016f, -.167f),
-                                   float3(.112f, -.008f, -.416f), warm);
-    }
-    pigment = pigment * (1.f + lower * .103f) + rim * float3(.077f, .114f, .032f);
+    // Golden-green transmitted light under thin or folded blades. Young
+    // leaves and the pale underside filter toward yellow-green, while the
+    // leathery upper face of an old leaf stays cooler and deeper. Keep the
+    // sky reflection and individual beads spectrally neutral.
+    float sap = (k == 1u ? 1.f : (k == 5u ? .48f : (k == 6u ? .26f : .34f)))
+              * (1.f - damage) * (1.f - rim);
+    float warm = saturate(.19f + .45f * seed + .28f * lower + .16f * firstFlush
+                          + .10f * (1.f - worn));
+    pigment *= 1.f + sap * mix(float3(.004f, .016f, -.167f),
+                               float3(.112f, -.008f, -.416f), warm);
+    // A thick bright lip reads as a plastic edge. Keep a faint matte rim
+    // tint; transmission already carries the thin margin.
+    pigment = pigment * (1.f + lower * .103f) + rim * float3(.042f, .062f, .018f);
     s.albedo = linearize(saturate(pigment)) + float3(.0017f, .0031f, .0016f);
     s.ao = mix(.43f, 1.f, i.dye.w);
     float wet = floraCuticle(s, i, f, floraTraits(k, breadth, false), lower, rim, damage,
@@ -654,6 +774,23 @@ inline float floraMottle(float3 p) {
                smoothstep(0.f, 1.f, fract(p.z)));
 }
 
+// Canopy margin openings. The field lives in undeformed world coordinates
+// so the gaps travel with the branch. Raster, reflection, shadow and
+// indirect rays call this same test; `n` faces the viewing ray and `view`
+// points back along it, so the silhouette bite matches the camera view.
+inline bool floraGroveGap(float kind, float3 stable, float seed, float flutter,
+                          float3 n, float3 view, float footprint) {
+    (void)footprint;
+    if (kind <= .74f) return false;
+    float grain = .46f * floraMottle(stable * 1.92f + seed * 17.f)
+                + .37f * floraMottle(stable * 5.74f + seed * 6.1f)
+                + .17f * floraMottle(stable * 14.1f);
+    float twig = floraMottle(stable * float3(8.f, 13.f, 8.f));
+    float trim = smoothstep(.62f, 1.f, flutter);
+    float bite = 1.f - smoothstep(0.f, .65f, abs(dot(n, view)));
+    return .69f * grain + .31f * twig < .422f + .157f * trim + .063f * bite;
+}
+
 inline void floraGrove(thread Surface &s, VertexOut i, constant Frame &f) {
     float3 stable = i.local;
     float seed = i.dye.y, ao = i.dye.z;
@@ -661,15 +798,15 @@ inline void floraGrove(thread Surface &s, VertexOut i, constant Frame &f) {
     float patch = floraMottle(stable * 5.74f + seed * 6.1f);
     float fine = floraMottle(stable * 14.1f);
     float grain = .46f * n + .37f * patch + .17f * fine;
+    float twig = floraMottle(stable * float3(8.f, 13.f, 8.f));
     float wet = floraWetness(f);
+    // Same opening function as the ray passes (floraLeafGap/floraGroveGap),
+    // so a gap seen in the main view is also open to shadows and reflections.
+    if (floraGroveGap(i.dye.x, stable, seed, i.dye.w, s.normal, safeUnit(f.eye.xyz - i.w),
+                      length(fwidth(stable))))
+        discard_fragment();
     if (i.dye.x > .74f) {
-        float3 view = safeUnit(f.eye.xyz - i.w);
-        float edge = abs(dot(s.normal, view));
-        float bite = 1.f - smoothstep(.0f, .65f, edge);
-        float twig = floraMottle(stable * float3(8.f, 13.f, 8.f));
-        float trim = smoothstep(.62f, 1.f, i.dye.w);
         float resolved = 1.f - smoothstep(.037f, .127f, length(fwidth(stable)));
-        if (.69f * grain + .31f * twig < .422f + .157f * trim + .063f * bite) discard_fragment();
         float3 tint = mix(float3(.124f, .271f, .174f), float3(.292f, .416f, .184f), seed);
         tint *= mix(float3(.853f,.844f,.897f), float3(1.086f,1.143f,.971f), n);
         float3 lobes = float3(patch, twig, fine) - float3(.49f, .52f, .51f);

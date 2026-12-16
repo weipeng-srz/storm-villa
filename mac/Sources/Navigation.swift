@@ -55,6 +55,197 @@ private struct Route: Decodable {
     let course: [Stop]
 }
 
+// The route describes a roughly 24 x 47 m plan in metres. These limits are
+// deliberately looser than the current floor plan so that a re-export keeps
+// working, while still rejecting values that overflow the integer conversions
+// in `advance`/`move` or make the walking simulation meaningless.
+private enum RouteLimit {
+    static let coordinate = 200.0
+    static let yaw = 8 * Double.pi
+    static let pitch = Double.pi / 2
+    static let courseEnd = 3600.0
+    static let spacing = 0.001
+    static let count = 4096
+}
+
+private enum NavigationLimit {
+    // A single advance() call is capped so a corrupted clock cannot request
+    // an unbounded number of collision substeps. Normal frames are <= 0.1 s
+    // and the acceptance tools use up to 10 s holds.
+    static let elapsed = 64.0
+    static let substeps = 5760
+    static let moveSubsteps = 8192
+    static let moveStep = 0.07
+}
+
+// JSONDecoder reports structural damage; these messages add the field path so
+// a broken route.json fails with a specific reason instead of a generic error.
+private func routeDecodeReason(_ error: Error) -> String {
+    guard let decode = error as? DecodingError else { return "\(error)" }
+    func path(_ keys: [CodingKey]) -> String {
+        var out = ""
+        for key in keys {
+            if let index = key.intValue { out += "[\(index)]" }
+            else { out += out.isEmpty ? key.stringValue : "." + key.stringValue }
+        }
+        return out.isEmpty ? "<root>" : out
+    }
+    switch decode {
+    case .keyNotFound(let key, let context):
+        let base = path(context.codingPath)
+        return "missing field " + (base == "<root>" ? key.stringValue : base + "." + key.stringValue)
+    case .typeMismatch(_, let context):
+        return "wrong type at " + path(context.codingPath)
+    case .valueNotFound(_, let context):
+        return "null value at " + path(context.codingPath)
+    case .dataCorrupted(let context):
+        return "malformed value at " + path(context.codingPath)
+    @unknown default:
+        return "malformed JSON"
+    }
+}
+
+private extension Route {
+    // Validate every numeric field before the simulation uses it. In
+    // particular `places[*].floor` and obstacle `level` feed `9 + 4*level`,
+    // and `course[*].t` feeds `Int(ceil(...))` in the walking code.
+    func validate() throws {
+        func finite(_ value: Double, _ field: String, _ range: ClosedRange<Double>) throws {
+            guard value.isFinite else {
+                throw Failure("Invalid route.json: \(field) must be finite (found \(value))")
+            }
+            guard range.contains(value) else {
+                throw Failure("Invalid route.json: \(field)=\(value) is outside \(range.lowerBound)...\(range.upperBound)")
+            }
+        }
+        func integer(_ value: Int, _ field: String, _ range: ClosedRange<Int>) throws {
+            guard range.contains(value) else {
+                throw Failure("Invalid route.json: \(field)=\(value) is outside \(range.lowerBound)...\(range.upperBound)")
+            }
+        }
+        let coordinate = -RouteLimit.coordinate...RouteLimit.coordinate
+        let yaw = -RouteLimit.yaw...RouteLimit.yaw
+        let pitch = -RouteLimit.pitch...RouteLimit.pitch
+
+        guard version == 3 else { throw Failure("Invalid route.json: version \(version), expected 3") }
+        guard places.count == 20 else {
+            throw Failure("Invalid route.json: expected 20 places, found \(places.count)")
+        }
+        guard course.count >= 2, course.count <= RouteLimit.count else {
+            throw Failure("Invalid route.json: expected 2...\(RouteLimit.count) course points, found \(course.count)")
+        }
+        guard plan.halls.count == 5 else {
+            throw Failure("Invalid route.json: expected 5 hall boundaries, found \(plan.halls.count)")
+        }
+        guard plan.solids.count <= RouteLimit.count, plan.lounge.count <= RouteLimit.count else {
+            throw Failure("Invalid route.json: too many plan obstacles")
+        }
+
+        for (i, place) in places.enumerated() {
+            let name = "places[\(i)]"
+            try finite(place.u, name + ".u", coordinate)
+            try finite(place.v, name + ".v", coordinate)
+            try finite(place.yaw, name + ".yaw", yaw)
+            try finite(place.pitch, name + ".pitch", pitch)
+            try integer(place.floor, name + ".floor", 0...1)
+        }
+        try finite(eye, "eye", 0...50)
+        try finite(bank, "bank", -5...5)
+        try finite(edge, "edge", 0.001...RouteLimit.coordinate)
+        try finite(poolLength, "poolLength", 0.001...RouteLimit.coordinate)
+        try finite(threshold, "threshold", coordinate)
+        try finite(doorway, "doorway", coordinate)
+
+        for (name, flight) in [("upper", upper), ("lower", lower)] {
+            try finite(flight.start, name + ".start", coordinate)
+            try finite(flight.end, name + ".end", coordinate)
+            try finite(flight.n, name + ".n", 1...1000)
+            try finite(flight.rise, name + ".rise", 0...50)
+            guard flight.end - flight.start >= RouteLimit.spacing else {
+                throw Failure("Invalid route.json: \(name) must end after it starts")
+            }
+        }
+
+        let layout = plan
+        for (name, value) in [("jamb", layout.jamb), ("sill", layout.sill), ("pier", layout.pier),
+                              ("spine", layout.spine), ("east", layout.east), ("north", layout.north),
+                              ("south", layout.south), ("base", layout.base)] {
+            try finite(value, "plan." + name, coordinate)
+        }
+        try finite(layout.entryHalf, "plan.entryHalf", 0.1...10)
+        try finite(layout.rise, "plan.rise", 0...50)
+        guard layout.south > layout.north else {
+            throw Failure("Invalid route.json: plan.south must be beyond plan.north")
+        }
+        guard layout.east > layout.spine else {
+            throw Failure("Invalid route.json: plan.east must be beyond plan.spine")
+        }
+
+        let stair = layout.stair
+        for (name, value) in [("left", stair.left), ("right", stair.right),
+                              ("bottom", stair.bottom), ("top", stair.top)] {
+            try finite(value, "plan.stair." + name, coordinate)
+        }
+        try finite(stair.n, "plan.stair.n", 1...1000)
+        guard stair.right > stair.left, stair.bottom - stair.top >= RouteLimit.spacing else {
+            throw Failure("Invalid route.json: plan.stair bounds are degenerate")
+        }
+
+        var previous = -Double.infinity
+        for (i, hall) in layout.halls.enumerated() {
+            try finite(hall, "plan.halls[\(i)]", coordinate)
+            guard hall - previous >= RouteLimit.spacing else {
+                throw Failure("Invalid route.json: plan.halls must increase strictly")
+            }
+            previous = hall
+        }
+
+        let gym = layout.gym
+        for (name, value) in [("left", gym.left), ("right", gym.right), ("back", gym.back),
+                              ("front", gym.front), ("openingLeft", gym.openingLeft),
+                              ("openingRight", gym.openingRight)] {
+            try finite(value, "plan.gym." + name, coordinate)
+        }
+        guard gym.right > gym.left, gym.front > gym.back, gym.openingRight > gym.openingLeft else {
+            throw Failure("Invalid route.json: plan.gym bounds are degenerate")
+        }
+
+        for (label, list) in [("plan.solids", layout.solids), ("plan.lounge", layout.lounge)] {
+            for (i, obstacle) in list.enumerated() {
+                let name = "\(label)[\(i)]"
+                try integer(obstacle.level, name + ".level", 0...1)
+                for (field, value) in [("left", obstacle.left), ("right", obstacle.right),
+                                       ("back", obstacle.back), ("front", obstacle.front)] {
+                    try finite(value, name + "." + field, coordinate)
+                }
+                guard obstacle.left <= obstacle.right, obstacle.back <= obstacle.front else {
+                    throw Failure("Invalid route.json: \(name) has inverted bounds")
+                }
+            }
+        }
+
+        var previousTime = -Double.infinity
+        for (i, stop) in course.enumerated() {
+            let name = "course[\(i)]"
+            try finite(stop.t, name + ".t", 0...RouteLimit.courseEnd)
+            try finite(stop.u, name + ".u", coordinate)
+            try finite(stop.v, name + ".v", coordinate)
+            try finite(stop.yaw, name + ".yaw", yaw)
+            try finite(stop.pitch, name + ".pitch", pitch)
+            if i == 0 {
+                guard stop.t == 0 else {
+                    throw Failure("Invalid route.json: course[0].t must be 0")
+                }
+            } else {
+                guard stop.t - previousTime >= RouteLimit.spacing else {
+                    throw Failure("Invalid route.json: course times must increase strictly (course[\(i)].t=\(stop.t))")
+                }
+            }
+            previousTime = stop.t
+        }
+    }
+}
+
 private func bounded(_ x: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double { max(lo, min(hi, x)) }
 private func eased(_ x: Double) -> Double {
     let t = bounded(x)
@@ -131,26 +322,31 @@ final class Navigation {
     private let garden = 18, gym = 19
 
     init(at url: URL) throws {
-        let data = try Data(contentsOf: url.appendingPathComponent("route.json"))
-        let path = try JSONDecoder().decode(Route.self, from: data)
-        guard path.version == 3, path.places.count == 20, path.course.count >= 2,
-              path.plan.halls.count == 5, path.plan.stair.n > 0, path.lower.n > 0, path.upper.n > 0,
-              path.plan.stair.bottom > path.plan.stair.top, path.upper.end > path.upper.start,
-              path.lower.end > path.lower.start,
-              zip(path.course, path.course.dropFirst()).allSatisfy({ $0.t < $1.t }) else {
-            throw Failure("Invalid route.json")
+        let file = url.appendingPathComponent("route.json")
+        let data: Data
+        do { data = try Data(contentsOf: file) } catch {
+            throw Failure("Invalid route.json: cannot read \(file.path) (\(error.localizedDescription))")
         }
+        let path: Route
+        do { path = try JSONDecoder().decode(Route.self, from: data) } catch {
+            throw Failure("Invalid route.json: \(routeDecodeReason(error))")
+        }
+        try path.validate()
+        // Initialize the stored properties before the checks below call
+        // place()/accessible(); a failed check still throws out of init.
+        route = path
+        viewer = CameraPose(path.places[0], y: path.eye + path.upper.rise)
         let room = path.plan.gym, spawn = path.places[gym]
         guard room.back >= path.plan.south, room.front > room.back,
               room.openingLeft >= path.plan.spine, room.openingRight <= path.plan.east,
               room.openingRight - room.openingLeft > 0.42,
               spawn.floor == 1, spawn.v >= room.back, room.fits(spawn.u, spawn.v, from: path.plan.south),
+              place(spawn.u, spawn.v, spawn.floor) == gym,
               !path.plan.solids.contains(where: { $0.level == 1 && $0.touches(spawn.u, spawn.v, radius: 0.2) })
         else { throw Failure("Invalid gym or obstructed entrance in route.json") }
-        route = path
-        viewer = CameraPose(path.places[0], y: path.eye + path.upper.rise)
         let courtyard = path.places[garden]
         guard courtyard.floor == 0, courtyard.v < path.lower.start,
+              place(courtyard.u, courtyard.v, 0) == garden,
               accessible(courtyard.u, courtyard.v) else { throw Failure("Invalid garden viewpoint") }
         resetWalk()
     }
@@ -238,13 +434,24 @@ final class Navigation {
     }
 
     func advance(_ dt: Float, _ input: Inputs, headBob: Bool = true, speed: Float = 1.5,
-                 motion: Float = 1, inertia: Float = 0, gravity: Float = 9.81) -> PlayerState {
-        let x = Double(input.x), z = Double(input.z), pan = Double(input.pan), tilt = Double(input.tilt)
-        let elapsed = dt.isFinite ? Double(max(0, dt)) : 0
+                 motion: Float = 1, inertia: Float = 0, gravity: Float = 9.81,
+                 held: Bool = false) -> PlayerState {
+        // Non-finite input must not poison the integrator, and the time step
+        // must be bounded before it drives the substep count.
+        let x = input.x.isFinite ? Double(input.x) : 0
+        let z = input.z.isFinite ? Double(input.z) : 0
+        let pan = input.pan.isFinite ? Double(input.pan) : 0
+        let tilt = input.tilt.isFinite ? Double(input.tilt) : 0
+        let elapsed = dt.isFinite ? min(Double(max(0, dt)), NavigationLimit.elapsed) : 0
         let options = WalkingOptions(headBob, speed, motion, inertia, gravity)
-        if x != 0 || z != 0 || abs(pan) + abs(tilt) > 0.00002 { tour = nil }
-        if x != 0 || z != 0 { rest?.rise() }
-        if pan != 0 || tilt != 0 { rest?.look() }
+        // `held` pauses walking and seating transitions (menu or explicit
+        // pause) while keeping the look/zoom smoothing below live. A held
+        // frame must not cancel a tour or disturb a seated pose.
+        if !held {
+            if x != 0 || z != 0 || abs(pan) + abs(tilt) > 0.00002 { tour = nil }
+            if x != 0 || z != 0 { rest?.rise() }
+            if pan != 0 || tilt != 0 { rest?.look() }
+        }
         // Integrate mouse deltas, preserving total rotation regardless of
         // frame rate. Zero inertia has the original immediate response.
         pendingLook += SIMD2(pan, tilt) * viewer.zoom
@@ -256,28 +463,38 @@ final class Navigation {
         if viewer.pitch == -1.495 || viewer.pitch == 1.464 { pendingLook.y = 0 }
         viewer.zoom += (zoom - viewer.zoom) * (1 - exp(-elapsed * 17))
         var entry = 0.0, door = 0.0
-        let steps = max(1, Int(ceil(elapsed * 90)))
+        let steps = max(1, min(NavigationLimit.substeps, Int(ceil(elapsed * 90))))
         let delta = elapsed / Double(steps)
-        for _ in 0..<steps {
-            entry = main.tick(viewer, delta, route.plan.jamb, route.plan.sill, &events)
-            door = deck.tick(viewer, delta, route.doorway, route.threshold, &events)
-            if let pose = rest?.advance(delta) {
-                viewer.u = pose.eye.x
-                viewer.v = pose.eye.z
-                viewer.y = pose.eye.y
-                viewer.yaw += pose.yawDelta
-                viewer.pitch += pose.pitchDelta
-                viewer.roll = 0
-                if rest?.returned == true {
-                    viewer.y = route.eye + ground(viewer.u, viewer.v, viewer.floor)
-                    resetWalk()
+        if held {
+            // Drop residual walking momentum so releasing the pause does not
+            // slide; door, rest and tour states stay exactly where they were.
+            // Report the current eased opening from the door travel so pausing
+            // for a menu or photo freeze does not snap a half-open door shut.
+            entry = eased(main.travel)
+            door = eased(deck.travel)
+            gait.stop()
+        } else {
+            for _ in 0..<steps {
+                entry = main.tick(viewer, delta, route.plan.jamb, route.plan.sill, &events)
+                door = deck.tick(viewer, delta, route.doorway, route.threshold, &events)
+                if let pose = rest?.advance(delta) {
+                    viewer.u = pose.eye.x
+                    viewer.v = pose.eye.z
+                    viewer.y = pose.eye.y
+                    viewer.yaw += pose.yawDelta
+                    viewer.pitch += pose.pitchDelta
+                    viewer.roll = 0
+                    if rest?.returned == true {
+                        viewer.y = route.eye + ground(viewer.u, viewer.v, viewer.floor)
+                        resetWalk()
+                    }
+                    continue
                 }
-                continue
+                let guide = tour.map { guidedPose($0 + delta) }
+                if let time = tour { tour = time + delta }
+                tickWalk(delta, x, z, input.fast, door, entry, guide, options)
+                if let time = tour, time >= route.course.last!.t { tour = nil }
             }
-            let guide = tour.map { guidedPose($0 + delta) }
-            if let time = tour { tour = time + delta }
-            tickWalk(delta, x, z, input.fast, door, entry, guide, options)
-            if let time = tour, time >= route.course.last!.t { tour = nil }
         }
         let air = enclosure(viewer.u, viewer.v)
         var state = PlayerState()
@@ -378,10 +595,22 @@ private extension Navigation {
         let indoor = max(bounded(0.5 + (v - route.threshold) * 1.48),
                          bounded(0.5 + (route.plan.sill - v) * 1.68),
                          bounded(0.5 + (u - route.plan.pier) * 1.8))
-        let overhang = bounded((v - 16.79) * 1.76)
+        // The planted light well between the upper lounge and the gym is open
+        // to the sky. Neither room encloses it and the lounge roof does not
+        // cover it. Mirrors layout.js enclosure().
+        let well = bounded((u - 12.70) * 3.4) * bounded((15.58 - u) * 3.4)
+                 * bounded((v - 18.74) * 3.4) * bounded((26.04 - v) * 3.4)
+        let overhang = bounded((v - 16.79) * 1.76) * (1 - well)
         let court = bounded((-v - 9.87) * 1.55)
+        // The upper rain-court eave projects 47 cm beyond the lower flashing
+        // and shelters x in [4.06,14.82] back to z=-9.59.
+        let upper = bounded((u - 4.06) * 1.8) * bounded((14.82 - u) * 1.8)
+                  * bounded((-v - 9.59) * 1.55)
         let eave = bounded((u - 14.34) * 1.73)
-        return (indoor, max(indoor, court * 0.69, eave * 0.62, overhang * (0.8 + 0.2 * indoor)))
+        let gymEave = bounded((u - 14.88) * 3.4) * well * 0.62
+        let inside = indoor * (1 - well)
+        return (inside, max(inside, court * 0.69, eave * 0.62, upper * 0.69,
+                            overhang * (0.8 + 0.2 * inside), gymEave))
     }
 
     func bay(_ z: Double) -> Int {
@@ -398,7 +627,10 @@ private extension Navigation {
         }
         if v >= route.threshold { return 5 }
         if v >= route.upper.start { return 0 }
-        if v < route.lower.end { return 3 }
+        // "雨庭兰影" is a real standing spot in the lower rain court: a 1.2 m
+        // radius around it keeps place 18 while walking, matching layout.js
+        // `onGardenView`. The tour stays at least 1.65 m away.
+        if v < route.lower.end { return hypot(u - 10.46, v + 6.65) <= 1.2 ? garden : 3 }
         if inPool(u, v) { return 1 }
         return u > 8.35 ? 4 : 2
     }
@@ -545,11 +777,17 @@ private extension Navigation {
             }
         }
         if u > 14.9 { return false }
-        if v >= route.upper.end { return u > 0.65 && u < 12 }
+        // Terrace east piers stand at u=.56 and u=12.0; keep the 0.2 m body
+        // radius clear of both, matching layout.js.
+        if v >= route.upper.end { return u > 0.76 && u < 11.80 }
         if v >= route.upper.start { return u > 2.12 && u < 8.50 }
         if v > route.poolLength { return u > 0.4 && u < 12.9 }
         if v >= 0 { return u + route.bank * v > 0.29 && u < 12.9 }
-        if v > route.lower.end { return u > 0.17 && !(u < 3.85 && v < -2.22) }
+        // Left planter/coping ends at u=4.062 and v=-2.536; the right one
+        // starts at u=7.028 with its coping at v=-2.866. Match layout.js.
+        if v > route.lower.end {
+            return u > 0.17 && !(u < 4.262 && v < -2.22) && !(u > 6.828 && v < -2.666)
+        }
         if v > route.lower.start { return u > 4.27 && u < 6.83 }
         // The rain court is a continuous paved surface up to its planter
         // and the narrowing at the head of the outdoor stair.
@@ -573,7 +811,9 @@ private extension Navigation {
 
     func move(_ du: Double, _ dv: Double, _ door: Double, _ entry: Double) {
         // Axis-separated substeps slide along walls and never jump a tread.
-        let steps = Int(ceil(hypot(du, dv) / 0.07))
+        let distance = hypot(du, dv)
+        guard distance.isFinite else { return }
+        let steps = max(1, min(NavigationLimit.moveSubsteps, Int(ceil(distance / NavigationLimit.moveStep))))
         for _ in 0..<steps {
             if du != 0 { attempt(viewer.u + du / Double(steps), viewer.v, door, entry) }
             if dv != 0 { attempt(viewer.u, viewer.v + dv / Double(steps), door, entry) }

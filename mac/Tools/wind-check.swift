@@ -6,15 +6,19 @@
 // Two passes share one World and one renderer:
 //   exact    — tripod capture (dt=0, optics.w=1): Forest refits every sector and
 //              the original 99% triangle / 95% screen assertions apply.
-//   gameplay — non-tripod defaults (dt=1/60, quality 2): the near field is
-//              refit every frame, distant sectors use anchor+rigid shift with a
-//              bounded per-frame correction budget. After resynchronising on
-//              weather/clock jumps, a steady 60 fps and a steady 12 fps run
-//              verify the far error bound, the correction budget and the longest
-//              wait. Exactness of the rendered approximation is measured
-//              directly: the wind stream holds the anchor pose for far sectors,
-//              so the probe ray is cast at wind+shift and compared with an
-//              exact per-vertex animation of the same rest triangle.
+//   gameplay — non-tripod defaults: the near field is refit every frame, distant
+//              sectors use anchor+rigid shift with a bounded per-frame
+//              correction budget. Quality 2 keeps the 7 m near field and two far
+//              corrections; quality 1/0 keep the 5 m near field and one far
+//              correction (see Forest.prepare). After resynchronising on
+//              weather/clock jumps, steady 60 fps runs (quality 2/1/0, plus a
+//              12 fps quality-2 run) and a wind-direction turn at quality 1/0
+//              verify the far error bound, the correction budget, the longest
+//              wait and the root translation of the far approximation.
+//              Exactness of the rendered approximation is measured directly:
+//              the wind stream holds the anchor pose for far sectors, so the
+//              probe ray is cast at wind+shift and compared with an exact
+//              per-vertex animation of the same rest triangle.
 import Foundation
 import Metal
 import simd
@@ -22,9 +26,9 @@ import simd
 @main enum WindCheck {
     static let width=256, height=144, perGroup=1024
     static let groups=["palm","garden","forest"]
-    // Must match Forest.nearReach: above it the pixel check measures the far
+    // The active reach matches Forest.nearReach (quality>=1.5) or the 5 m
+    // quality 0/1 near field; above it the pixel check measures the far
     // approximation instead of the strict 4 mm surface window.
-    static let reach:Float=7.0
     struct Build: Decodable { let id:String }
 
     // Shared.metal's 48-byte MeshVertex and Pipeline.metal's 16-byte WindPoint.
@@ -112,6 +116,50 @@ import simd
     inline float2 weatherPhaseAxis(float2 wind) {
         return wind*.8382573f-float2(-wind.y,wind.x)*.03737373f;
     }
+    // Mirror of Shared.metal's weatherRelief/weatherGustExposure/weatherGustSway
+    // (067): the exact plant pose must use the same terrain lead and valley
+    // swing as animateBotany. Keep in sync with Shared.metal.
+    constant float weatherGustMean=.4977f;
+    inline float weatherGustSmooth(float t) {
+        float c=clamp(t,0.f,1.f);
+        return c*c*(3.f-2.f*c);
+    }
+    inline float weatherRelief(float2 p) {
+        float2 q=max(float2(p.x-24.22f,-20.9f-p.y),0.f);
+        float d=length(q);
+        float r=d+2.67f*sin(.112f*p.x+.086f*p.y)+2.1f*cos(.087f*p.x-.117f*p.y);
+        float fold=3.13f*exp(-((r-13.f)/5.2f)*((r-13.f)/5.2f))
+                  +6.38f*exp(-((r-31.f)/8.6f)*((r-31.f)/8.6f))
+                  +10.37f*exp(-((r-57.f)/10.7f)*((r-57.f)/10.7f))
+                  +15.49f*exp(-((r-91.f)/14.5f)*((r-91.f)/14.5f));
+        float massif=1.f+.246f*sin(.068f*p.x-.041f*p.y)+.17f*cos(.064f*p.x+.059f*p.y);
+        float west=-3.36f+.072f*max(0.f,-20.9f-p.y)+1.33f*cos(.165f*p.y);
+        float shoulder=weatherGustSmooth((p.x-west)/49.8f);
+        float end=weatherGustSmooth((54.f-p.y)/24.f);
+        float growth=weatherGustSmooth(d*.14f);
+        return fold*massif*growth*(.195f+.805f*shoulder)*end;
+    }
+    inline float weatherGustExposure(float2 p,float2 wind) {
+        float2 dir=wind*rsqrt(max(dot(wind,wind),1e-8f));
+        const float span=11.f;
+        float h0=weatherRelief(p);
+        float up=weatherRelief(p-dir*span);
+        float down=weatherRelief(p+dir*span);
+        float e=.55f*(2.f*h0-up-down)+.5f*(down-up);
+        float s=clamp(e*.34f,-1.3f,1.3f);
+        float2 q=max(float2(p.x-24.22f,-20.9f-p.y),0.f);
+        s*=smoothstep(-4.f,2.f,p.x);
+        s*=smoothstep(0.f,3.f,length(q));
+        return s;
+    }
+    inline float weatherGustSway(float seconds,float phase,float2 xz,float2 wind) {
+        if(xz.x<-4.f||xz.y>55.f||(xz.y>-20.9f&&xz.x<24.22f))
+            return weatherPulse(seconds,phase);
+        float s=weatherGustExposure(xz,wind);
+        float pulse=weatherPulse(seconds+.72f*s,phase);
+        if(s>=0.f)return pulse;
+        return weatherGustMean+(1.f+.30f*s)*(pulse-weatherGustMean);
+    }
     // Same family 4/5 position terms as Botany.metal animateBotany.
     inline float3 exactPosition(Mesh m,constant Weather &w) {
         float3 p=float3(m.p),result=p;
@@ -122,7 +170,7 @@ import simd
         float4 fx=float4(m.fx);
         if(m.family==4u){
             float phase=(fx.x-.5f)*96.f+turn;
-            float gust=weatherPulse(w.clock,phase);
+            float gust=weatherGustSway(w.clock,phase,p.xz,w.along);
             float pulse=w.clock*4.9f+dot(p.xz,float2(1.91f,2.42f))+dye.y*23.f;
             float displacement=fx.y*1.25f*w.wind*gust;
             float flutter=fx.z*.25f*w.wind*(.41f+.65f*gust);
@@ -137,7 +185,7 @@ import simd
             result.y+=-.155f*displacement+.55f*side-sag;
         }else if(m.family==5u){
             float amplitude=fx.x*1.62f;
-            float gust=weatherPulse(w.clock,fx.y*188.f-94.f+turn);
+            float gust=weatherGustSway(w.clock,fx.y*188.f-94.f+turn,p.xz,w.along);
             float sway=w.wind*amplitude*gust;
             float flutter=amplitude*dye.w*w.wind*(.107f+.19f*gust)*sin(4.18f*w.clock+dot(p,float3(.78f,1.97f,-.74f)));
             result.xz+=w.along*sway+(.973f*across-.284f*w.along)*flutter;
@@ -303,8 +351,33 @@ import simd
         var mode=Mode.exact
         var report=FrameReport()
         var lastProbeMs:Double=0
+        // Active quality policy. Renderer passes radius 0 for quality>=1.5 and
+        // Forest then uses the 7 m near field with two far corrections per
+        // frame; quality 0/1 pass radius 5 and keep the 5 m near field with one
+        // correction. The pixel probe uses the same reach: a pixel closer than
+        // reach-0.5 m can only belong to a near sector, because every far patch
+        // is >reach from every focus sample and the probe camera is within
+        // 0.5 m of a route sample (the pixel distance then cannot fall below
+        // reach-0.5 for a far patch).
+        var activeQuality=2
+        var activeReach:Float=7.0
+        var activeBudget=2
+        func setQuality(_ q:Int) {
+            activeQuality=q
+            activeReach=q>=2 ? 7.0:5.0
+            activeBudget=q>=2 ? 2:1
+        }
         let bench018=ProcessInfo.processInfo.environment["WIND_018"]=="1"
         print("Build",build,gpu.name,allSectors.count,"vegetation sectors",world.leafSpan.count,"vertices")
+        // P2-019: report which bend kernel and input stream the manifest chose,
+        // so a silent fallback to the legacy 48-byte path cannot pass for a
+        // packed-stream run. CAPE_WIND_EXPECT_PACKED=1 turns that into a check.
+        print("Wind path",world.usesPackedWind ? "packed" : "legacy",world.windKernelName)
+        if ProcessInfo.processInfo.environment["CAPE_WIND_EXPECT_PACKED"]=="1" {
+            guard world.usesPackedWind else {
+                throw Failure("Expected the packed wind stream but World kept the legacy path")
+            }
+        }
         print("Sectors near/far/static",forest.nearSectorCount,forest.farSectorCount,forest.staticSectorCount,
               "triangles near/far/static",forest.nearTriangles,forest.farTriangles,forest.staticTriangles)
         // A direct probe must reproduce the current wind pose; a far probe is
@@ -412,9 +485,9 @@ import simd
                 if strict {r.strictMatched+=1}
                 guard pdist[k].x>0 else {continue}
                 // A pixel closer than reach-0.5 m can only belong to a near
-                // sector: every far-group patch is >7 m from the route, and
-                // the camera is within 0.5 m of a route sample.
-                if pdist[k].x<=reach-0.5 {
+                // sector: every far patch is >reach from every focus sample
+                // and the camera is within 0.5 m of a route sample.
+                if pdist[k].x<=activeReach-0.5 {
                     r.nearVisible+=1
                     if strict {r.nearStrict+=1}
                 } else {
@@ -568,32 +641,100 @@ import simd
                 try compare("replay")
             }
         }
-        func steady(_ label:String,_ dt:Float,_ frames:Int,_ driftLimit:Float,_ waitLimit:Float) throws {
+        // Parameterised near/far policy test. Quality 2 uses the 7 m near
+        // field and two far corrections per frame; quality 1/0 use the 5 m
+        // near field and one correction per frame. `turnTo` ramps the wind
+        // direction through Player.mixed (never setTime) so the far
+        // approximation has to keep tracking a rotating wind. Every frame
+        // checks the correction budget, the near/far distance contract, the
+        // shift envelope and the TLAS rebuild rule; the run ends with the
+        // same frozen-pose check as before.
+        func steady(_ label:String,_ dt:Float,_ frames:Int,_ driftLimit:Float,_ waitLimit:Float,
+                    turnTo:Float?=nil) throws {
             mode = .steady
             player.settings.wind=0.92;player.settings.rain=1
+            if let target=turnTo { player.settings.windAngle=target }
             let base=player.time
+            let startDirection=player.mixed.direction
+            var previousDirection=startDirection
+            var maxStep:Float=0
             var totalCorrections=0, totalFar=0, nearSum=0, farSum=0
             var farDrift=[Float](), farErrors=[Float]()
             var nearVisible=0,nearStrict=0,farVisible=0,farAny=0,farBound=0,visible=0,strict=0
             var farProbes=0,farExact=0,farReverse=0,farWithin=0
             var nearProbes=0,nearExact=0,staticProbes=0,staticExact=0
             var maxAge:Float=0, maxDrift:Float=0
+            var farShiftMax:Float=0, farShiftSum:Float=0, farShiftSamples=0
+            var revisionSteps=0, frozenSteps=0
             for frame in 0..<frames {
+                let beforeEntry=player.state.entry
+                let beforeShifts=forest.sectors.map{$0.shift}
+                let beforeRevision=world.revision
                 player.advance(dt)
+                let direction=player.mixed.direction
+                maxStep=max(maxStep,simd_length(direction-previousDirection))
+                previousDirection=direction
                 _=try draw("\(label)-\(frame)",dt)
                 let work=forest.work
                 guard !forest.resynced else {throw Failure("\(label) unexpected full resync at frame \(frame)")}
-                guard forest.corrections<=2 else {throw Failure("\(label) correction budget \(forest.corrections)") }
+                guard forest.corrections<=activeBudget else {
+                    throw Failure("\(label) correction budget \(forest.corrections) exceeds \(activeBudget)/frame")
+                }
                 guard forest.work==forest.nearWork+forest.farWork else {
                     throw Failure("\(label) work breakdown \(forest.work) != \(forest.nearWork)+\(forest.farWork)")
                 }
                 guard work*2<dynamicTriangles else {
                     throw Failure("\(label) per-frame refit \(work) is not below half of \(dynamicTriangles)")
                 }
-                guard forest.farWork<=2*maxSectorTriangles else {
-                    throw Failure("\(label) far work \(forest.farWork) exceeds two sectors")
+                guard forest.farWork<=activeBudget*maxSectorTriangles else {
+                    throw Failure("\(label) far work \(forest.farWork) exceeds \(activeBudget) sectors")
                 }
                 guard forest.nearWork>0 else {throw Failure("\(label) empty near field")}
+                // Non-direct sectors are the far approximation: outside the
+                // active near field, a finite shift inside the worst-case
+                // sector envelope, and a root translation equal to that shift
+                // (the raster roots stay exact; this is the measured offset).
+                for (i,s) in forest.sectors.enumerated() {
+                    if s.isStatic {
+                        guard s.direct,s.shift == .zero else {throw Failure("\(label) static sector \(i) moved")}
+                        continue
+                    }
+                    if s.direct {
+                        guard s.shift == .zero else {throw Failure("\(label) direct sector \(i) carries a shift")}
+                        if s.near {
+                            guard s.distance <= activeReach+0.45+0.0001 else {
+                                throw Failure(String(format:"%@ near sector %d distance %.3f exceeds latch",label,i,s.distance))
+                            }
+                        }
+                    } else {
+                        guard !s.near else {throw Failure("\(label) far sector \(i) is still latched near")}
+                        guard s.distance > activeReach else {
+                            throw Failure(String(format:"%@ far sector %d distance %.3f inside reach %.1f",label,i,s.distance,activeReach))
+                        }
+                        guard s.shift.x.isFinite,s.shift.y.isFinite,s.shift.z.isFinite else {
+                            throw Failure("\(label) sector \(i) non-finite shift")
+                        }
+                        let len=length(s.shift)
+                        let bound=2*s.maxDeform+0.05
+                        guard len<=bound else {
+                            throw Failure(String(format:"%@ sector %d root shift %.3f m exceeds %.3f m",label,i,len,bound))
+                        }
+                        farShiftMax=max(farShiftMax,len)
+                        farShiftSum+=len
+                        farShiftSamples+=1
+                    }
+                }
+                // Rebuild the top-level tree exactly when an instance matrix
+                // changed: a far-sector shift or a door. A frozen pose or an
+                // all-direct frame must leave the revision untouched.
+                let afterShifts=forest.sectors.map{$0.shift}
+                let shiftChanged=zip(beforeShifts,afterShifts).contains{$0 != $1}
+                let entryChanged=beforeEntry != player.state.entry
+                let expectedRevision=(shiftChanged || entryChanged) ? 1:0
+                guard world.revision==beforeRevision+expectedRevision else {
+                    throw Failure("\(label) frame \(frame) TLAS revision \(world.revision-beforeRevision) expected \(expectedRevision) (shift \(shiftChanged), door \(entryChanged))")
+                }
+                if expectedRevision>0 {revisionSteps+=1} else {frozenSteps+=1}
                 totalCorrections+=forest.corrections
                 totalFar+=forest.farWork
                 nearSum+=forest.nearWork
@@ -614,18 +755,33 @@ import simd
                 staticProbes+=r.staticProbes;staticExact+=r.staticExact
                 maxDrift=max(maxDrift,r.farDriftMax)
             }
+            if turnTo != nil {
+                let turned=simd_length(previousDirection-startDirection)
+                guard turned>=0.20 else {
+                    throw Failure(String(format:"%@ wind direction moved only %.3f",label,turned))
+                }
+                // Per-frame direction change must stay below Forest's 0.55
+                // turn-jump threshold, so this run exercises rotation without
+                // a full resync.
+                guard maxStep<0.55 else {
+                    throw Failure(String(format:"%@ turn step %.3f would resync",label,maxStep))
+                }
+            }
             // Every dynamic sector must have been refreshed at least once; the
             // near field is refreshed every frame and has age zero.
             guard forest.sectors.contains(where:{!$0.isStatic}) else {throw Failure("\(label) no dynamic sectors")}
             for (i,s) in forest.sectors.enumerated() where !s.isStatic {
                 guard let anchor=s.anchor,anchor.time>base else {
-                    throw Failure("\(label) sector \(i) was never refreshed during the steady run")
+                    throw Failure("\(label) sector \(i) was never refreshed during the run")
                 }
             }
-            guard totalCorrections>0,totalCorrections<=2*frames else {
-                throw Failure("\(label) corrections \(totalCorrections) outside 1...\(2*frames)")
+            guard totalCorrections>0,totalCorrections<=activeBudget*frames else {
+                throw Failure("\(label) corrections \(totalCorrections) outside 1...\(activeBudget*frames)")
             }
             let farCount=forest.sectors.filter{!$0.isStatic && !$0.direct}.count
+            guard farCount<=frames*activeBudget else {
+                throw Failure("\(label) far set \(farCount) cannot be refreshed in \(frames) frames at budget \(activeBudget)")
+            }
             guard totalCorrections>=farCount else {
                 throw Failure("\(label) only \(totalCorrections) corrections for \(farCount) far sectors")
             }
@@ -636,10 +792,12 @@ import simd
             let p95=sorted.isEmpty ? 0:sorted[max(0,Int(Float(sorted.count)*0.95)-1)]
             let farErrSorted=farErrors.sorted()
             let errP95=farErrSorted.isEmpty ? 0:farErrSorted[max(0,Int(Float(farErrSorted.count)*0.95)-1)]
-            print(String(format:"%@ %d frames dt %.4f: work/frame near %.2fM far %.2fM (avg), corrections %d (max 2/frame), longest wait %.3fs, far probes %d exact %d rev %d, far drift mean %.1f p95 %.1f max %.1f mm, far depth err p95 %.1f mm",
-                         label,frames,dt,Double(nearSum)/Double(frames)/1e6,Double(farSum)/Double(frames)/1e6,
+            let shiftMean=farShiftSamples>0 ? farShiftSum/Float(farShiftSamples):0
+            print(String(format:"%@ q%d reach %.0fm budget %d, %d frames dt %.4f: work/frame near %.2fM far %.2fM (avg), corrections %d (max %d/frame), longest wait %.3fs, far probes %d exact %d rev %d, far drift mean %.1f p95 %.1f max %.1f mm, far depth err p95 %.1f mm, far root shift mean %.1f max %.1f mm, TLAS revision steps %d/%d",
+                         label,activeQuality,activeReach,activeBudget,frames,dt,Double(nearSum)/Double(frames)/1e6,Double(farSum)/Double(frames)/1e6,
                          totalCorrections,maxAge,farProbes,farExact,farReverse,
-                         farDrift.reduce(0,+)/Float(max(1,farDrift.count))*1000,p95*1000,maxDrift*1000,errP95*1000))
+                         farDrift.reduce(0,+)/Float(max(1,farDrift.count))*1000,p95*1000,maxDrift*1000,errP95*1000,
+                         shiftMean*1000,farShiftMax*1000,revisionSteps,frames))
             print(String(format:"   raster near strict %d/%d (%.1f%%), far foliage %d/%d (%.1f%%), far depth bound %d/%d (%.1f%%), overall strict %d/%d (%.1f%%)",
                          nearStrict,nearVisible,nearVisible>0 ? Float(nearStrict)/Float(nearVisible)*100:0,
                          farAny,farVisible,farVisible>0 ? Float(farAny)/Float(farVisible)*100:0,
@@ -663,7 +821,7 @@ import simd
                 guard staticExact*100>=staticProbes*99 else {throw Failure("\(label) static probes \(staticExact)/\(staticProbes)")}
             }
             if bench018 {try compareBuildPaths("\(label)-dirty")}
-            // A frozen pose after the steady run must not refit or rebuild.
+            // A frozen pose after the run must not refit or rebuild.
             let revision=world.revision
             let bytes=Data(bytes:start,count:size)
             let hits=results.contents().assumingMemoryBound(to:SIMD2<UInt32>.self)
@@ -681,6 +839,7 @@ import simd
             print("   frozen pose: no refit, no TLAS rebuild, wind bytes and depth identical")
         }
         player.settings.quality=2
+        setQuality(2)
         for exact in [true,false] {
             mode = exact ? .exact : .transition
             let dt:Float=exact ? 0:1.0/60.0
@@ -704,6 +863,24 @@ import simd
                 try steady("steady-60fps",1.0/60.0,30,0.12,0.5)
                 try steady("steady-12fps",1.0/12.0,24,0.30,1.8)
             }
+        }
+        // Quality 1/0: Forest keeps the 5 m near field with one far correction
+        // per frame. Both qualities take the same Forest path; the steady run
+        // checks the budget/wait/drift envelope and a wind-direction turn
+        // checks that far corrections track a rotating wind without a resync
+        // or an unbounded root shift.
+        let baseAngle=GameOptions().windAngle
+        for q in [1,0] {
+            player.settings.quality=q
+            setQuality(q)
+            player.settings.windAngle=baseAngle
+            player.settings.wind=0.92;player.settings.rain=1
+            player.setTime(4.735)
+            mode = .transition
+            print("Mode quality \(q) (dt=1/60, radius 5, reach 5, budget 1)")
+            _=try draw("q\(q)-resync",1.0/60.0)
+            try steady("q\(q)-steady-60fps",1.0/60.0,30,0.15,0.55)
+            try steady("q\(q)-turn-60fps",1.0/60.0,36,0.30,0.55,turnTo:baseAngle+40)
         }
         print("Wind check passed",build)
     }

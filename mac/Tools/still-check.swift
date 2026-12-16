@@ -151,11 +151,20 @@ import simd
             try Data(contentsOf:root.appendingPathComponent(path),options:.alwaysMapped)
         }
         let m=try JSONDecoder().decode(Manifest.self,from:load("scene.json"))
+        // still-check bypasses World, so run the same manifest/buffer/index
+        // validation before any raw pointer is addressed. Errors stay on
+        // stderr through the throwing @main instead of corrupting stdout.
+        try AssetCatalog.validateScene(m, at: root)
         let vertices=try load("vertices.dat"), indices=try load("triangles.dat")
         let splashes=try load("splashes.f32")
         try require(m.stride==48 && vertices.count==m.nv*48 && indices.count==m.ni*4 &&
                     splashes.count>0 && splashes.count%28==0,"unexpected packed scene")
         let player=try Player(at:root)
+        // The malformed-manifest fallback only applies when the filter is on;
+        // the --disabled regression checks the disabled path separately.
+        if ProcessInfo.processInfo.environment["CAPE_NO_STILL"] != "1" {
+            try malformedManifestTest()
+        }
         try vertices.withUnsafeBytes { v in
             try indices.withUnsafeBytes { ix in
                 try splashes.withUnsafeBytes { drops in
@@ -216,11 +225,175 @@ import simd
         print("motion selection OK: 2000 frames, subset of runs, removals proven, draw calls do not grow")
     }
 
+    // Baseline panel count of the cooked estate (23 candidate groups). Update
+    // only with a documented geometry change after checking ForestPanels'
+    // panelCount on the new bake; never relax to hide a misaligned extraction.
+    static let expectedPanels=822
+
+    // Settle boundary: StillView must not filter water, paving or contact
+    // sites before 0.4 s of unchanged camera. A changed matrix, door pose or
+    // receipt key resets the timer; tripod jitter never settles. The loop
+    // mirrors the Float accumulator in StillView.prepare so the first refined
+    // frame is exact (24-25 frames at 60 Hz, 4 at >=0.1 s).
+    static func settleBoundaryTest(_ m:Manifest,_ player:Player,
+                                   _ vertices:UnsafeRawBufferPointer,_ indices:UnsafeRawBufferPointer,
+                                   _ drops:UnsafeRawBufferPointer,_ panels:ForestPanels?) throws {
+        var poses=Array(repeating:Rig(),count:World.vegetation)
+        let still=StillView(m,vertices:vertices,indices:indices,splashes:drops,covered:{
+            panels?.blocked($0,$1) ?? false
+        })
+        let filtered=m.groups.indices.filter{ [0,8,9].contains(m.groups[$0].family) }
+        func unfiltered(_ label:String) throws {
+            for i in filtered {
+                try require(still.ranges(for:i)==nil && still.indexCount(for:i)==nil && still.drawCount(for:i)==1,
+                            "\(label): batch \(i) filtered before settle")
+            }
+            try require(still.contactCount==nil && still.contactsInView==nil,
+                        "\(label): contact sites filtered before settle")
+        }
+        player.stand=nil
+        player.action("snap",0)
+        player.advance(0)
+        let base=player.frame(width:1440,height:810,count:0,previous:I4,history:false,dt:0.125,
+                              lightCount:m.lights.count)
+        var mark=base.viewProj.columns.2.x
+        for (index,dt) in [Float(0.125),Float(0.0625),Float(0.2),Float(1.0/60.0)].enumerated() {
+            var f=base
+            f.gaze.w=dt
+            mark+=0.000001
+            f.viewProj.columns.2.x=mark
+            let rev=still.revision
+            still.prepare(f,poses,wakes:player.wakes)
+            try require(still.revision==rev+1,"settle dt=\(dt): first frame did not rebuild")
+            try unfiltered("dt=\(dt) changed")
+            // Same Float accumulation as StillView's elapsed clamp.
+            var acc:Float=0,k=0
+            while acc < StillView.settleTime { acc += max(0,min(dt,0.1)); k+=1 }
+            try require(k>=4 && k<=26,"unexpected settle frame count \(k) for dt \(dt)")
+            for step in 1..<k {
+                still.prepare(f,poses,wakes:player.wakes)
+                try require(still.revision==rev+1,
+                            "settle dt=\(dt): refined early at step \(step)/\(k)")
+                try unfiltered("dt=\(dt) step \(step)")
+            }
+            still.prepare(f,poses,wakes:player.wakes)
+            try require(still.revision==rev+2,"settle dt=\(dt): did not refine at frame \(k)")
+            try require(still.contactCount != nil,"settle dt=\(dt): contact selection missing")
+            still.prepare(f,poses,wakes:player.wakes)
+            try require(still.revision==rev+2,"settle dt=\(dt): rebuilt after refine")
+            // A changed projection resets the timer and needs k frames again.
+            f.viewProj.columns.2.x=mark+0.000001
+            let rev2=still.revision
+            still.prepare(f,poses,wakes:player.wakes)
+            mark=f.viewProj.columns.2.x
+            try require(still.revision==rev2+1,"settle dt=\(dt): projection change did not reset")
+            try unfiltered("dt=\(dt) reset")
+            for step in 1..<k {
+                still.prepare(f,poses,wakes:player.wakes)
+                try require(still.revision==rev2+1,
+                            "settle dt=\(dt): refined early after reset at \(step)/\(k)")
+            }
+            still.prepare(f,poses,wakes:player.wakes)
+            try require(still.revision==rev2+2,"settle dt=\(dt): did not refine after reset")
+        }
+        // A camera that jitters every frame never settles, so it never filters.
+        var f=base
+        f.gaze.w=1.0/60.0
+        f.optics.w=1
+        let revJ=still.revision
+        for step in 0..<80 {
+            f.viewProj.columns.2.x=mark+Float(step+1)*0.000001
+            still.prepare(f,poses,wakes:player.wakes)
+            try require(still.revision==revJ+step+1,"jitter: missing rebuild")
+        }
+        try unfiltered("jitter")
+        // Door rigs 1..4 are exact keys, not a water-culling gate: moving them
+        // resets the timer but the settled selection remains valid and the
+        // water/contact filter is still allowed (no allSatisfy identity gate).
+        for i in 1..<World.vegetation { poses[i].matrix=translated(Float(i)*0.2,0,0) }
+        var door=base
+        door.gaze.w=0.125
+        door.viewProj.columns.2.x=mark+1
+        let revD=still.revision
+        still.prepare(door,poses,wakes:player.wakes)
+        try require(still.revision==revD+1,"door pose: did not rebuild")
+        try unfiltered("door changed")
+        var acc:Float=0
+        while acc < StillView.settleTime { acc += 0.1; still.prepare(door,poses,wakes:player.wakes) }
+        try require(still.revision==revD+2,"door pose: did not settle")
+        try require(still.contactCount != nil,"door pose: contacts missing")
+        print("settle boundary OK: dt 0.125/0.0625/0.2/1-60, jitter never refines, door rigs are exact keys")
+    }
+
+    // Malformed manifests must fall back conservatively instead of trapping:
+    // an unreadable glass group forces hasGlass=true, an unreadable receiver
+    // group forces hasReceiver/needsRings=true, and unknown groups are never
+    // filtered (ranges stay nil -> full draw).
+    static func malformedManifestTest() throws {
+        let nv=3
+        var raw=Data(count:48*nv)
+        raw.withUnsafeMutableBytes { bytes in
+            let base=bytes.bindMemory(to:Float.self)
+            for (i,p) in [Vec3(0,0,0),Vec3(1,0,0),Vec3(0,1,0)].enumerated() {
+                base[i*12]=p.x;base[i*12+1]=p.y;base[i*12+2]=p.z
+            }
+        }
+        let ix:[UInt32]=[0,1,2, 0,1,2, 0,1,2]
+        func batch(_ name:String,_ family:Int,_ rig:Int,_ clear:Bool,_ first:Int,_ count:Int,
+                   _ base:Int,_ lo:[Float],_ hi:[Float]) -> Batch {
+            Batch(name:name,family:family,rig:rig,clear:clear,first:first,count:count,base:base,
+                  lo:lo,hi:hi,cull:nil,cullRuns:nil,room:nil)
+        }
+        let m=Manifest(stride:48,nv:nv,ni:ix.count,groups:[
+            // clear family 11 with a short lo/hi pair -> unknownPane
+            batch("bad panes",11,0,true,0,3,nv,[0,0],[1,1,1]),
+            // family 0 with a non-zero rig -> unknownReceiver
+            batch("bad paving",0,1,false,0,3,nv,[0,0,0],[1,1,1]),
+            // well-formed pool batch: handled, but the unknown receiver keeps
+            // rings required and the malformed group is never filtered
+            batch("pool",8,0,false,3,3,nv,[-1,0,-1],[1,1,1])
+        ],lights:[],assets:[],locations:[],wind:nil,house:nil)
+        let splash=Data(count:28)
+        try raw.withUnsafeBytes { vp in
+            try ix.withUnsafeBytes { ip in
+                try splash.withUnsafeBytes { sp in
+                    // Every panel is treated as covering: the pool batch must
+                    // be handled as an empty selection, not left unaddressed.
+                    let still=StillView(m,vertices:vp,indices:ip,splashes:sp,covered:{ _,_ in true })
+                    var f=FrameData()
+                    f.viewProj=Mat4(Vec4(1,0,0,0),Vec4(0,1,0,0),Vec4(0,0,-1,0),Vec4(0,0,0,1))
+                    f.invViewProj=f.viewProj.inverse
+                    f.viewport=Vec4(1440,810,1/1440,1/810)
+                    f.eye=Vec4(0,0,5,1);f.gaze=Vec4(0,0,-1,1.0/60)
+                    f.climate=Vec4(1,0.92,1,1);f.environment=Vec4(0.87,1,1,18.5)
+                    f.weather=Vec4(0.902,-0.431,1,0.5)
+                    let poses=Array(repeating:Rig(),count:World.vegetation)
+                    let wakes=[Vec4](repeating:.zero,count:12)
+                    for _ in 0..<60 { still.prepare(f,poses,wakes:wakes) }
+                    try require(still.hasGlass,"malformed panes: hasGlass not conservative")
+                    try require(still.needsRings,"malformed receiver: needsRings not conservative")
+                    let bad=m.groups.firstIndex{ $0.family==0 }!
+                    let pool=m.groups.firstIndex{ $0.family==8 }!
+                    try require(still.ranges(for:bad)==nil,"malformed group was addressed")
+                    try require(still.ranges(for:pool)?.isEmpty==true,
+                                "valid pool batch was not handled as fully hidden")
+                    try require(still.contactCount != nil,"malformed manifest: contacts not selected")
+                    print("malformed manifest fallback OK: hasGlass/needsRings conservative, unknown groups untouched")
+                }
+            }
+        }
+    }
+
     static func run(_ m: Manifest,_ player: Player,_ vertices: UnsafeRawBufferPointer,
                     _ indices: UnsafeRawBufferPointer,_ drops: UnsafeRawBufferPointer) throws {
         var panels: ForestPanels?
         if !CommandLine.arguments.contains("--frustum-only") {
             panels=ForestPanels(m,vertices.baseAddress!,indices.baseAddress!)
+            // Order-independent extraction must recover the baseline panel
+            // set (822 rectangles on the cooked estate; zero-area filtering
+            // and quad-atomic reordering must not drop or invent panels).
+            try require(panels!.panelCount==Self.expectedPanels,
+                        "panel extraction drifted: \(panels!.panelCount) != \(Self.expectedPanels)")
         }
         let still=StillView(m,vertices:vertices,indices:indices,splashes:drops,covered:{
             panels?.blocked($0,$1) ?? false
@@ -242,6 +415,9 @@ import simd
             }
             print("PASS disabled",m.locations.count,"views, no visibility rebuild or pass suppression")
             return
+        }
+        if !CommandLine.arguments.contains("--frustum-only") {
+            try settleBoundaryTest(m,player,vertices,indices,drops,panels)
         }
         let sites=drops.count/28
         var noAtlas=0,noGlass=0,wetOnly=0,emptyContacts=0
@@ -343,8 +519,10 @@ import simd
         for (i,g) in m.groups.enumerated() where g.family==8 || g.family==9 {
             try require(still.ranges(for:i)==nil,"unbounded weather was culled")
         }
-        try require(noAtlas>0 && wetOnly>0 && noGlass>0 && emptyContacts>0 &&
-                    removed.x>0 && removed.y>0,"missing coverage for a visibility path")
+        try require(noAtlas==7 && noGlass==9,
+                    "documented skip counts drifted: atlas \(noAtlas)/7, glass \(noGlass)/9")
+        try require(wetOnly>0 && emptyContacts>0 && removed.x>0 && removed.y>0,
+                    "missing coverage for a visibility path")
         // Run the live navigation and frame builder, including exposure,
         // changing storm conditions and automatic doors, then turn the lens.
         player.stand=nil

@@ -17,6 +17,7 @@ final class Visibility {
     }
 
     private let sections: [Section]
+    private let house: HouseVisibility
     private var shown: [Bool]
     private var poses: [Mat4?]
     private var projection = I4
@@ -40,18 +41,24 @@ final class Visibility {
         }
         sections = sets
         poses = Array(repeating: nil, count: sets.count)
+        house = HouseVisibility(manifest.house, groupRooms: manifest.groups.map { $0.room ?? -1 })
     }
 
     // Forest owns the swept bounds and panel occlusion of all moving leaves.
     func update(_ f: FrameData, _ rigs: [Rig]) {
-        let changed = projection != f.viewProj
+        // 023: room visibility depends on the eye and the projection. A change
+        // in the visible room set forces the frustum test even if the matrix
+        // is unchanged. Ray queries never read `shown`, so the full scene is
+        // still available to glass transmission and mirror reflections.
+        let rooms = house.prepare(f)
+        let changed = projection != f.viewProj || rooms
         projection = f.viewProj
         let rows = projection.transpose
         let x = rows.columns.0, y = rows.columns.1, z = rows.columns.2, w = rows.columns.3
         for i in sections.indices {
             let section = sections[i]
             guard rigs.indices.contains(section.rig) else {
-                for box in section.boxes { shown[box.group] = true }
+                for box in section.boxes { shown[box.group] = house.groupVisible(box.group) }
                 poses[i] = nil
                 continue
             }
@@ -74,11 +81,17 @@ final class Visibility {
             let far = local(z), eye = local(w)
             for box in section.boxes {
                 shown[box.group] = !(box.outside(eye) || box.outside(left) || box.outside(right) ||
-                                     box.outside(bottom) || box.outside(top) || box.outside(far))
+                                     box.outside(bottom) || box.outside(top) || box.outside(far)) &&
+                                    house.groupVisible(box.group)
             }
         }
     }
 
     @inline(__always)
     func visible(_ group: Int) -> Bool { shown[group] }
+
+    /// True when any non-vegetation raster batch passed the current frustum
+    /// and room test. The 015 secondary-contribution gate treats a visible
+    /// raster surface as a shadow/indirect receiver; a sky-only frame has none.
+    var anyVisible: Bool { shown.contains(true) }
 }

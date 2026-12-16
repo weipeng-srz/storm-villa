@@ -27,7 +27,13 @@ inline float waveAmplitude(constant Frame &f){
     return .1f+.90f*sea/(.60f+.40f*sea);
 }
 inline float waveAeration(float amplitude){
-    return smoothstep(.09f,.94f,amplitude)+.28f*max(0.f,amplitude-1.f);
+    // The reference sea state sits below saturation so the swell control
+    // still separates calm water, wind sea and storm surf.
+    return smoothstep(.14f,1.30f,amplitude)+.22f*max(0.f,amplitude-1.f);
+}
+inline float waveSmoothSlope(float a,float b,float x){
+    float t=saturate((x-a)/(b-a));
+    return 6.f*t*(1.f-t)/(b-a);
 }
 
 // The cloud slit is fixed in the sky. Integrate the unresolved reflection
@@ -37,13 +43,17 @@ inline float waveSilver(float3 ray,float2 slope,constant Frame &f){
     float2 light=normalize(breakDirection.xz);
     float along=dot(light,ray.xz);
     if(along<.929f || -ray.y>.181f)return 0.f;
+    // The cloud opening is narrow in azimuth. Ramp the highlight in with the
+    // same slit width so the silver collects under the gap instead of running
+    // as a fixed bright strip across the whole western horizon.
+    float opening=smoothstep(.952f,.995f,along);
     float2 tangent=float2(-light.y,light.x);
     float depression=-ray.y;
     float mirror=depression-2.f*dot(ray.xz,slope);
     float transverse=dot(ray.xz,tangent)+2.f*depression*dot(tangent,slope);
     float2 deviation=float2(transverse/.045f,(mirror-breakDirection.y)/.066f);
     float visible=smoothstep(.001f,.014f,depression)*(1.f-smoothstep(.042f,.081f,depression));
-    return exp(-dot(deviation,deviation))*visible*skyBreakPower(f);
+    return exp(-dot(deviation,deviation))*visible*opening*skyBreakPower(f);
 }
 
 // At grazing angles an individual pixel spans tens of metres. Blend the
@@ -74,18 +84,26 @@ inline float3 farSea(float3 background,float3 dir,float2 coast,float2 west,
     float2 m=float2(atan2(dir.z,-dir.x),below);
     float2 cell=m*float2(62.f,504.f);
     float amplitude=waveAmplitude(f);
+    float windLimit=clamp(f.climate.y,0.f,1.5f);
     float2 drift=float2(dot(f.door.zw,float2(dir.z,-dir.x))*(.31f/waveReferenceSpeed),(.29f-.73f*dir.x)*t);
     float2 advected=cell-drift;
     float group=noise2(advected*float2(.42f,.67f)+float2(.021f,-.004f)*f.lens.w);
     float wind=noise2(advected+float2(.71f,-.41f)*group);
     float fold=noise2(cell*float2(2.31f,1.77f)-drift*1.46f+1.49f*group);
     float crest=wind-.5f+.61f*(fold-.5f)+resolved*.22f*dot(sin(phase),float2(1,.57f));
-    float spray=smoothstep(.379f,.831f,crest+.35f*(group-.5f))*(.49f+.51f*f.climate.y)*waveAeration(amplitude);
+    float spray=smoothstep(.400f,.850f,crest+.35f*(group-.5f))*(.49f+.51f*windLimit)*waveAeration(amplitude);
     float detail=full?noise2(cell*float2(5.62f,2.28f)-drift*1.71f+.84f*fold):.5f;
     float h=smoothstep(.003f,.057f,below);
     float mist=clamp(f.environment.z,0.f,2.f)-1.f;
     float contrast=(.18f+.82f*amplitude)*(1.f-.24f*mist);
-    float3 fog=mix(float3(.385,.479,.569),float3(.222,.347,.443),saturate(h*(1.f-.25f*mist)));
+    // Linear fog endpoints. horizonLight multiplies this layer by the same
+    // climate.z*skyTint*1.16 gain as the sky; the endpoints are fitted so
+    // that after that gain the far fog equals the mesh emission at the
+    // hand-off range (700-890 m, below~.035-.045) and opens into the horizon
+    // glow. The 512-888 m cross-fade then stays continuous instead of
+    // stepping ~20% brighter toward the horizon.
+    float3 fog=displaySRGB(mix(float3(.0720f,.1424f,.2142f),float3(.0409f,.0855f,.1316f),
+                               saturate(h*(1.f-.25f*mist))));
     float3 colour=fog*(1.f+contrast*(.226f*crest+.124f*(group-.5f)+.105f*(detail-.5f)));
     colour+=float3(.119,.14,.162)*spray;
     float2 tilt=bearing*(.108f*crest+.041f*(detail-.5f)+.026f*(group-.5f));
@@ -130,24 +148,37 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
     float2 p=i.local.xz;
     float t=f.eye.w, wind=clamp(f.climate.y,0.f,1.5f);
     float depth=waveCoastDistance(p);
+    // Bathymetry gradient, shared by every band. A 7 cm central difference
+    // keeps the analytic normal consistent with the displaced surface at
+    // the shelf steps and the bay fold where the depth function has kinks.
+    float probe=.035f;
+    float2 depthGrad=float2(waveCoastDistance(p+float2(probe,0.f))-waveCoastDistance(p-float2(probe,0.f)),
+                            waveCoastDistance(p+float2(0.f,probe))-waveCoastDistance(p-float2(0.f,probe)))/(2.f*probe);
     float shelf=1.f-smoothstep(12.f,128.f,depth);
     float beach=1.f-smoothstep(0.f,44.f,depth);
     float slope=smoothstep(1.f,19.f,depth);
     float shoaling=1.f-smoothstep(14.f,47.f,depth);
+    float2 dShelf=-waveSmoothSlope(12.f,128.f,depth)*depthGrad;
+    float2 dShoaling=-waveSmoothSlope(14.f,47.f,depth)*depthGrad;
+    float2 dSlope=waveSmoothSlope(1.f,19.f,depth)*depthGrad;
+    float depthGain=(.916f+.113f*shelf+.174f*shoaling)*(.319f+.681f*slope);
+    float2 dDepthGain=(.113f*dShelf+.174f*dShoaling)*(.319f+.681f*slope)
+                      +(.916f+.113f*shelf+.174f*shoaling)*(.681f*dSlope);
     // Gusts cross the short wind waves and spray first. A coherent patch
     // of long-period swell passes through them without changing heading.
     float2 air=f.weather.xy;
     float amplitude=waveAmplitude(f);
     float gust=mix(weatherGust(t-2.09f,i.local,air),weatherGust(t-.81f,i.local,air),.69f);
+    float2 gustGrad=mix(weatherGustGrad(t-2.09f,i.local,air),weatherGustGrad(t-.81f,i.local,air),.69f);
     float3 reef=waveReefs(p);
     // Only the short trains are carried by changes in wind travel. An
     // integrated vector keeps their phase continuous when the wind turns.
     float2 windShift=(f.door.zw-waveTrade*(waveReferenceSpeed*t))*.147f;
     float off=1.f-smoothstep(174.f,485.f,length(p));
+    float2 offGrad=-waveSmoothSlope(174.f,485.f,length(p))*p/max(.032f,length(p));
     // A smooth phase advance instead of translating the surface texture.
-    float2 bottom=mix(float2(-1.f,0.f),float2(-.836f,.548f),smoothstep(34.f,90.f,-p.y));
     float bend=12.6f*exp(-depth*.025f);
-    float2 bendGradient=reef.xy-bend*.025f*bottom;
+    float2 bendGradient=reef.xy-bend*.025f*depthGrad;
     bend+=reef.z;
     float4 ridge=0.f;
     // A spatially varying current disperses otherwise parallel wave trains.
@@ -163,6 +194,24 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
     float2 current=mix(mix(a,b,ease.x),mix(c,d,ease.x),ease.y)-.5f;
     float2 slopeX=mix(b-a,d-c,ease.y)*tangent.x;
     float2 slopeZ=mix(c-a,d-b,ease.x)*tangent.y;
+    // A second, slower random field at a tighter cell size. It bends and
+    // resizes the long-wave groups so the fixed sidebands never repeat as
+    // parallel rows; its analytic gradient keeps normals consistent.
+    float2 advectPatch=p-float2(1.9f,.7f)*t;
+    float2 cellPatch=advectPatch*float2(.027f,.031f);
+    float2 basePatch=floor(cellPatch),localPatch=fract(cellPatch);
+    float2 easePatch=localPatch*localPatch*(3.f-2.f*localPatch);
+    float2 tangentPatch=6.f*localPatch*(1.f-localPatch)*float2(.027f,.031f);
+    float2 pa=hash22(basePatch),pb=hash22(basePatch+float2(1,0));
+    float2 pc=hash22(basePatch+float2(0,1)),pd=hash22(basePatch+1.f);
+    float2 patchVec=mix(mix(pa,pb,easePatch.x),mix(pc,pd,easePatch.x),easePatch.y)-.5f;
+    float2 patchSlopeX=mix(pb-pa,pd-pc,easePatch.y)*tangentPatch.x;
+    float2 patchSlopeZ=mix(pc-pa,pd-pb,easePatch.x)*tangentPatch.y;
+    float patch=patchVec.x+.61f*patchVec.y;
+    // patchSlopeX=(dvx/dx,dvz/dx), patchSlopeZ=(dvx/dz,dvz/dz): the scalar
+    // patch=vx+.61*vz differentiates to (vx_x+.61*vz_x, vx_z+.61*vz_z), and
+    // dot(warp,v) differentiates to (dot(warp,patchSlopeX),dot(warp,patchSlopeZ)).
+    float2 patchGrad=float2(patchSlopeX.x+.61f*patchSlopeX.y,patchSlopeZ.x+.61f*patchSlopeZ.y);
     float2 driftP=float2(.041f,-.052f)*p.x+float2(.083f,.039f)*p.y+float2(-.157f,.113f)*t;
     float2 currentSlope;
     float2 currentWarp=sincos(driftP,currentSlope)*float2(2.81,3.29);
@@ -174,7 +223,9 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
     // Shelf.js samples radius exponentially. Its larger radial spacing
     // bounds the significant frequencies at the outer rings.
     float spacing=.098f+.00808f*length(p-float2(1,7));
+    float2 spacingGrad=.00808f*(p-float2(1.f,7.f))/max(.032f,length(p-float2(1.f,7.f)));
     float detail=f.lens.y>.5f?1.f:.68f;
+    float qDen=1.f+.67f*max(0.f,amplitude-1.f);
     #pragma clang loop unroll(full)
     for(int j=0;j<11;j++) {
         waveBand b=waveBands[j];
@@ -186,11 +237,19 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
         float2 warp=float2(.28f+.72f*d.y,.67f-.59f*d.y)*turn;
         float2 skew=warp*currentSlope;
         float2 refraction=(d+crossDir*.34f)*(b.k<.35f?7.38f:3.65f);
+        // The envelope patch moves the long crests apart in irregular groups.
+        // Warp the phase as well, and carry the same derivative into grad.
+        float pm=b.k<.35f?1.f:.25f;
+        float2 phaseGrad=float2(dot(warp,patchSlopeX),dot(warp,patchSlopeZ));
         float angle=b.k*(along+turn*bend+dot(warp,currentWarp)+dot(refraction,current))
+                   +1.5f*pm*dot(warp,patchVec)
                    -b.omega*t+b.phase;
         float2 grad=(d+turn*bendGradient)*b.k;
+        // driftP = (.041,-.052)*x + (.083,.039)*y, so d/dx and d/dy are the
+        // column combinations below (verified against finite differences).
         grad+=b.k*float2(dot(skew,float2(.041,-.052))+dot(refraction,slopeX),
                          dot(skew,float2(.083,.039))+dot(refraction,slopeZ));
+        grad+=1.5f*pm*phaseGrad;
         // Both sidebands move at the group speed. Their oblique interference
         // lets separate, short sections of a front curl and then subside.
         float2 axisA=(crossDir*.851f+d*.327f)*b.k;
@@ -200,17 +259,35 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
         float breadth=b.k<.35f?.427f:.332f;
         float2 strength;
         float2 derivativeAmp=-sincos(group,strength)*float2(breadth,.249f);
-        float envelope=.81f+breadth*strength.x+.249f*strength.y;
-        float scale=b.amplitude*(1.f+b.response*(wind-1.f))*visible*amplitude;
-        scale*=(.916f+.113f*shelf+.174f*shoaling)*(.319f+.681f*slope);
+        float patchMod=1.f+.12f*pm*patch;
+        float baseEnvelope=.81f+breadth*strength.x+.249f*strength.y;
+        float envelope=baseEnvelope*patchMod;
+        // Differentiate the amplitude too: gust patches, the radial wind
+        // fade, the visibility roll-off and the depth weights all move the
+        // envelope. Without these terms the analytic normal is 0.6-1.6 deg
+        // off on average and up to ~15 deg at individual crests.
+        float base=b.amplitude*(1.f+b.response*(wind-1.f))*amplitude;
+        float2 dVisible=-waveSmoothSlope(1.13f,3.18f,spacing*b.k/detail)*(b.k/detail)*spacingGrad;
+        float scale=base*visible*depthGain;
+        float2 dScale=base*(depthGain*dVisible+visible*dDepthGain);
         if(b.k>.5f){
-            scale*=1.058f+.208f*off+.22f*wind*(gust-.55f);
-            scale*=1.f-.103f*saturate(wind)*max(0.f,dot(d,waveTrade-air));
+            float gm=1.058f+.208f*off+.22f*wind*(gust-.55f);
+            float2 dgm=.208f*offGrad+.22f*wind*gustGrad;
+            dScale=dScale*gm+scale*dgm;
+            scale*=gm;
+            float wf=1.f-.103f*saturate(wind)*max(0.f,dot(d,waveTrade-air));
+            dScale*=wf; scale*=wf;
         }
-        if(d.x<0.f)scale*=.49f+.79f*shelf;
+        if(d.x<0.f){
+            float sf=.49f+.79f*shelf;
+            dScale=dScale*sf+scale*.79f*dShelf;
+            scale*=sf;
+        }
         float amp=scale*envelope;
-        float2 dAmp=scale*(derivativeAmp.x*axisA+derivativeAmp.y*axisB);
-        float q=b.chop*(.921f+.102f*shelf+.083f*shoaling)/(1.f+.67f*max(0.f,amplitude-1.f));
+        float2 dAmp=scale*(derivativeAmp.x*axisA+derivativeAmp.y*axisB)*patchMod
+                   +scale*baseEnvelope*(.12f*pm)*patchGrad+envelope*dScale;
+        float q=b.chop*(.921f+.102f*shelf+.083f*shoaling)/qDen;
+        float2 dQ=b.chop/qDen*(.102f*dShelf+.083f*dShoaling);
         float u;
         float h=sincos(angle,u);
         if(j==0)ridge.xy=float2(h,u);
@@ -224,9 +301,14 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
         float sharpening=.124f+.074f*shoaling;
         float3 orbit=float3(d.x*q*u,h+sharpening*(h*h-.5f),d.y*q*u);
         float3 derivative=float3(-d.x*q*h,u*(1.f+2.f*sharpening*h),-d.y*q*h);
+        // The orbit also follows q and sharpening (depth weights), so their
+        // gradients join the Jacobian with the angle derivative above.
+        float3 orbitQ=float3(d.x*u,0.f,d.y*u);
+        float3 orbitSharp=float3(0.f,h*h-.5f,0.f);
+        float2 dSharp=.074f*dShoaling;
         movement+=orbit*amp;
-        dx+=derivative*(grad.x*amp)+orbit*dAmp.x;
-        dz+=derivative*(grad.y*amp)+orbit*dAmp.y;
+        dx+=(derivative*grad.x+orbitQ*dQ.x+orbitSharp*dSharp.x)*amp+orbit*dAmp.x;
+        dz+=(derivative*grad.y+orbitQ*dQ.y+orbitSharp*dSharp.y)*amp+orbit*dAmp.y;
         upSpeed-=amp*u*b.omega;
         // At a material point, reconstruct four previous compression
         // samples from phase delays. Old froth travels with the water.
@@ -287,7 +369,9 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float shoreW=waveMargin(shore,float2(.122,.105));
     float westW=waveMargin(sea,float2(.095,.079));
     float seaMask=min(waveOpen(shore,sea),waveOpen(originalShore,originalSea));
-    float cliff=smoothstep(12.f,25.f,-i.w.x);
+    // Static shoreline mask: the displaced x would make the cliff edge
+    // breathe with each passing crest.
+    float cliff=smoothstep(12.f,25.f,-i.local.x);
     float coverage=seaMask*cliff*(1.f-smoothstep(512.f,888.f,d));
     float gap=waveShoreGap(shore);
     float cove=smoothstep(-.039f,.018f,gap)*(1.f-smoothstep(.067f,.225f,gap));
@@ -308,7 +392,9 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float2 dir=waveBands[0].dir,air=f.weather.xy;
     float2 p=float2(dot(point,dir),dot(point,float2(-dir.y,dir.x)));
     float2 shift=i.w.xz-point;
-    float gust=.77f+.421f*weatherGust(t-.19f,i.w,air);
+    // Same position basis and time taps as the vertex short-wave gust, so
+    // foam thresholds and whitecaps share one travelling pattern.
+    float gust=.77f+.421f*mix(weatherGust(t-2.09f,i.local,air),weatherGust(t-.81f,i.local,air),.69f);
     // Surface current advects short waves at a different speed from the
     // orbital displacement. The three slope bands have independent axes.
     float2 current=.147f*drift+float2(.064,-.023)*t;
@@ -332,6 +418,9 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float3 meanN=safeUnit(i.n);
     float3 n=safeUnit(meanN+float3(chopSlope.x,0,chopSlope.y));
     float compression=i.aux.x, height=i.aux.y, shelf=i.aux.z, rising=i.aux.w;
+    // Near-shore foam stays at full aeration so the swell control mainly
+    // thins the offshore whitecaps and the surf keeps its white water.
+    float shoreAeration=mix(aeration,1.f,shelf);
     float wall=saturate(dot(n.xz,dir));
     float steep=smoothstep(.1f,.53f,compression);
     // Breaker patches outlive a single crest. The dominant group advances
@@ -363,16 +452,23 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float breakup=.216f*turbulence+.314f*(grains-.26f)+.115f*(chopBand.r-.5f);
     float peak=saturate(.27f*height-.075f*ridge.y+.06f*rising);
     float shelfBar=1.f-smoothstep(13.f,33.f,i.uv.x);
-    float threshold=.307f-.041f*shelf-.025f*wind-.021f*(1.f-resolved);
+    float offshore=1.f-shelf;
+    // The residual foam threshold stays anchored to the local sea state; the
+    // fresh whitecap threshold rises offshore and with unresolved pixels so
+    // only a genuinely steep crest breaks out there.
+    float threshold=.307f-.041f*shelf-.025f*wind;
     threshold+=.263f*(sector-.5f)+.072f*(1.f-gust);
+    float fresh=threshold+.075f*offshore*(.55f+.45f*(1.f-resolved))+.030f*(1.f-resolved);
     // Aeration begins on the narrow advancing shoulder, before the crest.
     float face=dot(meanN.xz,air);
     float shoulder=smoothstep(-.116f,.212f,face)*smoothstep(-.45f,.74f,rising);
     float fold=.661f*compression+.063f*peak+.117f*wall+.051f*saturate(rising*.54f);
-    float spray=smoothstep(threshold-.025f,threshold+.139f,fold+breakup)*
+    float spray=smoothstep(fresh-.025f,fresh+.139f,fold+breakup)*
                 (.093f+.907f*shoulder);
     float4 wake=smoothstep(threshold-.098f,threshold+.103f,i.fx+.85f*breakup);
     float aged=max(max(.89f*wake.x,.79f*wake.y),max(.63f*wake.z,.41f*wake.w));
+    // Old froth is carried back over the shelf; offshore it thins out sooner.
+    aged*=.58f+.42f*shelf;
     float leak=.68f*chopBand.b+.34f*chopBand.a+.37f*fine.b;
     float2 tracer=p-.58f*shift-float2(.29f,.081f)*t-.183f*drift;
     float4 lace=micro.sample(repeatFilter,tracer*float2(.046,.026)+.027f*chopBand.xy);
@@ -400,14 +496,14 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float streamers=foldLine*(.102f+.602f*ripLine)*(.391f+.53f*streakMask+.273f*shoulder);
     float crossChop=dot(wavelets,float2(.479f,.877f));
     float broken=smoothstep(.016f,.127f,crossChop+.098f*(ragged-.5f)+.16f*breakup);
-    streamers*=.674f+.48f*broken+.154f*(1.f-resolved);
+    streamers*=.674f+.48f*broken;
     float lip=spray*(.04f+.157f*web+.159f*mesh+.091f*group)+.9f*streamers;
     float newBreak=saturate(1.37f*compression+.68f*face+.21f*height-.036f);
     float roping=trace*(.18f+.78f*newBreak)*(.18f+.66f*broken+.39f*filament);
     lip+=roping*(.57f+.29f*gust);
     float froth=saturate(streak+lip)*(.746f+.254f*saturate(.5f+.5f*dot(n.xz,dir)));
     froth+=filament*(.026f+.079f*shelf+.105f*aged)*(.37f+.68f*ragged);
-    froth*=.51f+.49f*resolved;
+    froth*=.43f+.57f*resolved;
 
     // Wind tears streamers off the steep front. Packets of spray have a
     // shorter response time than the wind waves which lift them.
@@ -440,7 +536,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float shortFace=dot(wavelets,float2(.876f,-.48f));
     float scud=smoothstep(.078f,.272f,shortFace+.31f*compression+.33f*breakup);
     float silverCap=scud*(.058f+.312f*mesh+.298f*web)*(.36f+.64f*shoulder);
-    froth=saturate((froth+silverCap*resolved)*aeration);
+    froth=saturate((froth+silverCap*resolved)*shoreAeration);
     float3 open=mix(deep,linearize(white),froth*(.51f+.49f*froth));
     float foam=froth,opacity=coverage;
     if(tide>0.f || beach>.01f){
@@ -485,7 +581,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
         float collision=impact*(.57f*surge+.63f*spill+.21f*ebb)*(.27f+.73f*bubble);
         float swash=saturate(apron+.12f*breaker+.28f*undertow+.52f*collision);
         swash*=.71f+.29f*saturate(.39f*ragged+.41f*rip.a+.37f*filament+.58f*grains);
-        swash*=saturate(.055f+.945f*aeration)*(.74f+.26f*saturate(.57f*push+.47f*spill+.69f*mesh+.18f*ebb));
+        swash*=saturate(.055f+.945f*shoreAeration)*(.74f+.26f*saturate(.57f*push+.47f*spill+.69f*mesh+.18f*ebb));
         // Replace the pre-existing bright line with dark wet sand when
         // backwash exposes a patch. Dark rock remains as an occluder.
         float strand=smoothstep(-8.f,-1.8f,edge)*(1.f-smoothstep(1.5f,5.f,edge));
@@ -511,7 +607,9 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float2 tilt=meanN.xz*.315f+chopSlope*.584f;
     float silver=waveSilver(ray,tilt,f)*(.47f+.751f*mottling)*(1.f-.79f*foam);
     color+=float3(.648,.66,.693)*silver*(1.f-.28f*seaMist);
-    color*=f.climate.z*f.skyTint.rgb;
+    // Same 1.16 gain as horizonLight so the mesh, its Fresnel reflection and
+    // the far-sea band behind it share one calibration.
+    color*=f.climate.z*f.skyTint.rgb*1.16f;
     float3 reflected=reflect(ray,n);
     if(f.air.x>.0001f){
         // The cloud's pulse also scatters in entrained bubbles at night.

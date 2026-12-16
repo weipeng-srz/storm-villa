@@ -1,5 +1,5 @@
 import {finish} from '../Scene/interiorModel.js'
-import t,{tube,drum,bolt,torus,seven,pi,tau} from './GymFinishes.js'
+import t,{tube,drum,bolt,torus,seven,outwardSheet,pi,tau} from './GymFinishes.js'
 
 const cinder=finish('porcelain','595f63',1,.073)
 const slate=finish('porcelain','252b30',1,.32)
@@ -99,7 +99,7 @@ function cycle(m) {
       const y=1.009+top+(.021+.011*back)*Math.cos(a)*cap-groove
       return [.174+.329*u,y,width*Math.sin(a)]
     }
-    m.sheet(37,32,(u,v)=>saddle(u,v*tau),tan)
+    outwardSheet(m,37,32,(u,v)=>saddle(u,v*tau),tan)
     for(const s of [-1,1]){
       m.path(Array.from({length:29},(_,k)=>saddle(.006+.988*k/28,s*2.025)),.00192,t.welt,false,37)
     }

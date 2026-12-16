@@ -378,11 +378,11 @@ private struct Listener {
         // it a clock that stopped advancing is treated as paused.
         let stopped: Bool
         if let frozen { stopped = frozen }
-        else if let time, let prior = previousTime { stopped = time <= prior && dt > 0 }
+        else if let time, let prior = previousTime { stopped = time == prior && dt > 0 }
         else { stopped = false }
         if stopped {
             // Hold the world clock. Adopt the caller's clock only on the first
-            // sample after a reset (or a seek); later ticks keep the gust phase.
+            // sample after a reset; a seek (time changed) is not a pause.
             if let time, previousTime == nil { seconds = time }
         } else {
             seconds = time ?? (seconds + max(0,dt))
@@ -484,17 +484,24 @@ private struct Listener {
         let reach = (0.646 + 0.389*sea)*(0.851 + 0.16*wind)*energy*oceanPath
         let turf = (1-0.72*pool)*(1-0.71*cover-0.21*porch)
         cue.scene.weather = Vec4(rain*(1-0.54*porch),wind,rain*turf,rain*(0.042+1.087*pool))
-        // Derive distance and pan from the same three finite roof lips.
-        // Weight the bearings through the corners instead of jumping walls.
+        // Derive distance and pan from the same finite roof lips used by
+        // hydroAtlas.eaveSites (097): the upper court eave runs at z = -9.564
+        // for x >= 4.06 while the lower court eave stays at -10.026, the wing
+        // eave runs at x = 14.93 up to the gym corner, and the gym south eave
+        // sits at z = 26.165. Weight the bearings through the corners instead
+        // of jumping walls.
         let deckLip = Stereo(min(11.92,max(0.46,u)),17.151)
-        let courtLip = Stereo(min(14.67,max(0.27,u)),-10.026)
-        let wingLip = Stereo(14.87,min(18.705,max(-9.95,v)))
+        let courtLip = Stereo(min(14.70,max(0.27,u)),u < 4.06 ? -10.026 : -9.564)
+        let wingLip = Stereo(14.93,min(25.95,max(-9.95,v)))
+        let gymLip = Stereo(min(23.45,max(15.55,u)),26.165)
         let a = proximity(distance(loc,deckLip),1.62)
         let b = proximity(distance(loc,courtLip),1.62)
         let c = proximity(distance(loc,wingLip),1.62)
-        let drip = max(a,b,c)
+        let d = proximity(distance(loc,gymLip),1.62)
+        let drip = max(a,b,c,d)
+        let eaveWeight = a*a+b*b+c*c+d*d
         let eavePan = (a*a*direction(deckLip,0.72) + b*b*direction(courtLip,0.72)
-                     + c*c*direction(wingLip,0.72))/(a*a+b*b+c*c)
+                     + c*c*direction(wingLip,0.72) + d*d*direction(gymLip,0.72))/eaveWeight
         // Water falling just outside the roof is not filtered by the roof.
         // The direct path closes continuously as the glass slides shut.
         // Eaves keep dripping while the roof is wet, not only while rain falls.

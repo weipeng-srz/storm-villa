@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { finish } from '../Scene/interiorModel.js'
 import { c } from '../Scene/socialWingObjects.js'
-import { sin,cos,tau,PI,abs,max,min,paper,glaze,fabric,flax,cream,rust,petrol,ink,within,disk,dish,drape,trace } from './LivedObjects.js'
+import { sin,cos,tau,PI,abs,max,min,paper,glaze,fabric,flax,cream,rust,petrol,ink,within,disk,dish,drape,trace,leather } from './LivedObjects.js'
 
 function espresso(m){
   const cork=paper('a97d53'),celadon=glaze('93aea1')
@@ -27,7 +27,13 @@ function notebook(m){
     m.sheet(27,1,(s,t)=>[-.065+s*length,.0032,z+.0021*t+.0013*sin(s*47+j*12)+.0007*sin(s*165)],ink)
   }
   m.box(.048,.0035,.071,.055,.0009,.044,paper('d7b46a'),0,.186)
-  m.group(-.027,.01,0,-.34,()=>{
+  // The reader left the near corner of the page curled up beside the note;
+  // the pen rests on the page instead of hovering over it.
+  m.sheet(6,6,(s,t)=>{
+    const ex=(1-s)*.05,ez=(1-t)*.046
+    return [.084-ex,.0029+.0042*s*s*t*t,.1065-ez]
+  },cream)
+  m.group(-.027,.0084,0,-.34,()=>{
     m.pipe([0,0,-.082],[0,0,.05],.0056,c.cedar,.0056,6)
     m.pipe([0,0,.05],[0,0,.067],.0056,c.elm,.0014,6)
     m.pipe([0,0,.066],[0,0,.071],.0017,ink,.0005,6)
@@ -102,10 +108,10 @@ export function bath(m,move,{position,detail,tint}){
   dish(m,19.454,y,3.088,.093,c.jade)
   m.ball(19.457,y+.03,3.088,.06,.0202,.033,c.stoneware,.21,24)
   // Flecks only on the brushed stone counter, outside the basin's foot.
-  for(let j=0;j<14;j++){
-    const x=19.114+.067*m.random(),z=3.096-.099*m.random(),r=.002+.006*m.random()
-    m.ball(x,y+.00034,z,r,.0013,r*.8,finish('tea','a39280',1,.79),j,8)
-  }
+    for(let j=0;j<14;j++){
+      const x=19.114+.067*m.random(),z=3.096-.099*m.random(),r=.002+.006*m.random()
+      m.ball(x,y+.00129,z,r,.0013,r*.8,finish('tea','a39280',1,.79),j,8)
+    }
 }
 
 function remote(m){
@@ -209,6 +215,9 @@ export function landing(m){
   // A folded umbrella hangs by its handle just inside the wall clearance.
   // No floor prop or stand projects into the stair landing.
   const fabric1=fabric('394d55'),fabric2=fabric('46545b')
+  // The crook is the only part the hand holds: it takes the wear, while the
+  // folded canopy and shaft keep their clean finish.
+  const grip=leather('5c3e29',1.25,.44),collar=leather('4a3020',1.25,.36)
   m.group(23.51,0,-15.32,-PI*.5,()=>{
     m.box(0,1.612,.014,.855,.087,.028,c.walnut,.009)
     for(const x of [-.32,-.114,.112,.316]){
@@ -217,7 +226,7 @@ export function landing(m){
     }
     m.group(-.05,1.605,.087,0,()=>{
       m.path([[-.122,-.053,0],[-.122,-.016,0],[-.102,.016,0],[-.065,.035,0],
-        [-.027,.026,0],[-.001,-.011,0],[0,-.181,0]],.015,c.umber,false,25,9)
+        [-.027,.026,0],[-.001,-.011,0],[0,-.181,0]],.015,grip,false,25,9)
       m.pipe([0,-.161,0],[0,-.978,0],.007,c.satin,.006,12)
       m.pipe([0,-.948,0],[0,-1.013,0],.01,c.matte,.006,10)
       for(let i=0;i<8;i++){
@@ -229,7 +238,7 @@ export function landing(m){
         m.sheet(7,16,surface,i%3?fabric1:fabric2)
         m.path(Array.from({length:9},(_,q)=>surface(0,q/8)),.0017,fabric2,false,11,5)
       }
-      m.turn(0,-.398,0,[[.052,0],[.053,.028]],c.umber,22)
+      m.turn(0,-.398,0,[[.052,0],[.053,.028]],collar,22)
       m.ball(0,-.384,.053,.006,.006,.003,c.brass,0,10)
     })
   })

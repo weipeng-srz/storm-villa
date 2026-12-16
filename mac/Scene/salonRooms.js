@@ -18,7 +18,12 @@ function consoleTable(m,x,z,width,depth,height=.769,drawers=4){
   })
 }
 function sideTable(m,x,z,height,r=.244){
-  m.turn(x,.029,z,[[0,0],[r*.77,0],[r*.848,.023],[r*.879,height-.091],[r*.79,height-.071],[0,height-.071]],k.marble,32)
+  // Rugs in these rooms have their finishing sheet at .029 and the mat body
+  // top at .024; sink the base 2 mm into the sheet so it neither floats nor
+  // shares a coplanar face with the rug.
+  // profile heights grow by 2 mm so the top still meets the slab at the
+  // original height while the foot sinks into the rug sheet
+  m.turn(x,.027,z,[[0,0],[r*.77,0],[r*.848,.025],[r*.879,height-.089],[r*.79,height-.069],[0,height-.069]],k.marble,32)
   m.turn(x,height-.043,z,[[0,0],[r,0],[r,.036],[r-.009,.043],[0,.043]],k.limestone,36)
 }
 
@@ -56,13 +61,18 @@ export function teaRoom(m){
   readingChair(m,4.516,-13.693,-.432,k.oat)
   sideTable(m,3.315,-13.175,.536,.287)
   lamp(m,3.315,-13.175,.536,1.116,1)
-  palm(m,5.571,-12.266,1.31,[3,.407,.742])
+  // Keep the canopy inside the pot's collision footprint [5.23,5.92]x
+  // [-12.61,-11.92]: no leaf enters the aisle or reaches the curtain.
+  palm(m,5.571,-12.266,1.31,[.329,.337,.334,.332])
   // A low tasting table between two barrel-backed chairs. A ceramic lantern
   // and an illuminated niche frame the mountain print along the rear wall.
   rug(m,3.155,-18.126,4.793,2.365,[.641,.618,.541])
   tubChair(m,1.851,-18.115,1.527,k.flax)
   tubChair(m,4.396,-18.116,-1.529,k.oat)
-  for(const x of [2.568,3.709])m.box(x,.313,-18.105,.139,.568,.785,k.walnut,.031)
+  // The tasting-table legs rest 2 mm into the rug sheet (.029) instead of
+  // sharing its plane; the rug body top is .024, so nothing floats or sinks
+  // through the floor.
+  for(const x of [2.568,3.709])m.box(x,.311,-18.105,.139,.568,.785,k.walnut,.031)
   m.box(3.14,.521,-18.105,1.498,.083,.621,k.dark,.029)
   m.box(3.14,.607,-18.105,1.588,.126,1.041,k.teak,.043,0,2)
   teaTray(m,3.192,.671,-18.055)
@@ -138,11 +148,12 @@ export function reception(m){
   porcelain(m,10.074,.711,-19.754,.12,k.blackware,2)
   books(m,12.897,.712,-19.787,3,.414)
   porcelain(m,14.527,.712,-19.772,.134,k.celadon,1)
-  palm(m,15.039,-17.917,1.439,[3,.429,1.17])
+  // Canopy stays within the corner footprint [14.66,15.41]x[-18.27,-17.52].
+  palm(m,15.039,-17.917,1.439,[.367,.359,.385,.341])
   rug(m,10.868,-18.041,5.464,2.391,[.519,.5,.442])
   tubChair(m,8.969,-17.981,1.293,k.leather,.461)
   tubChair(m,12.701,-18.001,-1.281,k.flax,.467)
-  m.turn(10.784,.029,-18.093,[[0,0],[.364,0],[.382,.041],[.217,.214],[.276,.343],[0,.347]],k.walnut,36,1.681,.874)
+  m.turn(10.784,.027,-18.093,[[0,0],[.364,0],[.382,.041],[.217,.214],[.276,.343],[0,.347]],k.walnut,36,1.681,.874)
   m.turn(10.784,.357,-18.093,[[0,0],[.392,0],[.438,.029],[.438,.067],[.426,.079],[0,.079]],k.limestone,48,1.918,1)
   teaTray(m,10.795,.437,-18.088)
   for(const i of [-1,0,1]){
@@ -186,7 +197,9 @@ function writingDesk(m){
   for(const side of [-1,1]){
     const u=x+side*1.033
     m.box(u,.353,z,.078,.702,.568,k.teak,.016)
-    m.box(u,.031,z,.117,.058,.604,k.pewter,.012)
+    // The pewter sleeve reaches the floor (bottom 0); the teak foot starts
+    // 2 mm higher inside it, so their bottom faces no longer coincide.
+    m.box(u,.029,z,.117,.058,.604,k.pewter,.012)
   }
   m.box(x,.738,z,2.356,.078,.656,k.teak,.022,0,2)
   m.box(x,.656,z,2.126,.105,.536,k.walnut,.014)
@@ -227,7 +240,9 @@ export function bedroom(m){
       m.box(u+(i%2?-.265:.265),1.234,.365,.022,.672,.053,k.champagne,.007)
     }
   })
-  palm(m,6.975,-12.252,1.21,[.614,3,.634])
+  // Canopy stays within the corner footprint [6.66,7.29]x[-12.58,-11.95],
+  // clear of the left curtain (z <= -11.77).
+  palm(m,6.975,-12.252,1.21,[.303,.303,.290,.316])
   rug(m,9.426,-13.577,3.684,2.132,[.613,.582,.501])
   sofa(m,8.975,-13.72,2.153,true)
   sideTable(m,10.75,-13.46,.493,.256)

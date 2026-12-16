@@ -160,7 +160,9 @@ export function atelier(m,lights){
     for(const a of [-.443,.443])mounting(m,x+a,2.189,z)
     m.box(x,2.224,z,1.29,.096,.131,c.wenge,.015)
     m.box(x,2.167,z,1.237,.024,.104,c.light,.009)
-    for(const a of [-.349,.349])lights.push([x+a,2.127,z,.73])
+    for(const a of [-.349,.349])lights.push([x+a,2.127,z,.73*1.58,1,.08])
   }
-  for(const u of [17.1,18.89,20.69])lights.push([u,2.496,-3.294,.63])
+  // Grazing wash from the top strip above the study wall (strip at y=2.669,
+  // z=-3.418); one source per picture pair.
+  for(const u of [17.1,18.89,20.69])lights.push([u,2.64,-3.38,.63*1.58,1,.06])
 }

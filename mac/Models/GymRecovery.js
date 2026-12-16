@@ -1,5 +1,5 @@
 import {finish} from '../Scene/interiorModel.js'
-import t,{tube,torus,drum,pi,tau} from './GymFinishes.js'
+import t,{tube,torus,drum,outwardSheet,outwardTurn,pi,tau} from './GymFinishes.js'
 const chalk=finish('porcelain','dedace',.73,.29)
 const cork=finish('rock','a87f57',.67,.016)
 const moss=finish('cloth','425244',1.87,.13)
@@ -7,7 +7,8 @@ const dusty=finish('cloth','927267',1.47,.17)
 const faded=finish('cloth','63787a',2.2,.15)
 const spruce=finish('metal','354844',1,.26)
 const canvas=finish('cloth','bcad97',1.41,.16)
-const ballFinish=finish('cloth','737f75',2.18,.357)
+// Rubber exercise ball: keep it out of the leather branch (cloth gloss>.315).
+const ballFinish=finish('paper','737f75',2.18,.36)
 const blackened=finish('metal','342c2b',1,.42)
 const {sin,cos}=Math
 
@@ -35,17 +36,23 @@ function rolledTowel(m,x,y,z,rot,mat,tint){
       const r=.064+.0017*sin(18*v+2.8*a)+.0019*sin(3*a+v)
       return [r*sin(a),r*cos(a)*.882,.293*(v-.5)+.004*sin(4*a+v)+.003*sin(13*a+2*v)]
     }
-    m.sheet(29,16,outer,mat,(s,t)=>[.396*s,.293*t])
+    outwardSheet(m,29,16,outer,mat,(s,t)=>[.396*s,.293*t])
     for(const s of [-1,1]){
       drum(m,0,0,s*.143,.054,.003,mat,21)
-      m.sheet(98,4,(u,v)=>{
+      const spiral=(u,v)=>{
         const a=tau*4.28*u,r=.011+.048*u+.0118*(v-.5)
         return [r*sin(a),r*cos(a)*.884,s*(.147+.0025*sin(a*2.47)+.0021*sin(a*.47)+.003*sin(pi*v))]
-      },mat)
-      m.sheet(32,2,(q,v)=>{
+      }
+      // Each end spiral faces out of its own end of the roll.
+      if(s<0)outwardSheet(m,98,4,spiral,mat)
+      else m.sheet(98,4,spiral,mat)
+      const band=(q,v)=>{
         const [x,y,z]=outer(q,.5+s*(.39+v*.013))
         return [x*1.018,y*1.019,z]
-      },tint)
+      }
+      // The stripe's z slope flips with s, so only the far end is inside-out.
+      if(s>0)outwardSheet(m,32,2,band,tint)
+      else m.sheet(32,2,band,tint)
     }
   })
 }
@@ -63,7 +70,7 @@ function windowSeat(m,lights){
     m.box(-.267,.461,0,1.945,.072,.487,canvas,.029,0,2)
     m.box(-.273,.472,-.242,1.881,.003,.0028,t.towelStripe,.001)
     m.box(.052,.298,-.19,1.377,.012,.008,t.diode,.003)
-    lights.push([18.34,.235,25.386,.186])
+    lights.push([18.34,.235,25.386,.186*1.58,0,.12])
     // Slipped terry cloth. The upper face falls into two folds over the
     // front corner of the cushion. A turned hem traces the outer edge.
     const cloth=(u,v,offset=0)=>{
@@ -99,19 +106,24 @@ function mobility(m){
       return [(u-.5)*.725,.0073+.00112*sin(33*v+u*.54)+.019*edge*(.5+.44*sin(6*u+.1))+d,
         (v-.5)*1.959+.0029*sin(u*7.74)]
     }
-    m.sheet(16,78,body,moss,(u,v)=>[u*.721,v*1.954])
+    outwardSheet(m,16,78,body,moss,(u,v)=>[u*.721,v*1.954])
     for(const j of [0,1]){
-      m.sheet(13,2,(u,v)=>body(u,j,-.006*v),t.grip)
-      m.sheet(77,2,(u,v)=>body(j,u,-.006*v),t.grip)
+      // The short drop skirt at each edge faces away from the mat; on the
+      // far edges the parameter order makes the winding point inward.
+      const end=(u,v)=>body(u,j,-.006*v),side=(u,v)=>body(j,u,-.006*v)
+      if(j)outwardSheet(m,13,2,end,t.grip)
+      else m.sheet(13,2,end,t.grip)
+      if(j) m.sheet(77,2,side,t.grip)
+      else outwardSheet(m,77,2,side,t.grip)
       m.sheet(50,1,(v,u)=>body(.5+.46*(j*2-1)+.004*u,v,.0011),faded)
     }
     m.sheet(49,1,(u,v)=>body(.5+.003*v,.133+.756*u,.001),t.canvas)
     for(const y of [.121,.22,.789,.879]){
-      m.sheet(8,1,(u,v)=>body(.271+.458*u,y+.001*v,.0012),t.canvas)
+      outwardSheet(m,8,1,(u,v)=>body(.271+.458*u,y+.001*v,.0012),t.canvas)
     }
     for(const j of [-1,1]){
       const mark=(u,h)=>body(.5+(u-.5)*.344,.512+j*.061*sin(pi*u)+h,.0017)
-      m.sheet(32,2,(u,v)=>mark(u,v*.0013),t.canvas)
+      outwardSheet(m,32,2,(u,v)=>mark(u,v*.0013),t.canvas)
     }
     // A worn cork block and a second block left on its side.
     m.box(-.217,.052,.747,.133,.082,.214,cork,.015,.257,2)
@@ -119,7 +131,7 @@ function mobility(m){
     m.box(-.167,.052,.643,.044,.013,.013,t.trim,.003,.257)
     m.group(.127,.014,.726,-.274,()=>{
       for(const s of [0,1]){
-        m.sheet(49,3,(u,v)=>{
+        outwardSheet(m,49,3,(u,v)=>{
           const a=u*tau,r=.091+.01*sin(4*a)+.003*s
           return [r*cos(a),v*.026+.007+.003*cos(3*a),r*sin(a)*1.11]
         },dusty)
@@ -163,7 +175,7 @@ function shelfPlants(m){
   // A trailing pothos cascades over one end of the shelf.
   m.group(-.711,2.123,.125,.037,()=>{
     m.turn(0,0,0,[[0,0],[.081,0],[.098,.125],[.098,.132],[.087,.138],[.085,.102],[0,.104]],pot,28)
-    m.turn(0,.126,0,[[0,0],[.087,0],[.087,-.009]],t.smoked,24)
+    outwardTurn(m,0,.126,0,[[0,0],[.087,0],[.087,-.009]],t.smoked,24)
     for(let i=0;i<5;i++){
       const side=i%2?1:-1,d=.136+.16*m.random()
       const stem=u=>{
@@ -176,7 +188,7 @@ function shelfPlants(m){
       for(let j=1;j<=6;j++){
         const [x,y,z]=stem(j/6)
         const sense=j%2===1?1:-1,w=.035+.013*m.random(),h=.067+.044*m.random()
-        m.sheet(8,12,(u,v)=>{
+        outwardSheet(m,8,12,(u,v)=>{
           const k=2*u-1,sw=w*k*sin(pi*v)**.61*(1.15-.58*v)
           return [x+sense*h*v*.529+sw,y+.018*sin(pi*v)+.009*k*k-h*v*(i>2?.271:.823),
             z+h*v*.495-sw*sense*.373+.012*sin(pi*v)]
@@ -188,11 +200,12 @@ function shelfPlants(m){
   // room. The outer leaves are thicker and begin to droop.
   m.group(.572,2.123,.109,-.184,()=>{
     m.turn(0,0,0,[[0,0],[.083,0],[.11,.021],[.122,.064],[.116,.081],[.104,.081],[.104,.04],[0,.026]],ceramic,36)
-    m.turn(0,.068,0,[[0,0],[.112,0],[.11,-.014]],t.smoked,24)
+    outwardTurn(m,0,.068,0,[[0,0],[.112,0],[.11,-.014]],t.smoked,24)
     for(let i=0;i<29;i++){
       const a=i*2.399+.228*m.random(),q=1-i/29
       const r=.119*q+.029,h=.136-.07*q+.026*m.random(),w=.012+.018*q
-      m.sheet(10,14,(u,v)=>{
+      // The closed leaf tube is built with its upper half facing down; flip.
+      outwardSheet(m,10,14,(u,v)=>{
         const ridge=sin(pi*v)**.713,span=w*ridge*cos(u*tau)
         const bend=r*v+.018*sin(pi*v)
         const y=.069+h*v+.044*sin(pi*v)+.009*ridge*sin(u*tau)
@@ -238,7 +251,9 @@ function drinks(m,lights){
       rolledTowel(m,x,y,z,a,mat,t.towelStripe)
     }
     shelfPlants(m)
-    lights.push([22.952,1.544,24.927,.383])
+    // Under-cabinet strip sits 21.5cm above the counter: the source radius
+    // must clear that surface (stop = 1.45 * .16 = .232 > .225).
+    lights.push([22.952,1.544,24.927,.383*1.58,0,.16])
   })
 }
 export function recovery(m,lights){

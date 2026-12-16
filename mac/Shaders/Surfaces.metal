@@ -54,3 +54,98 @@ inline float3 bumpStone(texture2d<float> map,float2 st,float2 span,float3 N,floa
     float t=map.sample(repeatFilter,st+float2(0,step.y)).r;
     return tangentNormal(N,w,st,float2(l-r,b-t)*amount);
 }
+// Microdetail which spans less than one pixel cannot be lit by a single
+// normal: it turns into isolated specular spikes on wet stone, brushed
+// metal and wet cuticles. Estimate the tilt variance of the shading normal
+// over the pixel footprint and fold it into roughness instead of dropping
+// the detail, so the GGX lobe widens and keeps its energy (the material
+// does not simply become matte). Called once on the final G-buffer normal.
+inline float surfaceRoughness(float3 normal,float rough,uint family){
+    // Water and sea carry their own capillary variance and reflection model.
+    if(family==8u||family==9u)return rough;
+    float3 u=safeUnit(normal);
+    float3 dx=dfdx(u),dy=dfdy(u);
+    // For a unit normal |dn| is the local tilt in radians. A square pixel
+    // averages the linear tilt ramp, giving variance (|dx|^2+|dy|^2)/12.
+    float variance=(1.f/12.f)*(dot(dx,dx)+dot(dy,dy));
+    // GGX alpha = rough^2; match Light.ggx where the light's angular
+    // variance is added to alpha^2. The factor 2 approximates the half
+    // vector spread of a lobe convolved with the normal distribution.
+    float a=rough*rough;
+    float widened=sqrt(sqrt(a*a+2.f*variance));
+    // Never dull an already rough surface, and stop before fully diffuse.
+    return max(rough,min(widened,.86f));
+}
+// --------------------------------------------------------------- glazing
+// Estate glass banks, mirrored from Tools/bake.mjs and Models/Gym.js. The
+// two sliding leaves travel along x by width*open behind/beside the fixed
+// bank, so an open door leaves a real hole at the centre of its opening.
+// Indirect transport and temporal history share these tests so they agree
+// on where a path is occluded by glass and where it is not.
+struct GlassPath { uint z, x; };
+inline float doorTransit(float e){
+    return smoothstep(.004f,.03f,e)*(1.f-smoothstep(.97f,.996f,e));
+}
+inline GlassPath glassPath(float3 from,float3 to,constant Frame &f){
+    GlassPath g={0u,0u};
+    float3 d=to-from;
+    if(abs(d.z)>1e-5f){
+        // Terrace / lounge bank: z=18.6 fixed, z=18.636 sliding leaves.
+        if((from.z-18.6f)*(to.z-18.6f)<0.f){
+            float k=(18.6f-from.z)/d.z,qx=from.x+k*d.x,qy=from.y+k*d.y;
+            if(qy>3.72f&&qy<7.12f&&((qx>.54f&&qx<4.95f)||(qx>7.45f&&qx<12.1f)))g.z++;
+        }
+        if((from.z-18.636f)*(to.z-18.636f)<0.f){
+            float k=(18.636f-from.z)/d.z,qx=from.x+k*d.x,qy=from.y+k*d.y,e=f.door.x;
+            if(qy>3.72f&&qy<7.12f&&((qx>4.95f-1.25f*e&&qx<6.2f-1.25f*e)||
+               (qx>6.2f+1.25f*e&&qx<7.45f+1.25f*e)))g.z++;
+        }
+        // Court bank: z=-11.352 fixed + suite glass, z=-11.316 doors.
+        if((from.z+11.352f)*(to.z+11.352f)<0.f){
+            float k=(-11.352f-from.z)/d.z,qx=from.x+k*d.x,qy=from.y+k*d.y;
+            bool low=(qy>.97f&&qy<3.963f)&&((qx>2.48f&&qx<8.05f)||(qx>10.1f&&qx<15.11f));
+            bool high=(qy>4.5f&&qy<7.46f)&&(qx>6.25f&&qx<15.09f);
+            if(low||high)g.z++;
+        }
+        if((from.z+11.316f)*(to.z+11.316f)<0.f){
+            float k=(-11.316f-from.z)/d.z,qx=from.x+k*d.x,qy=from.y+k*d.y,e=f.door.y;
+            if(qy>.97f&&qy<3.963f&&((qx>8.05f-1.025f*e&&qx<9.075f-1.025f*e)||
+               (qx>9.075f+1.025f*e&&qx<10.1f+1.025f*e)))g.z++;
+        }
+        // Gym south glass.
+        if((from.z-26.02f)*(to.z-26.02f)<0.f){
+            float k=(26.02f-from.z)/d.z,qx=from.x+k*d.x,qy=from.y+k*d.y;
+            if(qy>4.461f&&qy<7.419f&&qx>15.665f&&qx<23.51f)g.z++;
+        }
+    }
+    if(abs(d.x)>1e-5f){
+        // Gallery bay at x=15.665 (two storeys) and the gym west window.
+        float k=(15.665f-from.x)/d.x;
+        if(k>0.f&&k<1.f){
+            float qy=from.y+k*d.y,qz=from.z+k*d.z;
+            bool bay=qz>-11.352f&&qz<18.58f&&((qy>.96f&&qy<3.96f)||(qy>4.44f&&qy<7.44f));
+            bool gym=qz>18.78f&&qz<26.02f&&qy>4.461f&&qy<7.419f;
+            if(bay||gym)g.x++;
+        }
+    }
+    return g;
+}
+// Which of the two sliding-door openings a segment passes through. Returned
+// as (terrace at z=18.6, court at z=-11.352). A door frame sits a few
+// centimetres in front of the opening, hence the 1.03 reach.
+inline float2 doorCrossing(float3 from,float3 to,constant Frame &f){
+    float3 d=to-from;
+    if(abs(d.z)<=1e-5f)return 0.f;
+    float2 hit=0.f;
+    float k=(18.6f-from.z)/d.z;
+    if(k>0.f&&k<1.03f){
+        float3 q=from+k*d;
+        if(q.y>3.68f&&q.y<7.16f&&q.x>.50f&&q.x<12.14f)hit.x=1.f;
+    }
+    k=(-11.352f-from.z)/d.z;
+    if(k>0.f&&k<1.03f){
+        float3 q=from+k*d;
+        if(q.y>.93f&&q.y<4.0f&&q.x>2.44f&&q.x<15.15f)hit.y=1.f;
+    }
+    return hit;
+}

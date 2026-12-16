@@ -32,7 +32,9 @@ function ceiling(m,l,r,n,s,y,thickness,material,lights,spots){
       [.053,-.003],[.041,.01],[.037,.021],[.037,.032]],black)
     m.turn(x,y,z,[[.065,.001],[.071,0],[.071,-.002],[.069,-.004],[.061,-.004]],bronze)
     m.turn(x,y,z,[[0,.016],[.024,.0165],[.039,.019],[.039,.022]],glassLite)
-    lights.push([x,y-.019,z,power])
+    // Explicit six-field fitting: recessed lens, fixed power already scaled
+    // for the downlight cone. The baker no longer infers the type from height.
+    lights.push([x,y-.019,z,power*1.72,1,.066])
   }
   // Shape XY maps to the room's XZ plane. Its UVs are in metres, so the
   // grain runs continuously across the holes, including the narrow strips.
@@ -43,7 +45,9 @@ function ceiling(m,l,r,n,s,y,thickness,material,lights,spots){
 function trim(m,l,r,n,s,material,lights,spots){
   // Small shadow gap and an indirect light cove around the suspended roof.
   const dx=r-l,dz=s-n,x=(l+r)*.5,z=(n+s)*.5
-  m.box(x,h+.21,z,dx,.42,dz,material)
+  // 36 cm suspended roof instead of 42: its top stays at 4.33 m, 4 mm below
+  // the upper floor slab (4.334), so the two never share a plane.
+  m.box(x,h+.18,z,dx,.36,dz,material)
   ceiling(m,l+.295,r-.295,n+.295,s-.295,h-.0515,.061,material,lights,spots)
   for(const sign of [-1,1]){
     m.box(x,h-.037,z+sign*(dz*.5-.27),dx-.48,.029,.034,strip)
@@ -62,7 +66,9 @@ function portal(m,x,n,s,center,width,depth,wall=oak){
   m.box(x,(h+2.55)*.5,center,depth,h-2.55,width,wall)
   m.box(x,2.55,center,depth+.051,.048,width,ash)
   m.box(x,-.049,center,depth+.002,.099,width,limestone)
-  m.box(x,h+.198,center,depth,.397,width,ash)
+  // Header above the ceiling stops at 4.33 m: it clears the upper-storey
+  // threshold slab (bottom 4.3415) instead of running 1 mm beside it.
+  m.box(x,h+.18,center,depth,.36,width,ash)
   m.box(x,.001,center,.019,.005,width,bronze)
 }
 function makeCourt(parent){
@@ -70,7 +76,7 @@ function makeCourt(parent){
     const m=new Joinery(),y=floorY(storey),x=(l+r)*.5,span=r-l
     const nw=north,z=(nw+sill)*.5,len=sill-nw
     const lights=courtLights.filter(([u,v])=>u>l&&u<r&&v>y&&v<y+h)
-      .map(([u,v,z,w])=>[u,v-y,z,w])
+      .map(([u,v,z,w,profile,radius])=>[u,v-y,z,w,profile,radius])
     m.box(x,-.053,z,span,.106,len,storey?darkfloor:floor)
     const spots=[]
     for(const sx of span>6?[l+1.03,x,r-1.02]:[l+.84,r-.85]){
@@ -131,9 +137,18 @@ function makeStair(parent){
     m.pipe([dx,y,dz1],[dx,rise+3.013,dz1],.005,black)
     m.pipe([dx,y+.124,dz1],[dx,y+.21,dz1],.023,bronze)
     m.ball(dx,y,dz1,.104,.155,.104,finish('shade','ffda9b'),0,24)
-    lights.push([dx,y,dz1,.42])
+    // Fabric globe: a broad shaded source whose stop clears its own shade.
+    lights.push([dx,y,dz1,.42*1.72,0,.148])
   }
-  for(const y of [1.94,3.27,4.55])for(const u of [l,r])lights.push([u,y,b-(y-.91)*(b-a)/rise,.42])
+  // Handrail markers: a bronze channel with an opal diffuser tucked under
+  // the oak handrail at three points per side, on the actual rail centreline.
+  const railY=z=>.986+rise*(b-z)/(b-a)
+  for(const z of [-14.45,-16.5,-18.2])for(const s of [-1,1]){
+    const u=(s<0?l:r)-.036*s,y=railY(z)
+    m.box(u,y-.047,z,.034,.024,.28,bronze,.007)
+    m.box(u,y-.062,z,.02,.008,.24,glassLite,.003)
+    lights.push([u,y-.069,z,.42*1.72,1,.06])
+  }
   roomMesh(parent,m,{name:'Open stair and pendant cascade',y:base,lights})
 }
 
@@ -174,7 +189,8 @@ function makeHall(parent,level){
   for(const [x0,x1,z0,z1] of panels){
     const x=(x0+x1)*.5,z=(z0+z1)*.5
     m.box(x,-.055,z,x1-x0,.11,z1-z0,level?floor:darkfloor)
-    ceiling(m,x0,x1,z0,z1,h,.406,plaster,lights,spots)
+    // The gallery ceiling stops at 4.33 m, clear of the upper floor (4.334).
+    ceiling(m,x0,x1,z0,z1,h,.36,plaster,lights,spots)
   }
   if(level)m.box((left+right)*.5,h+.203,(top+bottom)*.5,right-left,.406,bottom-top,oak)
   m.box((leftEdge+east)*.5,h*.5,north-.103,east-leftEdge,h,.206,limestone)

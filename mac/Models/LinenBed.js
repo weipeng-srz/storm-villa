@@ -26,7 +26,10 @@ function binding(m,cols,rows,p,trim,w,d,radius,pillowcase=false){
         if(!t||t===1)return q
         const r=edge(s,inset,.5)
         const slope=edge(s,side,.5).map((a,j)=>a-r[j])
-        const size=pillowcase?radius*ramp(q[1]/.004):radius
+        // Keep the welt full size even where the seam rests on the mattress.
+        // Shrinking it with the bed height left the bottom seam uncovered;
+        // the lower half of the roll is simply pressed into the bed.
+        const size=radius
         const roll=size*sin(pi*t)*ramp(n*min(s,1-s))/max(.0001,hypot(...slope))
         return q.map((a,j)=>a+slope[j]*roll)
       },trim,(s,t)=>[s*(lengthwise?w:d),t*radius*pi])
@@ -200,22 +203,28 @@ function pillow(m,[x,z,width,height,fill,lean,yaw,roll,mat,piping,phase]){
     return [x+px*cos(yaw)+pz*sin(yaw),py*cos(lean)-c*sin(lean),z+pz*cos(yaw)-px*sin(yaw)]
   }
   let low=1
-  for(const f of [-1,1])for(let i=0;i<=cols;i++)for(let j=0;j<=rows;j++){
-    low=min(low,point(i/cols,j/rows,f)[1])
-  }
+  for(let i=0;i<=cols;i++)for(let j=0;j<=rows;j++)low=min(low,point(i/cols,j/rows,-1)[1])
+  // The underside presses into the mattress while the top shell keeps its
+  // loft. Both shells are moved by the same offset, so the fill keeps its
+  // thickness at the contact (the previous per-shell clamp folded both
+  // faces into the same plane and overlapped them). The compressed band is
+  // narrower and its knee wider, so the contact silhouette is a soft curve
+  // instead of a square flat edge.
+  const band=flat?.036:.032, knee=flat?.014:.012, floor=-.0005
   const shell=(s,t,f)=>{
     const p=point(s,t,f)
-    // Gravity pulls the loose front lip of the spent pillow down. Match
-    // both shells and their welt at the contact patch with a soft knee.
+    const bottom=point(s,t,-1)[1]
+    // Gravity also pulls the loose front lip of the spent pillow down.
     const front=flat?.032*(1-t)**3*bell((s-.717)/.346)+.048*(2*s-1)**4:0
-    const above=p[1]-low-(flat?.054:.045)-front
-    p[1]=.00055+.5*(above+hypot(above,.004))
+    const above=bottom-low-band-front
+    const settle=floor+.5*(above+hypot(above,knee))
+    p[1]+=settle-bottom
     return p
   }
   for(const f of [-1,1]){
     m.sheet(cols,rows,(s,t)=>shell(f<0?1-s:s,t,f),mat,(s,t)=>[cut(2*s-1)*width*.5,cut(2*t-1)*height*.5])
   }
-  binding(m,cols,rows,(s,t,h)=>shell(s,t,2*h-1),piping,width,height,.0026,true)
+  binding(m,cols,rows,(s,t,h)=>shell(s,t,2*h-1),piping,width,height,.003,true)
 }
 
 export function bed(m,guest){

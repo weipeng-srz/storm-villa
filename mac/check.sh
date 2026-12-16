@@ -14,21 +14,32 @@ id="$(verify_release)"
 export EXPECTED_BUILD="$id"
 label="${1:-checks}"
 [[ "$label" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'Choose a short output label' >&2; exit 2; }
+for dir in .mac-build mac/Proof; do
+  if [[ -L "$dir" ]]; then echo "Refusing symbolic link: $dir" >&2; exit 3; fi
+  if [[ -e "$dir" && ! -d "$dir" ]]; then echo "Expected an ordinary directory: $dir" >&2; exit 3; fi
+done
+if [[ -L "mac/Proof/$id" || ( -e "mac/Proof/$id" && ! -d "mac/Proof/$id" ) ]]; then
+  echo "Refusing symbolic link or non-directory: mac/Proof/$id" >&2; exit 3
+fi
 mkdir -p ".mac-build/modules" "mac/Proof/$id"
 bin="$(mktemp -d "$PWD/.mac-build/check-XXXXXX")"
 trap 'rm -rf -- "$bin"' EXIT
 out="mac/Proof/$id/$label"
 mkdir "$out"
 printf 'Testing %s in %s\n' "$id" "$out"
+# Validate the installed release shader with the build-time checker: static
+# checks (entry points, duplicates, delimiters) plus the device compile.
+# CAPE_SKIP_SHADER_CHECK=1 keeps the static checks and skips the device pass.
+swift -module-cache-path "$PWD/.mac-build/modules" mac/Tools/compile-shader.swift "$CAPE_RESOURCES/lighting.metal" | tee "$out/shader.txt"
 compiler=(swiftc -target arm64-apple-macos14.0 -module-cache-path "$PWD/.mac-build/modules" -swift-version 5 -O)
-actors=(mac/Sources/{World,AssetCatalog,AssetValidation,Forest,ForestPanels,ForestStill,Rest,Navigation,Player}.swift)
+actors=(mac/Sources/{World,AssetCatalog,AssetValidation,HouseVisibility,Forest,ForestPanels,ForestStill,Rest,Navigation,Player,Adjustments}.swift)
 compile_check(){
   local tool="$1"
   shift
   "${compiler[@]}" "$@" "mac/Tools/$tool.swift" -o "$bin/$tool"
 }
 compile_check gate-check mac/Sources/PresentationGate.swift
-compile_check options-check "${actors[@]}" mac/Sources/{Adjustments,Rain,Renderer,StillView,Visibility,Upscaler}.swift
+compile_check options-check "${actors[@]}" mac/Sources/{Rain,Renderer,StillView,Visibility,Upscaler}.swift
 compile_check still-check "${actors[@]}" mac/Sources/StillView.swift
 compile_check player-check "${actors[@]}"
 compile_check navigation-check -D WALK_CHECK "${actors[@]}" mac/Sources/Walk.swift

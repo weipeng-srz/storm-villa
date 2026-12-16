@@ -3,12 +3,18 @@ import { finish } from '../Scene/interiorModel.js'
 import { c } from '../Scene/socialWingObjects.js'
 
 export const {sin,cos,PI,abs,max,min}=Math
+export const bell=x=>Math.exp(-x*x)
 export const tau=PI*2, paper=rgb=>finish('paper',rgb,1,.18)
 export const fabric=rgb=>finish('cloth',rgb,1.93,.12)
 export const glaze=rgb=>finish('porcelain',rgb,1,.56)
 export const cream=paper('efe5d2'), ink=paper('3a4544'), rust=paper('ac4f34')
 export const flax=fabric('e0cba7'), petrol=fabric('416265')
 export const within=(w,h,d)=>(x,y,z)=>abs(x)<w&&abs(z)<d&&y>-.0001&&y<h
+
+// Handled leather. Gloss above .315 selects the hide branch and gloss in
+// .335-.46 is read as local wear, so only the grip section of a handle is
+// polished while the rest of the hide stays matte.
+export const leather=(rgb,scale,gloss=.39)=>finish('cloth',rgb,scale,gloss)
 
 // Centre disk, narrow rolled lip and a recessed foot. Avoid collapsed lathe
 // faces on the axis by terminating profiles with a circular fan.
@@ -55,19 +61,36 @@ export function drape(m,x,y,z,width,reach,drop,rad,cloth,edge,skew=0,curve=0){
   }
 }
 
-// A cup has been set down twice. The dried side of the ring is interrupted
-// by the grain, and three drops catch the light on the still-wet side.
+// A cup has been set down twice. The dried side of the ring is a matte
+// tannin stain (fx.x=-1 keeps the tea branch dry) interrupted by the grain;
+// three drops catch the light on the still-wet side. The drops sit on the
+// stone rather than sinking into it.
 export function trace(m,x,y,z,r,tint){
-  const wet=finish('tea',tint,1,.37)
+  const dry=finish('tea',tint,1,.12,-1),wet=finish('tea',tint,1,.86)
   for(const [a,b] of [[.49,2.74],[3.26,5.71],[5.92,6.28]]){
     m.sheet(14,1,(s,t)=>{
       const theta=a+s*(b-a)
       const w=r+.0007*sin(theta*11)+(.0016+.0007*cos(5*theta))*(t-.5)
-      return [x+w*sin(theta),y+.00047,z+w*cos(theta)]
-    },wet)
+      return [x+w*sin(theta),y+.00034,z+w*cos(theta)]
+    },dry)
   }
   for(const [a,d,s] of [[.32,1.32,.0048],[.52,1.44,.0021],[.29,1.68,.0027]])
-    m.ball(x+sin(a)*r*d,y+.00042,z+cos(a)*r*d,s,.00082,s*.85,wet,0,8)
+    m.ball(x+sin(a)*r*d,y+.00083,z+cos(a)*r*d,s,.00082,s*.85,wet,0,8)
+}
+
+// A thin cork coaster: the underside rests on the table and the cup rides
+// 3 mm up. A used one keeps a faint matte ring from the cup foot.
+export function coaster(m,x,y,z,r=.105,tint='a97d53',used=false){
+  const cork=finish('paper',tint,1,.06)
+  m.turn(x,y,z,[[0,0],[r-.02,0],[r-.006,.0008],[r,.0021],[r-.0015,.0029],
+    [r-.012,.003],[0,.003]],cork,40)
+  if(used){
+    const ring=paper('6d5238')
+    m.sheet(24,1,(s,t)=>{
+      const a=s*tau,w=r*.55+.0008*sin(a*9)+(.0013+.0005*cos(5*a))*(t-.5)
+      return [x+w*sin(a),y+.00318,z+w*cos(a)]
+    },ring)
+  }
 }
 
 export function spectacles(m,x,y,z,yaw){

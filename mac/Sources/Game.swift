@@ -11,6 +11,18 @@ import simd
 // enabled (never in --smoke). Presentation times come from
 // CAMetalDrawable.addPresentedHandler and update the same ring from the
 // callback thread under a lock; no drawable or command buffer is retained.
+// Renderer's typed failure carries the authoritative category; keep the
+// conformance in the interactive target so Adjustments.swift compiles both
+// with and without Renderer (tools compile it without Metal).
+extension RenderFailure:RenderCauseProviding {
+    var failureCause:FailureCopy.Cause {
+        switch kind {
+        case .memory: return .memory
+        case .pipeline: return .shader
+        case .gpuFatal,.resource: return .render
+        }
+    }
+}
 final class FrameStats {
     struct HudWindow {
         var drawCallbacks = 0
@@ -66,6 +78,16 @@ final class FrameStats {
         var nonMonotonic = 0
         var epochResets = 0
         var longGaps = 0
+        // Renderer diagnostics from the last submitted live frame.
+        var roomCacheMode = "off"
+        var roomCacheBytes = 0
+        var roomCacheFailures = 0
+        var roomCacheDegraded = false
+        var roomCacheBudgetLimited = false
+        var targetBytes = 0
+        var retiredBytes = 0
+        var gpuRecoveries = 0
+        var rendererInFlight = 0
     }
     private struct Snapshot {
         let records: [Record]
@@ -134,6 +156,16 @@ final class FrameStats {
     private var hudMaxIntervalMs = 0.0
     private var hudLastPresented = 0.0
     private var hudLastToken = -1
+    // Latest Renderer diagnostics (cache mode/bytes, retired buffers, recovery count).
+    private var roomCacheMode = "off"
+    private var roomCacheBytes = 0
+    private var roomCacheFailures = 0
+    private var roomCacheDegraded = false
+    private var roomCacheBudgetLimited = false
+    private var targetBytes = 0
+    private var retiredBytes = 0
+    private var gpuRecoveries = 0
+    private var rendererInFlight = 0
 
     init(build: String, gpu: String, smoke: Bool) {
         self.build = build
@@ -243,6 +275,19 @@ final class FrameStats {
             // the interactive presentation chain.
             guard let context = pendingDraw else { return }
             pendingDraw = nil
+            // Allocation/cache state accompanies every submitted live frame; it
+            // is recorded even if the frame is later superseded.
+            if let d = event.diagnostics {
+                roomCacheMode = d.roomCache.mode
+                roomCacheBytes = d.roomCache.bytes
+                roomCacheFailures = d.roomCache.failures
+                roomCacheDegraded = d.roomCache.degraded
+                roomCacheBudgetLimited = d.roomCache.budgetLimited
+                targetBytes = d.targetBytes
+                retiredBytes = d.retiredBytes
+                gpuRecoveries = d.gpuRecoveries
+                rendererInFlight = d.inFlight
+            }
             var record = Record()
             record.token = event.token
             record.epoch = currentEpoch
@@ -378,6 +423,15 @@ final class FrameStats {
         totals.nonMonotonic = nonMonotonic
         totals.epochResets = epochResets
         totals.longGaps = longGaps
+        totals.roomCacheMode = roomCacheMode
+        totals.roomCacheBytes = roomCacheBytes
+        totals.roomCacheFailures = roomCacheFailures
+        totals.roomCacheDegraded = roomCacheDegraded
+        totals.roomCacheBudgetLimited = roomCacheBudgetLimited
+        totals.targetBytes = targetBytes
+        totals.retiredBytes = retiredBytes
+        totals.gpuRecoveries = gpuRecoveries
+        totals.rendererInFlight = rendererInFlight
         return Snapshot(records: records, totals: totals, epochs: currentEpoch + 1,
                         firstSubmit: firstSubmit, lastSubmit: lastSubmit, surface: lastSurface,
                         started: started, now: now)
@@ -549,6 +603,10 @@ final class FrameStats {
             "zeroTimestamps": snap.totals.zeroTimestamps,
             "missingPresentations": missing,
             "gpuErrors": snap.totals.gpuErrors,
+            "gpuRecoveries": snap.totals.gpuRecoveries,
+            "roomCacheFailures": snap.totals.roomCacheFailures,
+            "targetBytes": snap.totals.targetBytes,
+            "retiredBytes": snap.totals.retiredBytes,
             "pausedHolds": snap.totals.pausedHolds,
             "noDrawables": snap.totals.noDrawables,
             "inFlight": inFlight,
@@ -608,6 +666,14 @@ final class FrameStats {
             "window": ["drawableWidth": snap.surface[0], "drawableHeight": snap.surface[1],
                        "sourceWidth": snap.surface[2], "sourceHeight": snap.surface[3]],
             "counts": counts,
+            "roomCache": [
+                "mode": snap.totals.roomCacheMode,
+                "bytes": snap.totals.roomCacheBytes,
+                "failures": snap.totals.roomCacheFailures,
+                "degraded": snap.totals.roomCacheDegraded,
+                "budgetLimited": snap.totals.roomCacheBudgetLimited,
+            ],
+            "rendererInFlight": snap.totals.rendererInFlight,
             "epochs": snap.epochs,
             "firstSubmit": finite(snap.firstSubmit),
             "lastSubmit": finite(snap.lastSubmit),
@@ -677,16 +743,30 @@ final class GameView: MTKView, MTKViewDelegate {
     private var stats=false
     private var photographing=false
     private var audioRunning=false
+    private var audioUnavailable=false
     private var pointerLocked=false
     private var activeGame=false
     private var heldDraw=false
     private var frameStats:FrameStats?
     private var terminateObserver:NSObjectProtocol?
-    private let presentation=PresentationGate()
+    private var failureObserver:NSObjectProtocol?
+    private var photoCancelObserver:NSObjectProtocol?
+    private var screenObservers:[NSObjectProtocol]=[]
+    private var presentation=PresentationGate()
+    private var presentationNeedsRestart=false
     private var pausedDrawing=PausedDrawing()
     private var dirtySettings=false
+    private var resetConfirm=ResetConfirmation()
+    private let photoCancelLock=NSLock()
+    private var photoCancelRequested=false
+    // Launch observes notifications instead of GameView exposing its state:
+    // retry (900) restarts loading, photo in-flight guards close/quit, and the
+    // close/quit alert can cancel an in-flight photo. Wired in prepare().
     deinit {
         if let terminateObserver {NotificationCenter.default.removeObserver(terminateObserver)}
+        if let failureObserver {NotificationCenter.default.removeObserver(failureObserver)}
+        if let photoCancelObserver {NotificationCenter.default.removeObserver(photoCancelObserver)}
+        for token in screenObservers {NotificationCenter.default.removeObserver(token)}
     }
     func observePresentation(){
         guard !smokeTest,let w=window else{return}
@@ -732,7 +812,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
     private func look(_ dx:CGFloat,_ dy:CGFloat){
-        guard hud.mode==0,let p=player else{return}
+        guard hud.mode==0,!photographing,!hud.failed,let p=player else{return}
         let speed:Float=p.settings.sensitivity*2.48 / Float(max(800,bounds.width))
         if !hud.clean && (dx != 0 || dy != 0) {hud.show()}
         p.input.pan-=Float(dx)*speed
@@ -747,18 +827,66 @@ final class GameView: MTKView, MTKViewDelegate {
         autoResizeDrawable=false
         hud.frame=bounds;hud.autoresizingMask=[.width,.height]
         hud.wantsLayer=true;addSubview(hud)
+        hud.onActivate={ [weak self] id in self?.perform(id) }
+        hud.onNudge={ [weak self] id,dir in self?.applyAdjustment(id,nudge:dir) }
+        // Launch's structured startup failure and its close/quit-photo cancel
+        // arrive as notifications; the HUD error page consumes the copy.
+        failureObserver=NotificationCenter.default.addObserver(forName:.capeFailure,object:nil,queue:.main){ [weak self] note in
+            guard let self else{return}
+            if let copy=note.userInfo?["copy"] as? FailureCopy {self.hud.failure=copy}
+            self.hud.needsDisplay=true
+        }
+        photoCancelObserver=NotificationCenter.default.addObserver(forName:.capePhotoCancel,object:nil,queue:.main){ [weak self] _ in
+            self?.requestPhotoCancel()
+        }
         delegate=self
+    }
+    override func viewDidMoveToWindow(){
+        super.viewDidMoveToWindow()
+        for token in screenObservers {NotificationCenter.default.removeObserver(token)}
+        screenObservers.removeAll()
+        guard let window else{return}
+        for name in [NSWindow.didChangeScreenNotification,NSWindow.didChangeBackingPropertiesNotification] {
+            screenObservers.append(NotificationCenter.default.addObserver(forName:name,object:window,queue:.main){ [weak self] _ in
+                self?.backingChanged()
+            })
+        }
+    }
+    // Moving between a Retina and a 1x display changes backingScaleFactor (and
+    // with it the adaptive/Retina target); recompute instead of keeping the
+    // old drawable until the next resize or setting change.
+    override func viewDidChangeBackingProperties(){
+        super.viewDidChangeBackingProperties()
+        backingChanged()
+    }
+    private func backingChanged(){
+        guard !smokeTest,let p=player,!photographing else{return}
+        applyQuality()
+        pausedDrawing.reset()
+        renderer?.adaptive.reset()
+        p.changed=true
+        overlay(CACurrentMediaTime(),true)
     }
     func install(world:World,engine:Renderer) throws{
         let p=try Player(at:world.path)
         player=p;renderer=engine
+        var notice:String?
         if !smokeTest {
-            p.settings=GameOptions.saved() ?? defaultSettings()
+            // Missing or wholly unreadable preferences use the device-adaptive
+            // first-launch default; repaired/migrated data keeps every field
+            // it could decode and reports a one-time notice.
+            let loaded=SettingsStore.load()
+            switch loaded.status {
+            case .missing,.unreadable: p.settings=defaultSettings()
+            default: p.settings=loaded.options
+            }
+            notice=loaded.notice
             if !engine.supportsMetalFX {p.settings.renderScale=1;p.settings.dynamicScale=false}
             p.setTime(0);p.advance(0)
             let recorder=FrameStats(build:buildID,gpu:engine.device.name,smoke:smokeTest)
             frameStats=recorder
             engine.onFrame={ [recorder] event in recorder.record(event) }
+            if let terminateObserver {NotificationCenter.default.removeObserver(terminateObserver)}
             terminateObserver=NotificationCenter.default.addObserver(
                 forName:NSApplication.willTerminateNotification,object:nil,queue:.main
             ){ [recorder] _ in recorder.finish() }
@@ -767,22 +895,41 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.choices=world.config.locations.map{$0.name}
         sound.onStateChange={ [weak self] state in
             guard let self else {return}
+            let wasUnavailable=self.audioUnavailable
             self.audioRunning = state == .running
+            self.audioUnavailable = state == .unavailable
+            self.hud.audioUnavailable = self.audioUnavailable
             if state == .unavailable {
-                self.hud.say("音频设备不可用")
+                self.hud.say("音频设备不可用",duration:4)
                 self.hud.needsDisplay=true
                 NSLog("Audio device unavailable")
+            } else if state == .running, wasUnavailable {
+                self.hud.say("环境声已恢复")
             }
+            self.overlay(CACurrentMediaTime(),true)
         }
+        hud.failed=false;hud.failure=nil;hud.resetArmed=false;hud.focus = -1
         hud.loading="";hud.show()
+        hud.clean=false
+        dirtySettings=false
+        resetConfirm.cancel()
+        keys.removeAll();fast=false;dragID = -1;distance=0;hud.hover = -1
         applyQuality()
         window?.makeFirstResponder(self)
         if !smokeTest {
+            // A render failure stops the gate terminally; retry installs a new
+            // player/renderer, so rebuild and re-observe the gate before ready.
+            if presentationNeedsRestart {
+                presentation=PresentationGate()
+                observePresentation()
+                presentationNeedsRestart=false
+            }
             presentation.ready()
             if p.settings.fullScreen && window?.styleMask.contains(.fullScreen)==false {
                 window?.toggleFullScreen(nil)
             }
         }
+        if let notice,!smokeTest {hud.say(notice,duration:4)}
     }
     private func setActive(_ active:Bool){
         guard !smokeTest,let p=player else{return}
@@ -798,13 +945,20 @@ final class GameView: MTKView, MTKViewDelegate {
         last=0;lastOverlay=0;timerStart=CACurrentMediaTime()
         keys.removeAll();fast=false;p.input=Inputs()
         dragID = -1;distance=0;hud.hover = -1
+        resetConfirm.cancel()
         isPaused = !focused
         if focused && !audioRunning {
-            do {try sound.start(); audioRunning=true}
-            catch {audioRunning=false;hud.say("音频设备不可用");NSLog("Audio %@",String(describing:error))}
+            do {
+                try sound.start(); audioRunning=true
+                if audioUnavailable {audioUnavailable=false;hud.audioUnavailable=false}
+            }catch {
+                audioRunning=false;audioUnavailable=true;hud.audioUnavailable=true
+                hud.say("音频设备不可用",duration:4);NSLog("Audio %@",String(describing:error))
+            }
         }else if !focused {
             sound.stop();audioRunning=false
         }
+        overlay(CACurrentMediaTime(),true)
     }
     func applyQuality(){
         guard let p=player,bounds.width>0,bounds.height>0 else{return}
@@ -840,12 +994,21 @@ final class GameView: MTKView, MTKViewDelegate {
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize){pausedDrawing.reset()}
     private func overlay(_ t:Double,_ force:Bool=false) {
         guard let p=player else{return}
+        let wasArmed=resetConfirm.isArmed(.all,now:t)
+        resetConfirm.expire(now:t)
+        let nowArmed=resetConfirm.isArmed(.all,now:t)
         let fading=hud.mode==0 && !hud.clean && t>hud.tipUntil-0.4 && lastOverlay<=hud.tipUntil
         if force || fading || t-lastOverlay>0.16 {
             let moved=hud.state.place != p.state.place
+            let restChanged = hud.canRest != p.canRest || hud.state.seated != p.state.seated
+                || hud.state.touring != p.state.touring || hud.frozen != p.frozen
+                || hud.state.place != p.state.place
             hud.state=p.state;hud.settings=p.settings
             hud.canRest=p.canRest;hud.frozen=p.frozen
-            if fading || (lastOverlay<=hud.messageUntil && t>hud.messageUntil) || stats || force ||
+            hud.resetArmed=nowArmed;hud.statsOn=stats;hud.locked=pointerLocked
+            hud.audioUnavailable=audioUnavailable;hud.retryAvailable=true
+            if fading || restChanged || wasArmed != nowArmed ||
+               (lastOverlay<=hud.messageUntil && t>hud.messageUntil) || stats || force ||
                hud.mode>0 || (t<hud.tipUntil && moved) {hud.needsDisplay=true}
             lastOverlay=t
         }
@@ -853,14 +1016,35 @@ final class GameView: MTKView, MTKViewDelegate {
     func draw(in view:MTKView){
         guard (smokeTest || presentation.isRunning),!photographing,let p=player,let engine=renderer else{return}
         let callbackStart=CACurrentMediaTime(),now=callbackStart
-        let dt:Float=last==0 ? 0:min(0.093,Float(now-last))
+        let firstFrame = last==0
+        let dt:Float=firstFrame ? 0:min(0.093,Float(now-last))
         last=now
+        // Start the tip window at the first displayed frame (the first draw
+        // after launch/resize can be slow under load), not at install time.
+        if firstFrame && hud.mode==0 && !hud.clean {hud.show()}
         frameStats?.drawCallback()
         func down(_ a:UInt16,_ b:UInt16)->Float{keys.contains(a)||keys.contains(b) ? 1:0}
         p.input.x=down(2,124)-down(0,123)
         p.input.z=down(1,125)-down(13,126)
         p.input.fast=fast
-        p.advance(dt)
+        // An open menu holds movement, seating and an auto-tour in place while
+        // keeping look/zoom/exposure (and, unless Space froze the world, the
+        // storm) live; closing the menu resumes from the same spot.
+        p.advance(dt,held:hud.mode != 0)
+        // Poll completion-handler GPU failures before the paused-hold return so
+        // a frozen view still surfaces recoverable OOM or a fatal interruption.
+        do {
+            if let notice=try engine.pollGPUError() {
+                p.changed=true
+                if notice.severity == .recoverable {
+                    hud.say(notice.summary+"，已释放缓存并重试",duration:4)
+                }
+            }
+        } catch {
+            frameStats?.abandonDraw()
+            renderFailed(error)
+            return
+        }
         if !keys.isEmpty && hud.mode==0 && !hud.clean {hud.show()}
         if audioRunning {sound.update(p.state,p.mixed,dt,time:p.time,wetness:p.wetness,frozen:p.frozen)}
         if !smokeTest && pausedDrawing.hold(p,width:Int(drawableSize.width),height:Int(drawableSize.height),
@@ -908,14 +1092,43 @@ final class GameView: MTKView, MTKViewDelegate {
             frameStats?.periodicFlushIfNeeded(now:end)
         }catch{
             frameStats?.abandonDraw()
-            presentation.stop();pointer(false)
-            isPaused=true;sound.stop();audioRunning=false
-            hud.failed=true;hud.loading=String(describing:error);hud.needsDisplay=true
+            renderFailed(error)
         }
     }
+    // A failure after startup is a render interruption, not a launch failure:
+    // classify + log it, stop presentation/audio/pointer and show the error page.
+    private func renderFailed(_ error: Error) {
+        presentation.stop();pointer(false)
+        isPaused=true;sound.stop();audioRunning=false
+        presentationNeedsRestart=true
+        let copy=FailureLog.report(kind:.render,error:error,stage:"渲染",build:buildID)
+        hud.failure=copy
+        hud.failed=true;hud.loading=copy.hudText;hud.needsDisplay=true
+        hud.focus = -1;hud.resetArmed=false
+        presentFailureAlert(copy,on:window)
+    }
+    // --smoke writes ui1..ui8.png into an explicit folder. Never overwrite a
+    // non-empty user folder: Capture.prepareSmokeDirectory allows a new/empty
+    // directory and (only with CAPE_CAPTURE_FORCE=1) a previous smoke run.
     func exercise()throws{
+        let destination=CommandLine.arguments.count>2 ? URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true):nil
+        if let destination {
+            try prepareSmokeDirectory(destination,force:try captureForceFlag())
+        }
+        do {try exerciseBody(destination:destination)}
+        catch {
+            // Remove only the UI snapshots this run wrote; leave user files.
+            if let destination {discardSmokeOutput(destination)}
+            throw error
+        }
+    }
+    private func exerciseBody(destination:URL?)throws{
         let engine=try checked(renderer,"No renderer")
         let p=try checked(player,"No player")
+        // The mode-0 Tab pill is drawn only while the tip is up; pin the tip
+        // window so a slow first draw on a loaded builder cannot turn the
+        // `expected 1 click` assertion into a real-time race.
+        hud.tipUntil=CACurrentMediaTime()+3600
         let yaw=p.state.yaw, pitch=p.state.pitch
         // Deliver a mouseMoved event locally without posting it to the OS.
         // Smoke mode never hides or takes control of the user's pointer.
@@ -934,8 +1147,6 @@ final class GameView: MTKView, MTKViewDelegate {
         menu(0);p.action("snap",0)
         p.settings.quality=0
         applyQuality()
-        let destination=CommandLine.arguments.count>2 ? URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true):nil
-        if let destination{try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true)}
         for i in 0..<14 {
             switch i {
             case 2:perform(80)
@@ -952,6 +1163,10 @@ final class GameView: MTKView, MTKViewDelegate {
             case 13:perform(212)
             default:break
             }
+            // Belt-and-suspenders for the mode-0 Tab pill: refresh the tip
+            // right before the asserted draws; the pinned window above keeps
+            // it up even when engine.draw/hud redraw is slow under load.
+            if i <= 1 {hud.show()}
             draw()
             if hud.failed {throw Failure(hud.loading)}
             if (7...9).contains(i) {
@@ -997,53 +1212,157 @@ final class GameView: MTKView, MTKViewDelegate {
         perform(227);p.input.z = -1
         for _ in 0..<155 {p.advance(1/60)}
         guard !p.state.seated && p.time>pause else{throw Failure("Chair exit")}
+        // Unified pause: an open menu holds movement/tour without stopping the
+        // world clock; Space freezes the clock and movement but the wake clock
+        // keeps ageing so a paused click/footfall still animates.
+        p.action("snap",5);p.advance(0)
+        let holdPosition=p.state.position,holdTime=p.time
+        p.input.x=1
+        p.advance(0.4,held:true)
+        guard p.state.position==holdPosition,p.time>holdTime else{throw Failure("Menu hold moved the player or stopped the clock")}
+        p.input.x=0
+        p.frozen=true
+        let frozenTime=p.time,frozenPosition=p.state.position
+        p.disturb(1,2,0.3)
+        let wakeStart=p.wakeClock
+        p.advance(0.4,held:true)
+        guard p.time==frozenTime,p.state.position==frozenPosition,p.wakeClock>wakeStart,
+              p.activeWakeClock>0 else{throw Failure("Frozen world, movement or wake clock")}
+        p.frozen=false
+        // Quality only changes the lighting tier; the render mode is independent.
+        if hud.metalFX {
+            perform(251)
+            guard p.settings.renderMode == .quality else{throw Failure("Explicit MetalFX quality")}
+            let scale=p.settings.renderScale
+            perform(210)
+            guard p.settings.quality==0,p.settings.renderScale==scale,
+                  p.settings.renderMode == .quality else{throw Failure("Quality overwrote render scale")}
+            perform(224)
+            guard p.settings.renderMode == .balanced else{throw Failure("Render cycle 1")}
+            perform(224)
+            guard p.settings.renderMode == .native else{throw Failure("Render cycle 2")}
+            perform(251)
+        }
+        // Reset all is a two-step action; the first press only arms it.
+        p.settings.fov=70;p.settings.rain=0.37
+        let beforeReset=p.settings
+        perform(223)
+        guard p.settings == beforeReset,hud.resetArmed else{throw Failure("Reset confirmed on first press")}
+        perform(223)
+        guard p.settings != beforeReset,!hud.resetArmed else{throw Failure("Reset confirmation")}
         perform(229);perform(263)
         guard p.settings.longEdge==7680,p.settings.photoSamples==64 else{throw Failure("Photography controls")}
         print("Seven panels, sitting, resume, clock and 8K photo controls OK")
         print("AppKit MTKView: \(engine.frame) frames, mouseMoved, menus, resize, MetalFX, orchids and gym OK")
         NSApp.terminate(nil)
     }
+    var isPhotographing:Bool {photographing}
+    private func requestPhotoCancel(){
+        photoCancelLock.lock();photoCancelRequested=true;photoCancelLock.unlock()
+    }
+    private func photoCancelWanted()->Bool {
+        photoCancelLock.lock();defer{photoCancelLock.unlock()}
+        return photoCancelRequested
+    }
+    func cancelPhoto(){
+        guard photographing else{return}
+        requestPhotoCancel()
+        hud.say("正在取消拍摄…",duration:1.2)
+    }
+    private func photoFailure(_ copy:FailureCopy,_ message:String){
+        hud.say(message,duration:6)
+        presentFailureAlert(copy,on:window,allowQuit:false)
+    }
     private func takePhoto(wallpaper:Bool){
-        guard !photographing,let p=player,let engine=renderer else{return}
+        guard let p=player,let engine=renderer else{return}
+        if photographing {hud.say(UXCopy.photoBusy,duration:2.2);return}
         let size=p.settings.longEdge,short=size*9/16
         let h=wallpaper ? size:short,w=wallpaper ? short:size
-        let count=p.settings.photoSamples,caption="正在渲染 "+p.settings.photoLabel+" 照片"
-        guard let shot=try? p.still(at:engine.world.path,wallpaper:wallpaper) else{
-            hud.say("相机暂时不可用");return
+        let count=p.settings.photoSamples
+        let label=p.settings.photoLabel
+        // 1) Memory preflight before any target is allocated. 8K on a machine
+        // with too little working set / RAM is refused with the real reason
+        // instead of dying in the render loop as a "permissions" error.
+        if !smokeTest,let reason=captureBudgetError(width:w,height:h,quality:3,renderScale:1,metalFX:false,device:engine.device) {
+            let copy=FailureLog.report(kind:.photo,detail:"out of memory: "+reason,stage:"预算",build:buildID)
+            photoFailure(copy,copy.title+"："+copy.summary+" "+copy.hint)
+            return
+        }
+        // 2) 8K duration / low-memory confirmation; 4K never asks.
+        if !smokeTest,let warning=PhotoBudget.warning(longEdge:size,samples:count,
+                                                      physicalMemory:ProcessInfo.processInfo.physicalMemory) {
+            let alert=NSAlert()
+            alert.messageText="8K 照片提示"
+            alert.informativeText=warning
+            alert.addButton(withTitle:"继续拍摄");alert.addButton(withTitle:"取消")
+            if alert.runModal() != .alertFirstButtonReturn {hud.say(UXCopy.photoCancelled);return}
+        }
+        // 3) Snapshot the current framing before the modal state begins.
+        let shot:Player
+        do {shot=try p.still(at:engine.world.path,wallpaper:wallpaper)}
+        catch {
+            let copy=FailureLog.report(kind:.photo,error:error,stage:"取景",build:buildID)
+            photoFailure(copy,copy.title+"："+copy.summary+" "+copy.hint)
+            return
         }
         let folder=FileManager.default.urls(for:.picturesDirectory,in:.userDomainMask)[0].appendingPathComponent("岬雨",isDirectory:true)
         let fmt=DateFormatter();fmt.dateFormat="yyyy-MM-dd HH.mm.ss.SSS"
         let file=folder.appendingPathComponent((wallpaper ? "海岬 · ":"")+fmt.string(from:Date())+".png")
         // Capture work is serial with respect to display rendering. AppKit
-        // remains responsive and Esc can release the mouse between samples.
+        // remains responsive; only Esc/P cancel, and all gameplay input is
+        // ignored while photographing so the view cannot jump or drift.
         photographing=true
+        photoCancelLock.lock();photoCancelRequested=false;photoCancelLock.unlock()
+        NotificationCenter.default.post(name:.capePhotoActivity,object:nil,userInfo:["active":true])
         frameStats?.markGap()
         let clean=hud.clean
         menu(0);hud.clean=false
-        hud.say(caption,duration:300)
-        DispatchQueue.global(qos:.userInitiated).async {
-            var result="已保存到「图片 / 岬雨」"
+        let started=CACurrentMediaTime()
+        hud.say(PhotoBudget.progressText(label:label,step:0,total:count,elapsed:0),duration:300)
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            var failure:FailureCopy?
+            var cancelled=false
             do {
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+                // Interactive drawing is suspended (photographing=true). Wait for
+                // in-flight frames and release live targets/upscaler/idle/room
+                // caches so the 8K capture targets do not peak on top of them.
+                engine.prepareOffscreenCapture()
                 let target=try texture(engine.device,w,h,.bgra8Unorm,"Photo",usage:[.shaderRead,.shaderWrite],shared:true)
                 for i in 0..<count {
+                    if self?.photoCancelWanted() == true {cancelled=true;break}
                     _ = try engine.draw(shot,0,to:target,sync:true)
+                    if self?.photoCancelWanted() == true {cancelled=true;break}
                     let step=i+1
-                    DispatchQueue.main.async {self.hud.say(caption+"    "+String(step)+" / "+String(count),duration:300)}
+                    let elapsed=CACurrentMediaTime()-started
+                    let text=PhotoBudget.progressText(label:label,step:step,total:count,elapsed:elapsed)
+                    DispatchQueue.main.async {self?.hud.say(text,duration:300)}
                 }
-                try saveFrame(target,to:file)
-            }catch{
-                NSLog("Photo %@",String(describing:error));result="照片未能保存，请检查图片目录权限"
+                if self?.photoCancelWanted() == true {cancelled=true}
+                if !cancelled {try saveFrame(target,to:file)}
+            }catch {
+                let copy=FailureLog.report(kind:.photo,error:error,stage:"渲染",build:buildID)
+                failure=copy
+                NSLog("Photo %@",String(describing:error))
             }
-            let message=result
+            let copy=failure
             DispatchQueue.main.async {
-                engine.attachments=nil
-                self.photographing=false
-                self.last=0;p.changed=true
-                self.frameStats?.markGap()
-                self.frameStats?.resetHudWindow()
-                self.heldDraw=false
-                self.hud.clean=clean;self.hud.say(message)
+                // Frees the capture targets/caches; the next live draw rebuilds.
+                engine.finishOffscreenCapture()
+                self?.photographing=false
+                self?.photoCancelLock.lock();self?.photoCancelRequested=false;self?.photoCancelLock.unlock()
+                self?.last=0;p.changed=true
+                self?.applyQuality()
+                self?.frameStats?.markGap();self?.frameStats?.resetHudWindow();self?.heldDraw=false
+                self?.hud.clean=clean
+                NotificationCenter.default.post(name:.capePhotoActivity,object:nil,userInfo:["active":false])
+                if let copy {
+                    self?.hud.say(copy.title+"："+copy.summary+" "+copy.hint,duration:6)
+                    presentFailureAlert(copy,on:self?.window,allowQuit:false)
+                }else{
+                    self?.hud.say(cancelled ? UXCopy.photoCancelled : UXCopy.photoSaved)
+                }
+                self?.overlay(CACurrentMediaTime(),true)
             }
         }
     }
@@ -1051,17 +1370,37 @@ final class GameView: MTKView, MTKViewDelegate {
         guard let p=player else{return}
         keys.removeAll();fast=false;p.input=Inputs()
         if dirtySettings {persist()}
+        if target != 0 {resetConfirm.cancel()}
         hud.mode=target
         pointer(target==0)
-        hud.paused=target != 0
         hud.hover = -1
-        if target != 0 {hud.clean=false}
-        else{hud.show()}
+        hud.focus = -1
+        // H hides everything in the roam view; opening a menu shows the menu
+        // over that state and closing returns to it (perform 230 hides). The
+        // tip window is always refreshed on return so a slow first frame after
+        // a resize/capture cannot make the Tab hint expire before it is seen.
+        if target == 0 {hud.show()}
         overlay(CACurrentMediaTime(),true)
     }
     private func perform(_ id:Int){
+        if hud.failed {
+            // Structured error page: retry restarts Launch's load, show-log
+            // reveals the written failure.log, quit exits.
+            switch id {
+            case 900: NotificationCenter.default.post(name:.capeRetryLoad,object:nil)
+            case 901: revealFailureLog(hud.failure?.logPath)
+            case 902: NSApp.terminate(nil)
+            default: break
+            }
+            return
+        }
+        if photographing {
+            if id==228 || id==84 {hud.say(UXCopy.photoBusy,duration:2.2)}
+            return
+        }
         guard let p=player else{return}
         let prior=p.settings
+        if id != 223 {resetConfirm.cancel()}
         switch id {
         case 0...19: p.action("goto",id);menu(0)
         case 80:menu(hud.mode==0 ? 1:0)
@@ -1069,75 +1408,146 @@ final class GameView: MTKView, MTKViewDelegate {
         case 84:takePhoto(wallpaper:true)
         case 83,222:
             p.settings.muted.toggle()
-            hud.say(p.settings.muted ? "已静音":"环境声已开启")
+            hud.say(p.settings.muted ? "已静音":(audioUnavailable ? "音频设备不可用":"环境声已开启"))
         case 100...106:menu(id-99)
         case 210...213:
-            p.settings.quality=id-210
-            p.settings.dynamicScale=id==210 && hud.metalFX
-            p.settings.renderScale=1
+            // Quality only changes the lighting tier; the chosen native /
+            // MetalFX / automatic render mode is preserved.
+            _=p.settings.selectQuality(id-210)
             p.changed=true;applyQuality()
         case 220:
             p.settings.lightning.toggle()
             if p.settings.lightning && p.settings.lightningRate==0 {p.settings.lightningRate=1}
+            hud.say(p.settings.lightning ? "雷电已开启":"雷电已关闭")
         case 221:p.settings.headBob.toggle();hud.say(p.settings.headBob ? "步行起伏已开启":"步行起伏已关闭")
         case 224:
             guard hud.metalFX else{hud.say("当前设备不支持 MetalFX");return}
-            let scale=p.settings.renderScale
-            p.settings.dynamicScale=false
-            p.settings.renderScale=scale>0.9 ? 0.75 : scale>0.7 ? 2.0/3.0 : 1
+            _=p.settings.cycleRenderMode(metalFX:true)
             p.changed=true
-            hud.say(p.settings.resolutionName)
+            hud.say(p.settings.renderModeLabel)
         case 223:
-            p.settings=defaultSettings()
-            p.settings.fullScreen=prior.fullScreen
-            p.frozen=false;p.changed=true;applyQuality()
+            let now=CACurrentMediaTime()
+            if resetConfirm.press(.all,now:now) {
+                p.settings.resetAll(to:defaultSettings())
+                p.frozen=false;p.changed=true;applyQuality()
+                hud.say(UXCopy.resetAllDone)
+            }else{
+                hud.say(UXCopy.resetAllArmed,duration:4)
+            }
         case 225:window?.toggleFullScreen(nil)
         case 226:
-            let available=p.canRest
+            let touring=p.state.touring, available=p.canRest
             menu(0)
             if available {_=p.action("rest")}
-            else {hud.say("走近沙发或座椅，再按 Z 坐下")}
+            else {hud.say(touring ? UXCopy.seatTourHint:UXCopy.seatNoneHint)}
         case 227:
             p.frozen.toggle()
-            hud.say(p.frozen ? "风雨已暂停，仍可调整取景":"风雨已恢复")
+            hud.say(p.frozen ? UXCopy.pausedToast:UXCopy.resumedToast)
         case 228:takePhoto(wallpaper:false)
-        case 229:p.settings.photoSize=1-p.settings.photoSize
-        case 230:menu(0);hud.clean=true
-        case 231:
-            for item in [Adjustment.hour,.rain,.wind,.windAngle,.swell,.mist,.clouds,.lamplight,.daylight,.lightningRate] {
-                let path=item.control.path
-                p.settings[keyPath:path]=GameOptions()[keyPath:path]
-            }
-            p.settings.lightning=false
+        case 229:
+            p.settings.photoSize=1-p.settings.photoSize
+            hud.say("照片尺寸："+(p.settings.photoSize==0 ? "4K":"8K"))
+        case 230:menu(0);hud.clean=true;hud.focus = -1;hud.needsDisplay=true
+        case 231:p.settings.resetDusk();hud.say(UXCopy.resetDuskDone)
         case 232:
             stats.toggle()
             frameStats?.resetHudWindow()
             timerStart=CACurrentMediaTime()
             hud.timing=""
-        case 233:
-            for item in [Adjustment.master,.ocean,.rainfall,.gusts,.room,.steps,.thunder] {
-                let path=item.control.path
-                p.settings[keyPath:path]=GameOptions()[keyPath:path]
-            }
-            p.settings.muted=false
-        case 240...244:p.settings.resolution=id-240;applyQuality()
+            hud.statsOn=stats
+            hud.say(stats ? "帧率读数已开启":"帧率读数已关闭")
+        case 233:p.settings.resetMix();hud.say(UXCopy.resetMixDone)
+        case 240...244:
+            _=p.settings.selectResolution(id-240);applyQuality()
         case 250...253:
-            guard id==250 || hud.metalFX else{return}
-            p.settings.dynamicScale=id==253
-            p.settings.renderScale=[1,0.75,2.0/3.0,1][id-250]
+            guard id==250 || hud.metalFX else{hud.say("当前设备不支持 MetalFX");return}
+            _=p.settings.selectRenderMode(RenderMode(rawValue:id-250) ?? .native,metalFX:hud.metalFX)
             p.changed=true
-        case 260...263:p.settings.photoSamples=8 << (id-260)
+            hud.say(p.settings.renderModeLabel)
+        case 260...263:
+            p.settings.photoSamples=8 << (id-260)
+            hud.say("每张照片累积 \(p.settings.photoSamples) 次采样")
         default:break
         }
         if p.settings != prior {persist()}
         overlay(CACurrentMediaTime(),true)
     }
+    // Apply a slider nudge (keyboard arrows or a VoiceOver increment/decrement)
+    // through the same Adjustment policy as the mouse; persist immediately so a
+    // keyboard-only user never loses a change on quit.
+    @discardableResult
+    private func applyAdjustment(_ id:Int,nudge:Int)->Bool {
+        guard hud.mode>0,!photographing,!hud.failed,let p=player,let item=Adjustment(rawValue:id) else{return false}
+        item.nudge(&p.settings,by:nudge)
+        dirtySettings=true
+        persist()
+        hud.announce("\(item.accessibilityLabel) \(item.accessibilityValue(p.settings))")
+        overlay(CACurrentMediaTime(),true)
+        hud.needsDisplay=true
+        return true
+    }
+    // Keyboard model while a menu is open: Tab/Shift-Tab cycle, arrows move to
+    // the nearest control (slider rows adjust with ←/→), Return/Space activate,
+    // Esc closes. No gameplay shortcut is reachable from inside the menu.
+    private func menuKey(_ event:NSEvent)->Bool {
+        let k=event.keyCode
+        let shift=event.modifierFlags.contains(.shift)
+        let now=CACurrentMediaTime()
+        switch k {
+        case 48:
+            resetConfirm.cancel()
+            _=hud.cycleFocus(shift ? -1:1)
+        case 53:
+            resetConfirm.cancel();menu(0);return true
+        case 36,76:
+            if hud.focus >= 0 {perform(hud.focus)} else {menu(0)}
+            return true
+        case 49:
+            if hud.focus >= 0 {perform(hud.focus)}
+            return true
+        case 123,124:
+            let dir = k==124 ? 1 : -1
+            resetConfirm.cancel()
+            if let item=hud.focusedAdjustment() {
+                _=applyAdjustment(item.rawValue,nudge:dir)
+                return true
+            }
+            _=hud.moveFocus(dir,0)
+        case 125,126:
+            resetConfirm.cancel()
+            _=hud.moveFocus(0,k==125 ? 1 : -1)
+        default:
+            return false
+        }
+        overlay(now,true)
+        return true
+    }
     override func keyDown(with event:NSEvent){
+        let mods=event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // The menu bar owns ⌘L/⌘1–4/⌘0/⌘Q etc.; every other ⌘/⌥/⌃ combination
+        // (⌘P, ⌘V, ⌘R, ⌘Z, ⌘S, ⌘A, ⌘D, ⌘X, ⌘I, ⌘B, ⌘F, ⌘5…) is swallowed here
+        // instead of triggering gameplay, movement or a photo. Shift still
+        // selects fast walking.
+        if !mods.isDisjoint(with:[.command,.option,.control]) {return}
+        if hud.failed {
+            if !event.isARepeat {
+                if event.keyCode==15 {perform(900)}
+                else if event.keyCode==37 {perform(901)}
+            }
+            return
+        }
         guard let p=player else{return}
-        if hud.mode==0 && !hud.clean {hud.show()}
+        if photographing {
+            // Only Esc or P cancel; H, Tab, 1–9, T/R/G… are ignored so the
+            // frozen snapshot, clean state and progress line stay intact.
+            if !event.isARepeat && [53,35].contains(event.keyCode) {cancelPhoto()}
+            return
+        }
+        if hud.mode != 0 {_=menuKey(event);return}
+        if !hud.clean {hud.show()}
         let k=event.keyCode
         if [0,1,2,13,123,124,125,126].contains(k){
-            if hud.mode==0 {keys.insert(k);fast=event.modifierFlags.contains(.shift)}
+            keys.insert(k);fast=event.modifierFlags.contains(.shift)
             return
         }
         if event.isARepeat {return}
@@ -1150,7 +1560,10 @@ final class GameView: MTKView, MTKViewDelegate {
         case 3:perform(225)
         case 6:perform(226)
         case 49:perform(227)
-        case 4:hud.clean.toggle();if !hud.clean{hud.show()}
+        case 4:
+            hud.clean.toggle()
+            if !hud.clean {hud.show();hud.say("已显示全部界面",duration:1.8)}
+            else {hud.needsDisplay=true}
         case 34:perform(232)
         case 7:perform(224)
         case 46:perform(83)
@@ -1161,29 +1574,38 @@ final class GameView: MTKView, MTKViewDelegate {
         case 5:perform(19)
         case 15:perform(0)
         case 12,14:p.action("next",k==12 ? -1:1);menu(0)
-        default:super.keyDown(with:event)
+        default:return
         }
         overlay(CACurrentMediaTime(),true)
     }
     override func keyUp(with event:NSEvent){keys.remove(event.keyCode)}
     override func flagsChanged(with event:NSEvent){fast=event.modifierFlags.contains(.shift)}
     override func scrollWheel(with event:NSEvent){
-        guard hud.mode==0 else{return}
+        guard hud.mode==0,!photographing,!hud.failed else{return}
         player?.action("zoom",-event.scrollingDeltaY*(event.hasPreciseScrollingDeltas ? 1.0:10))
     }
-    override func magnify(with event:NSEvent){if hud.mode==0 {player?.action("zoom",-event.magnification*240)}}
+    override func magnify(with event:NSEvent){
+        guard hud.mode==0,!photographing,!hud.failed else{return}
+        player?.action("zoom",-event.magnification*240)
+    }
     override func mouseMoved(with event:NSEvent){
-        guard activeGame || smokeTest else{return}
+        guard !photographing,!hud.failed,activeGame || smokeTest else{return}
         let pos=hud.convert(event.locationInWindow,from:nil)
         if hud.mode==0 {
-            if pointerLocked || bounds.contains(pos){look(event.deltaX,event.deltaY)}
+            if pointerLocked {look(event.deltaX,event.deltaY);return}
+            // With a free cursor the Tab pill is a real control: hover it and
+            // click it; elsewhere a move still turns the camera.
+            let id=hud.id(at:pos)
+            if id != hud.hover {hud.hover=id;hud.needsDisplay=true}
+            if id < 0 && bounds.contains(pos) {look(event.deltaX,event.deltaY)}
             return
         }
         let id=hud.id(at:pos)
         if id != hud.hover {hud.hover=id;hud.needsDisplay=true}
     }
     private func slider(_ id:Int,_ cursor:NSPoint) {
-        guard let p=player,let track=hud.clicks.first(where:{$0.1==id})?.0 else{return}
+        guard hud.mode>0,!photographing,!hud.failed,let p=player,
+              let track=hud.clicks.first(where:{$0.1==id})?.0 else{return}
         let v=Float(max(0,min(1,(cursor.x-track.minX-7)/(track.width-14))))
         guard let item=Adjustment(rawValue:id) else{return}
         item.apply(v,to:&p.settings)
@@ -1192,18 +1614,27 @@ final class GameView: MTKView, MTKViewDelegate {
     }
     override func mouseDown(with event:NSEvent){
         dragStart=hud.convert(event.locationInWindow,from:nil)
+        if hud.failed {dragID=hud.id(at:dragStart);distance=0;return}
+        guard !photographing else{dragID = -1;distance=0;return}
         dragID=pointerLocked ? -1:hud.id(at:dragStart);distance=0
+        if hud.mode>0, hud.focus != dragID {hud.focus=dragID;hud.needsDisplay=true}
         slider(dragID,dragStart)
     }
     override func mouseDragged(with event:NSEvent) {
         let loc=hud.convert(event.locationInWindow,from:nil)
         distance+=abs(event.deltaX)+abs(event.deltaY)
+        guard !hud.failed,!photographing else{return}
         if Adjustment(rawValue:dragID) != nil{slider(dragID,loc);return}
         if dragID<0 {look(event.deltaX,event.deltaY)}
     }
     override func mouseUp(with event:NSEvent){
         let loc=hud.convert(event.locationInWindow,from:nil)
         defer {dragID = -1;distance=0}
+        if hud.failed {
+            if distance<6,dragID>=0,dragID==hud.id(at:loc) {perform(dragID)}
+            return
+        }
+        guard !photographing else{return}
         if dirtySettings {persist()}
         guard distance<6 else{return}
         if dragID>=0 && dragID==hud.id(at:loc) {perform(dragID);return}

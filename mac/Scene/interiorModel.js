@@ -9,7 +9,17 @@ export const kind = {
 }
 
 export function finish(type, tint, scale=1, gloss=.24, intensity=0) {
-  const rgb=typeof tint==='string' ? [0,2,4].map(i=>parseInt(tint.slice(i,i+2),16)/255) : tint
+  const raw=typeof tint==='string' ? [0,2,4].map(i=>parseInt(tint.slice(i,i+2),16)/255) : tint
+  // The export stores tint in 8-bit sRGB (see bake.mjs / Shared.metal dye).
+  // Authored values above 1 only express a brighter/warmer relation; keep
+  // that relation by normalising the brightest channel onto 1 instead of
+  // letting the byte conversion flatten the colour to pure white.
+  let r=Math.max(0,Number.isFinite(raw[0])?raw[0]:0)
+  let g=Math.max(0,Number.isFinite(raw[1])?raw[1]:0)
+  let b=Math.max(0,Number.isFinite(raw[2])?raw[2]:0)
+  const peak=Math.max(r,g,b)
+  if(peak>1){r/=peak;g/=peak;b/=peak}
+  const rgb=[r,g,b]
   return {id:kind[type],rgb,scale,gloss,intensity}
 }
 
@@ -29,6 +39,64 @@ function boxGrid(segments){
   for(let i=0;i<g.index.count;i++)vertex[g.index.getX(i)]=i
   return {vertex,index:g.index}
 }
+
+// Restore a usable direction for vertices whose authored normal collapsed to
+// zero (pinched leaf rows, duplicate lathe seams). Non-degenerate incident
+// face normals are summed in area-weighted form; vertices whose every
+// incident triangle is degenerate borrow the nearest resolved normal. The
+// vertex order and positions are left untouched, so the export layout stays
+// identical and the repair is deterministic.
+function repairNormals(g){
+  const normal=g.attributes.normal,pos=g.attributes.position,ix=g.index
+  if(!normal)return null
+  let zeros=0
+  for(let i=0;i<normal.count;i++){
+    const x=normal.getX(i),y=normal.getY(i),z=normal.getZ(i)
+    if(x*x+y*y+z*z<1e-8)zeros++
+  }
+  if(!zeros)return null
+  const n=normal.count,out=new Float32Array(n*3),acc=new Float32Array(n*3),done=new Uint8Array(n)
+  const faces=ix?ix.count:pos.count
+  for(let i=0;i<faces;i+=3){
+    const a=ix?ix.getX(i):i,b=ix?ix.getX(i+1):i+1,c=ix?ix.getX(i+2):i+2
+    const ax=pos.getX(a),ay=pos.getY(a),az=pos.getZ(a)
+    const ux=pos.getX(b)-ax,uy=pos.getY(b)-ay,uz=pos.getZ(b)-az
+    const vx=pos.getX(c)-ax,vy=pos.getY(c)-ay,vz=pos.getZ(c)-az
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx
+    if(nx*nx+ny*ny+nz*nz<1e-20)continue
+    for(const v of [a,b,c]){
+      acc[v*3]+=nx;acc[v*3+1]+=ny;acc[v*3+2]+=nz
+    }
+  }
+  for(let i=0;i<n;i++){
+    const x=normal.getX(i),y=normal.getY(i),z=normal.getZ(i)
+    if(x*x+y*y+z*z>=1e-8){
+      out[i*3]=x;out[i*3+1]=y;out[i*3+2]=z;done[i]=1;continue
+    }
+    const ax=acc[i*3],ay=acc[i*3+1],az=acc[i*3+2],l=Math.hypot(ax,ay,az)
+    if(l>1e-12){out[i*3]=ax/l;out[i*3+1]=ay/l;out[i*3+2]=az/l;done[i]=1}
+  }
+  for(let i=0;i<n;i++){
+    if(done[i])continue
+    let best=-1,bd=Infinity
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i)
+    for(let j=0;j<n;j++){
+      if(!done[j])continue
+      const dx=pos.getX(j)-x,dy=pos.getY(j)-y,dz=pos.getZ(j)-z,d=dx*dx+dy*dy+dz*dz
+      if(d<bd){bd=d;best=j}
+    }
+    if(best<0){out[i*3+1]=1;continue}
+    out[i*3]=out[best*3];out[i*3+1]=out[best*3+1];out[i*3+2]=out[best*3+2]
+    done[i]=1
+  }
+  return out
+}
+
+// Counts accumulated by Joinery.build(): half-degenerate quads whose live
+// triangle was kept and packed with the next survivor, and fully degenerate
+// quads/trailing triangles that were dropped. Audit/reporting only; the
+// vertex stream is not affected.
+export const joineryAudit={collapsed:0,dropped:0}
 
 export class Joinery {
   constructor(){
@@ -53,6 +121,7 @@ export class Joinery {
     const m=this.frame.clone().multiply(local)
     const nm=new T.Matrix3().getNormalMatrix(m)
     const {position,normal,uv}=g.attributes
+    const fixed=repairNormals(g)
     const base=this.xyz.length/3
     const p=new T.Vector3(),n=new T.Vector3()
     const offset=metric?this.random():0
@@ -66,7 +135,8 @@ export class Joinery {
     const count=grid?grid.vertex.length:position.count
     for(let i=0;i<count;i++){
       const j=grid?grid.vertex[i]:i
-      p.fromBufferAttribute(position,j);n.fromBufferAttribute(normal,j)
+      p.fromBufferAttribute(position,j)
+      if(fixed)n.fromArray(fixed,j*3);else n.fromBufferAttribute(normal,j)
       let s=uv.getX(j),t=uv.getY(j)
       if(metric){
         // Both box types emit six equally subdivided faces in XYZ order.
@@ -90,6 +160,12 @@ export class Joinery {
   }
   box(x,y,z,w,h,d,material,r=0,rot=0,segments=1){
     if(r>0){
+      // RoundedBoxGeometry pinches its straight band to nothing when the
+      // corner radius reaches half the smallest dimension; the bevel rows
+      // then differ by nanometres and can collapse into zero-area slivers
+      // once the room translation is rounded to float32 by the export.
+      // Keep a narrow straight band so the bevel rows stay distinct.
+      r=Math.min(r,Math.min(w,h,d)*.49)
       const key=[w,h,d,r,segments].join(',')
       if(!this.rounded.has(key))this.rounded.set(key,new RoundedBoxGeometry(w,h,d,segments,r))
       const grid=this.grids[segments]??=boxGrid(segments)
@@ -141,7 +217,50 @@ export class Joinery {
       ['position',this.xyz,3],['normal',this.norm,3],['uv',this.uv,2],
       ['tint',this.tint,3],['detail',this.detail,3]
     ]) g.setAttribute(name,new T.Float32BufferAttribute(array,size))
-    g.setIndex(this.indices)
+    // A lathe axis or a pinched sheet edge collapses one triangle of a quad
+    // (two triangles = six indices). ForestPanels reads the opaque streams in
+    // fixed six-index blocks, so dropping single triangles would shift every
+    // later panel. Keep every intact quad at its block boundary, drop only
+    // fully degenerate quads, and pack the surviving triangle of a
+    // half-degenerate quad together with the next survivor into a new block.
+    // A collapsed quad never forms a rectangular panel, so the panel set
+    // seen by ForestPanels is unchanged while no zero-area triangle remains.
+    const source=this.indices,xyz=this.xyz,kept=[]
+    const live=(i0,i1,i2)=>{
+      const a=i0*3,b=i1*3,c=i2*3
+      // Quantise to float32 before measuring: the attribute stream stores
+      // float32, and a triangle that only collapses after that rounding must
+      // not survive as a zero-area face in the export.
+      const ax=Math.fround(xyz[a]),ay=Math.fround(xyz[a+1]),az=Math.fround(xyz[a+2])
+      const ux=Math.fround(xyz[b])-ax,uy=Math.fround(xyz[b+1])-ay,uz=Math.fround(xyz[b+2])-az
+      const vx=Math.fround(xyz[c])-ax,vy=Math.fround(xyz[c+1])-ay,vz=Math.fround(xyz[c+2])-az
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx
+      return nx*nx+ny*ny+nz*nz>=1e-20
+    }
+    let pending=null,i=0
+    const hold=tri=>{
+      if(pending)kept.push(...pending,...tri),pending=null
+      else pending=tri
+    }
+    for(;i+6<=source.length;i+=6){
+      const a=live(source[i],source[i+1],source[i+2])
+      const b=live(source[i+3],source[i+4],source[i+5])
+      if(a&&b){
+        kept.push(source[i],source[i+1],source[i+2],source[i+3],source[i+4],source[i+5])
+        continue
+      }
+      if(!a&&!b){joineryAudit.dropped++;continue}
+      joineryAudit.collapsed++
+      hold(a?[source[i],source[i+1],source[i+2]]:[source[i+3],source[i+4],source[i+5]])
+    }
+    // Meshes whose index count is not a multiple of six (extruded panels)
+    // leave a trailing triangle that ForestPanels never reads as a block.
+    for(;i<source.length;i+=3){
+      if(!live(source[i],source[i+1],source[i+2])){joineryAudit.dropped++;continue}
+      hold([source[i],source[i+1],source[i+2]])
+    }
+    if(pending)kept.push(...pending)
+    g.setIndex(kept)
     g.computeBoundingBox();g.computeBoundingSphere()
     return g
   }

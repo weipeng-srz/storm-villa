@@ -5,6 +5,10 @@ import { c,curtains,rug,cabinetry,vessel,cup,stack,branch,mounting } from './soc
 const plume=finish('cloth','ede6d9',1.93,.16),ash=finish('cloth','788681',1.72,.16)
 const bronze=finish('metal','986844',1,.69)
 const celadon=finish('porcelain','547269',1,.44)
+// The bedside and credenza lamps carry fabric shades; the credenza shade is
+// a lit shade finish so the light belongs to a real emitter rather than a
+// plain cloth shell.
+const pineShade=finish('shade','3b504a',1,.16)
 const artistBoard=(id)=>({...c.pulp,id:7,intensity:id})
 
 // The two procedural print families have different native proportions.
@@ -82,7 +86,8 @@ function lantern(m,x,z,lights){
     m.turn(x,y,z,[[r,0],[r+.002,.005],[r,.009]],bronze,34)
   }
   m.ball(x,1.174,z,.064,.045,.064,c.light)
-  lights.push([x,1.164,z,.858])
+  // Glow ball inside the pearl lantern shade.
+  lights.push([x,1.164,z,.858*1.58,0,.148])
 }
 function credenza(m,x,z){
   m.group(x,0,z,Math.PI,()=>{
@@ -100,7 +105,7 @@ function credenza(m,x,z){
     m.box(.928,.813,-.137,.216,.027,.161,c.flax,.012)
     m.pipe([1.24,.797,.026],[1.24,.818,.026],.104,c.wenge)
     m.pipe([1.24,.814,.026],[1.24,1.168,.026],.019,c.brass)
-    m.turn(1.24,1.093,.026,[[.185,0],[.187,.036],[.171,.081],[.122,.137],[.052,.161],[0,.171]],c.pine,34)
+    m.turn(1.24,1.093,.026,[[.185,0],[.187,.036],[.171,.081],[.122,.137],[.052,.161],[0,.171]],pineShade,34)
     m.ball(1.24,1.097,.026,.083,.041,.083,c.light)
   })
 }
@@ -139,5 +144,10 @@ export function guestRoom(m,lights){
     }
   })
   tubChair(m,16.734,1.954,2.365,c.pine,.444,0)
-  lights.push([17.639,1.119,3.163,.74],[17.977,2.414,-3.32,.53])
+  // Brass picture light grazing the triptych from the headboard crest.
+  for(const u of [-.62,.62])m.pipe([17.977+u,2.416,-3.4],[17.977+u,2.47,-3.2],.012,c.brass,.012,10)
+  m.box(17.977,2.475,-3.17,1.92,.03,.062,c.bronze,.008)
+  m.box(17.977,2.455,-3.17,1.78,.012,.038,c.light,.004)
+  lights.push([17.639,1.119,3.163,.74*1.58,0,.148],
+    [17.977,2.438,-3.17,.53*1.58,1,.06])
 }

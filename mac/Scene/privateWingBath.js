@@ -39,7 +39,8 @@ function soakingPool(m,lights){
   candle(m,X+.27,.693,-.476,.041,.089)
   atomizer(m,X+.103,.693,-.482,.029,.088)
   folded(m,X-.184,.693,-.48,.219,.165,.054,k.linen)
-  lights.push([X+.27,.815,-.476,.107])
+  // Candle flame: a bare warm source, not a fabric shade.
+  lights.push([X+.27,.815,-.476,.107*1.58,0,.06])
   // Low stool carrying two bath towels.
   const x=18.4,z=.84
   for(let i=0;i<3;i++){
@@ -75,7 +76,8 @@ function vanity(m,lights){
       band(m,0,.025,0,.472,.009,k.glow,72)
       m.turn(0,-.015,0,[[0,0],[.454,0]],k.mirror,72)
     })
-    lights.push([x,1.705,3.403,.576],[x,.247,3.119,.209])
+    // Halo source at the top of the mirror's glow ring, plus the toe-kick strip.
+    lights.push([x,2.2,3.48,.576*1.58,0,.06],[x,.247,3.119,.209*1.58,1,.06])
   }
   atomizer(m,18.277,.778,3.221,.036,.14)
   atomizer(m,18.377,.778,3.18,.031,.102,'839283')
@@ -117,7 +119,8 @@ function shower(m,lights){
   atomizer(m,x-.831,.531,-3.331,.04,.18)
   atomizer(m,x-.712,.531,-3.373,.044,.209,'98a18c')
   m.box(x,2.765,-3.46,2.076,.017,.033,k.glow)
-  lights.push([x,2.704,-3.331,.692])
+  // Under the shower's ceiling glow strip.
+  lights.push([x,2.74,-3.42,.692*1.58,0,.06])
 
   const cx=19.615
   m.box(cx,.381,-3.273,1.423,.078,.515,k.teak,.015)

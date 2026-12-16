@@ -8,23 +8,45 @@ const spiral=2.399963
 // Each void removes complete cells from the lamina. Move only the bordering
 // vertices to round a fenestra or pinch the throat of an open split. The two
 // sides of the midrib have independent, staggered series of secondary ribs.
-function margins(plant,columns,rows,divisions,age){
+// Age and flank choose how wide, deep and slanted each tear or hole grows,
+// so neighbouring leaves of one shoot never share a cut-out template.
+function margins(plant,columns,rows,divisions,age,seed){
   const gaps=[]
+  const maturity=clamp((age-.1)/.82)
   for(const side of [-1,1]){
     const count=divisions+Number(divisions>2&&plant.rng()<.45)
+    // Each flank starts at its own row and drifts with leaf age.
+    const phase=plant.r(-.16,.16)+(side>0?.11:-.11)+(maturity-.5)*.13+(seed-.5)*.16
+    const leanBias=(seed>.5?1:-1)*(plant.rng()<.24?-1:1)
     for(let i=0;i<count;i++){
-      const row=round(rows*(.085+.747*(i+.52+side*.117+plant.r(-.09,.09))/count))
+      const row=round(rows*(.083+.75*(i+.5+phase+plant.r(-.16,.16))/count))
       const eye=plant.rng()<(i===count-1?.26:.77)
-      const outer=eye?round(plant.r(7,10)):0
-      if(eye)gaps.push({side,row,start:round(plant.r(3,5)),end:outer,depth:outer>7?2:1})
+      const outer=eye?round(plant.r(6,11)):0
+      if(eye){
+        const start=round(plant.r(3,6)),end=Math.max(start+2,outer)
+        const depth=end-start>6&&plant.rng()<.56?2:1
+        // Fenestrae lean toward the margin or the midrib; the flank and
+        // the leaf age set the slant, with an occasional flipped leaf.
+        const tilt=side*plant.r(.14,.46)*(.6+.55*maturity)*(plant.rng()<.3?-1:1)
+        gaps.push({side,row,start,end,depth,tilt,rounding:plant.r(.34,.62)})
+      }
       if(count>2||plant.rng()<.57){
-        const start=eye?outer+round(plant.r(2,4)):round(plant.r(4,10))
-        gaps.push({side,row,start,end:columns,depth:1,split:plant.r(.94,1.95)})
+        const start=eye?outer+round(plant.r(2,5)):round(plant.r(4,11))
+        // Older leaves tear deeper. Each tear opens at its own rate and
+        // leans toward base or tip, so the two flanks never mirror alike.
+        const splinter=plant.rng()<.34
+        gaps.push({side,row,start,end:columns,depth:1,
+          split:plant.r(.78,2.14)*(.72+.42*maturity),
+          exponent:plant.r(1.1,2.4),
+          lean:(splinter?-leanBias:leanBias)*plant.r(.34,.96)*(.62+.52*maturity),
+          pinch:plant.r(.24,.66)})
       }
     }
     if(!count&&age>.69){
       const row=round(rows*plant.r(.29,.82))
-      gaps.push({side,row,start:columns-3,end:columns,depth:1,split:.44})
+      gaps.push({side,row,start:columns-3,end:columns,depth:1,
+        split:plant.r(.34,.6),exponent:plant.r(1.15,1.9),
+        lean:plant.r(-.56,.56),pinch:plant.r(.3,.6)})
     }
   }
   return gaps
@@ -33,28 +55,38 @@ function margins(plant,columns,rows,divisions,age){
 function contour(gaps,x,y,n,m){
   const side=Math.sign(x),r=abs(x)
   let u=r,v=y,lip=0
-  for(const {side:flank,row,start,end,depth,split} of gaps){
-    if(side!==flank||r<start||r>end)continue
-    const dy=y-row,d=abs(dy)
+  for(const {side:flank,row,start,end,depth,split,exponent,lean,pinch,tilt,rounding} of gaps){
+    if(side!==flank)continue
     if(split){
+      if(r<start||r>end)continue
       const t=(r-start)/(end-start)
-      const mouth=split*t**1.65-.71
+      // The tear centre drifts across its length so long rips run
+      // diagonally toward the tip or back toward the petiole.
+      const centre=row+lean*t*1.35
+      const dy=y-centre,d=abs(dy)
+      const mouth=split*t**exponent-.71
       // Ease a wide mouth through the next rows so its corners cannot
       // overtake the next rib as the margin peels away.
       if(d>1){
         if(d<4)v+=Math.sign(dy)*Math.max(0,mouth)*(4-d)/3
         continue
       }
-      if(!dy)u-=.55
+      if(d<.38)u-=pinch
       else{
         v+=dy*mouth
         if(r===end)u-=.34
       }
       lip=.2+.8*t*t
-    }else if(d<=depth){
-      const dx=(2*r-start-end)/(end-start)
-      u+=dx*(end-start)*.5*(Math.sqrt(1-.5*(dy/depth)**2)-1)
-      v+=dy*(Math.sqrt(1-.5*dx*dx)-1)
+    }else{
+      if(r<start-1||r>end+1)continue
+      const dy=y-row,d=abs(dy)
+      if(d>depth)continue
+      // Slant the opening by shifting its centre along the rows. The
+      // rounding factor sets round fenestrae against narrow slits.
+      const dx=(2*(r-tilt*dy)-start-end)/(end-start)
+      if(abs(dx)>1.05)continue
+      u+=dx*(end-start)*.5*(Math.sqrt(Math.max(.001,1-rounding*(dy/depth)**2))-1)
+      v+=dy*(Math.sqrt(Math.max(.001,1-rounding*dx*dx))-1)
       lip=.38
     }
   }
@@ -107,9 +139,9 @@ class Aroid extends Plant{
     const seed=clamp(this.seed()*.69+(arrow?.04:split?.12:.29))
     const divisions=split?round(clamp((age-.09)*3.9)*this.r(4.6,6.2)):0
     const n=divisions?19:12,m=divisions?72:36
-    const gaps=margins(this,n,m,divisions,age)
+    const gaps=margins(this,n,m,divisions,age,seed)
     const width=length*(split?.475:arrow?.37:.423)*this.r(.91,1.07)
-    const thickness=.00052+.00069*length
+    const thickness=.00030+.00036*length
     const arc=this.r(.76,1.25)+age*.31
     const tilt=pitch+.5*arc,turn=this.r(-.102,.102),twist=this.r(-.37,.37)
     const rolled=clamp(1-age*4.2),dry=clamp((age-.71)*4.1)

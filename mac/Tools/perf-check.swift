@@ -11,6 +11,10 @@
 // snap(view), excluded from every statistic and recorded per segment and in
 // frames.csv (view_warmup_frames). Default 0 keeps the original cold-cut
 // behaviour; the report states which mode was used.
+// SNAP_KEEP_TIME=1 sets TIME only before the first view; later cuts keep the
+// running simulation clock like the interactive Game does, so the Forest
+// timeJump resync is no longer triggered at every cut. Default 0 resets TIME
+// at each cut (the historical measurement protocol).
 // STABILITY=1 enables the long-run thermal mode (P1 006): without an explicit
 // DURATION it measures for 1200 s and records per-minute rows, first/last five
 // minute comparisons, thermal transitions and the power source. Every output
@@ -30,6 +34,7 @@ private struct Options {
     let warmup, duration: Double
     let dt, time, scale, rain, wind, daylight, light, exposure: Float
     let freeze, stability: Bool
+    let snapKeepTime: Bool
     let warmupPerView: Double
     let settleFrames: Int
     let expected: String?
@@ -56,6 +61,7 @@ private struct Options {
         level = try integer("LEVEL", 2, 0...3)
         warmup = try number("WARMUP", 4, 0...3600)
         stability = try integer("STABILITY", 0, 0...1) == 1
+        snapKeepTime = try integer("SNAP_KEEP_TIME", 0, 0...1) == 1
         let durationDefault = stability && env["DURATION"] == nil ? 1200.0 : 30.0
         duration = try number("DURATION", durationDefault, 0.001...86400)
         frames = try integer("FRAMES", 0, views.count...10_000_000)
@@ -65,7 +71,7 @@ private struct Options {
         freeze = try integer("FREEZE", 0, 0...1) == 1
         warmupPerView = try number("WARMUP_PER_VIEW", 0, 0...3600)
         settleFrames = try integer("SETTLE_FRAMES", 0, 0...100000)
-        rain = Float(try number("RAIN", 1, 0...4))
+        rain = Float(try number("RAIN", 1, 0...2))
         wind = Float(try number("WIND", 0.92, 0...4))
         daylight = Float(try number("DAYLIGHT", 1, 0...4))
         light = Float(try number("LIGHT", 1, 0...4))
@@ -310,11 +316,18 @@ private func writeFrames(_ samples: [Sample], warmupByView: [Int: Int], to url: 
 // thermal or power-mode transition. All windows use the same nearest-rank
 // definitions as the main report; 1% Low is null when a window has <100 frames.
 private func stabilityReport(_ samples: [Sample], _ probes: [Probe], startNS: UInt64, entryNS: UInt64,
-                             views: [Int], names: [String]) -> Report {
+                             views: [Int], names: [String], warmups: [(UInt64, UInt64)] = []) -> Report {
     let totalNS = samples.last?.elapsedNS ?? 0
     let minuteNS: UInt64 = 60_000_000_000
     let minuteCount = max(1, Int((Double(totalNS) / Double(minuteNS)).rounded(.up)))
     let offsetNS = startNS > entryNS ? startNS - entryNS : 0
+    // Sample elapsedNS and stability minutes use measured wall time, which
+    // excludes per-view warm-up. Map probe wall time onto the same timeline.
+    func measuredRel(_ rel: UInt64) -> UInt64 {
+        var skipped: UInt64 = 0
+        for (lo, hi) in warmups where rel > lo { skipped += min(rel, hi) - lo }
+        return rel > skipped ? rel - skipped : 0
+    }
     func thermalLabel(_ raw: Int) -> String {
         switch raw {
         case 0: return "nominal"
@@ -326,7 +339,7 @@ private func stabilityReport(_ samples: [Sample], _ probes: [Probe], startNS: UI
     }
     func probeRel(_ p: Probe) -> UInt64? {
         guard p.sinceEntryNS >= offsetNS else { return nil }
-        return p.sinceEntryNS - offsetNS
+        return measuredRel(p.sinceEntryNS - offsetNS)
     }
     func probesBetween(_ start: UInt64, _ end: UInt64) -> [Probe] {
         probes.filter { p in
@@ -449,7 +462,7 @@ private func performancePage(_ result: Report) throws -> String {
 
     画质 \(n(result,"quality",0))，内部 \(n(result,"inputWidth",0)) × \(n(result,"inputHeight",0))，输出 \(n(result,"width",0)) × \(n(result,"height",0))。首机位前预热 \(n(result,"warmupSeconds",3)) 秒。\(window)
 
-    每机位切镜预热：\(result["perViewWarmupEnabled"] as? Bool == true ? "开启（WARMUP_PER_VIEW=\(n(result,"warmupPerViewSeconds",2)) s，SETTLE_FRAMES=\(n(result,"settleFrames",0))），切镜帧不计入统计" : "未开启（仅首机位前预热；后续机位切镜后直接采样）")。
+    每机位切镜预热：\(result["perViewWarmupEnabled"] as? Bool == true ? "开启（WARMUP_PER_VIEW=\(n(result,"warmupPerViewSeconds",2)) s，SETTLE_FRAMES=\(n(result,"settleFrames",0))），切镜帧不计入统计" : "未开启（仅首机位前预热；后续机位切镜后直接采样）")。切镜时间策略：\(result["snapKeepTime"] as? Bool == true ? "SNAP_KEEP_TIME=1，仅首次切镜设 TIME，后续保留运行中的模拟时钟" : "每个机位切镜重置 TIME（历史测量协议）")。
 
     ## 帧时间
 
@@ -611,9 +624,16 @@ private func performancePage(_ result: Report) throws -> String {
         hardware["thermalStateAtStart"] = probes[0].thermal.rawValue
         let created = ISO8601DateFormatter().string(from:Date())
         let advance: Float = options.freeze ? 0 : options.dt
+        var timeInitialised = false
         func snap(_ view: Int) throws {
             guard p.action("snap",view-1) else { throw Failure("Cannot select view \(view)") }
-            p.setTime(options.time)
+            // SNAP_KEEP_TIME keeps the running simulation clock after the first
+            // cut, matching interactive Game view switches; otherwise TIME is
+            // reset at every cut as in the historical measurement protocol.
+            if !options.snapKeepTime || !timeInitialised {
+                p.setTime(options.time)
+                timeInitialised = true
+            }
         }
         var firstDrawStart: UInt64 = 0, firstDrawEnd: UInt64 = 0, firstGPU = 0.0
         var viewWarmupFrames = [Int]()
@@ -646,15 +666,19 @@ private func performancePage(_ result: Report) throws -> String {
         cameras.reserveCapacity(count)
         ends.reserveCapacity(count)
 
-        // One contiguous measured interval. Each frame is the interval from
-        // the last synchronous completion, including advance, cuts, CPU
-        // encoding, queue wait, GPU execution and draining the local pool.
+        // Measured intervals exclude per-view warm-up: after a warm-up the
+        // interval boundary and CPU clock are reset, so the first measured
+        // frame is not charged for settle frames and each view's wall quota
+        // counts only measured frames. Samples' elapsedNS is cumulative
+        // measured wall time (the same timeline visual-check recomputes).
         sample("measuredStart")
         let startCPU = cpu(), start = wall()
         var previous = start, previousCPU = startCPU
+        var measuredNS: UInt64 = 0
+        var warmupSpans = [(UInt64, UInt64)]()
         var nextProbe = start + 1_000_000_000
         for (i,view) in options.views.enumerated() {
-            let first = samples.count, segmentStart = previous
+            let first = samples.count
             let quota = options.frames/count + (i < options.frames%count ? 1 : 0)
             try snap(view)
             // Per-view warm-up after the cut. Excluded from samples, frames.csv
@@ -670,8 +694,13 @@ private func performancePage(_ result: Report) throws -> String {
                     perViewWarm += 1
                 } while perViewWarm < options.settleFrames ||
                         Double(wall() - warmStart) < options.warmupPerView * 1e9
+                let warmEnd = wall()
+                warmupSpans.append((warmStart - start, warmEnd - start))
+                previous = warmEnd
+                previousCPU = cpu()
             }
             viewWarmupFrames.append(perViewWarm)
+            let segmentStart = previous
             repeat {
                 let (ms,drawNS) = try autoreleasepool { () throws -> (Double,UInt64) in
                     p.advance(advance)
@@ -682,8 +711,10 @@ private func performancePage(_ result: Report) throws -> String {
                 let nowCPU = cpu(), now = wall()
                 guard now > previous, nowCPU >= previousCPU else { throw Failure("Timing source unavailable") }
                 if samples.count == first { cameras.append(p.camera) }
-                samples.append(Sample(segment:i+1,view:view,simulation:p.time,elapsedNS:now-start,
-                                      wallNS:now-previous,drawNS:drawNS,cpuNS:nowCPU-previousCPU,
+                let wallNS = now - previous
+                measuredNS += wallNS
+                samples.append(Sample(segment:i+1,view:view,simulation:p.time,elapsedNS:measuredNS,
+                                      wallNS:wallNS,drawNS:drawNS,cpuNS:nowCPU-previousCPU,
                                       gpuMS:ms,submitted:Submission.read(renderer)))
                 if now >= nextProbe {
                     sample("interval",samples.count)
@@ -694,6 +725,7 @@ private func performancePage(_ result: Report) throws -> String {
             } while options.frames > 0 ? samples.count-first < quota : previous-segmentStart < segmentNS
             ends.append(samples.count)
         }
+        guard measuredNS > 0 else { throw Failure("No measured frames") }
         guard previousCPU > startCPU else { throw Failure("Process CPU clock unavailable") }
         sample("measuredEnd",samples.count)
         let health = telemetry(probes)
@@ -736,7 +768,8 @@ private func performancePage(_ result: Report) throws -> String {
         }
         let names = options.views.map { world.config.locations[$0-1].name }
         let stability: Report? = options.stability
-            ? stabilityReport(samples, probes, startNS: start, entryNS: entry, views: options.views, names: names)
+            ? stabilityReport(samples, probes, startNS: start, entryNS: entry, views: options.views,
+                              names: names, warmups: warmupSpans)
             : nil
         let scene = MeasureMeta.scene(root, stamp: MeasureMeta.stamp(root))
         let features = MeasureMeta.features()
@@ -759,9 +792,14 @@ private func performancePage(_ result: Report) throws -> String {
                 "warmupSeconds": options.warmup, "requestedSeconds": options.frames > 0 ? NSNull() : options.duration,
                 "weather": weather, "lightning": false, "features": features,
                 "stability": ["enabled": options.stability, "requestedDurationSeconds": options.duration],
+                "snapKeepTime": options.snapKeepTime,
+                "timePolicy": options.snapKeepTime ? "keep-simulation-time-across-cuts" : "reset-to-initial-time-each-cut",
                 "renderer": "offscreen-sync", "clock": "CLOCK_UPTIME_RAW"
             ] as Report
         ]
+        let warmupExcludedNS = warmupSpans.reduce(UInt64(0)) { $0 + ($1.1 - $1.0) }
+        let interViewGapNS = (previous - start) > measuredNS + warmupExcludedNS
+            ? (previous - start) - measuredNS - warmupExcludedNS : 0
         var report: Report = [
             "created":created, "build":stamp.id, "source":stamp.source ?? "unknown",
             "rendererVariant":variant, "resources":root.path, "shaderSHA256":shaderID, "routeSHA256":routeID,
@@ -776,8 +814,13 @@ private func performancePage(_ result: Report) throws -> String {
             "perViewWarmupEnabled":options.warmupPerView > 0 || options.settleFrames > 0,
             "mode":options.frames > 0 ? "fixedFrames" : "wallClock",
             "requestedFrames":options.frames, "requestedSeconds":options.frames > 0 ? 0 : options.duration,
-            "durationAtLeast30s":previous-start >= 30_000_000_000,
-            "settings":["dt":options.dt, "initialTime":options.time, "freeze":options.freeze,
+            "durationAtLeast30s":measuredNS >= 30_000_000_000,
+            "measuredWallSeconds":Double(measuredNS)/1e9,
+            "warmupExcludedSeconds":Double(warmupExcludedNS)/1e9,
+            "interViewGapSeconds":Double(interViewGapNS)/1e9,
+            "snapKeepTime":options.snapKeepTime,
+            "timePolicy":options.snapKeepTime ? "keep-simulation-time-across-cuts" : "reset-to-initial-time-each-cut",
+            "settings":["dt":options.dt, "initialTime":options.time, "freeze":options.freeze, "snapKeepTime":options.snapKeepTime,
                         "rain":options.rain, "wind":options.wind, "daylight":options.daylight,
                         "lamplight":options.light, "exposure":options.exposure, "lightning":false] as Report,
             "summary":summary, "raw":"frames.csv", "meta":"meta.json",
@@ -796,9 +839,12 @@ private func performancePage(_ result: Report) throws -> String {
                     : "Unmeasured. Compile with PROFILE and a renderer exposing completed-frame counters",
                 "sampling":"Nearest-rank quantiles. Equal wall time per view or total frames split evenly, warmup excluded",
                 "perViewWarmup":options.warmupPerView > 0 || options.settleFrames > 0
-                    ? "After every snap(view), frames are advanced and rendered for at least WARMUP_PER_VIEW seconds and SETTLE_FRAMES frames; those frames are excluded from samples, frames.csv and all statistics"
+                    ? "After every snap(view), frames are advanced and rendered for at least WARMUP_PER_VIEW seconds and SETTLE_FRAMES frames; those frames are excluded from samples, frames.csv and all statistics. The measured interval boundary and CPU clock are reset after warm-up, so warm-up wall time is not charged to the first measured frame and does not consume the per-view DURATION quota; sample elapsedNS is cumulative measured wall time"
                     : "Disabled (WARMUP_PER_VIEW=0, SETTLE_FRAMES=0). Only the global WARMUP before the first view is excluded, so later views start cold after their cut; pass WARMUP_PER_VIEW or SETTLE_FRAMES to exclude settle frames per view",
-                "clock":"TIME resets on each cut. Simulation advances by DT before each draw unless frozen. Draw DT remains positive",
+                "elapsedNS":"Cumulative sum of measured wall_ns; per-view warm-up gaps are excluded so elapsedNS always equals the running sum of wall_ns",
+                "clock":options.snapKeepTime
+                    ? "SNAP_KEEP_TIME=1 sets TIME only before the first view; later cuts keep the running simulation clock (like interactive Game view switches). Simulation advances by DT before each draw unless frozen"
+                    : "TIME resets to the initial time on each cut. Simulation advances by DT before each draw unless frozen. Draw DT remains positive",
                 "dimensions":"Input from live render attachments. Output from the private BGRA8 target. No browser or Retina multiplier"
             ]
         ]

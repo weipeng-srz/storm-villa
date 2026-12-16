@@ -1,5 +1,38 @@
 import { finish } from './interiorModel.js'
 
+// Roll a rounded welt along the four cloth edges, sampled on the same grid
+// as the faces. Following the rendered perimeter (with the corner bulge
+// shared by both adjacent edges) closes the gaps the old nine-point spline
+// left around the folds.
+function welt(m,cols,rows,{fn},mat,r=.004,rowsT=4){
+  const N=2*cols+2*rows,loop=[]
+  for(let i=0;i<cols;i++)loop.push([i/cols,0])
+  for(let j=0;j<rows;j++)loop.push([1,j/rows])
+  for(let i=0;i<cols;i++)loop.push([1-i/cols,1])
+  for(let j=0;j<rows;j++)loop.push([0,1-j/rows])
+  const edge=loop.map(([s,t])=>{
+    const q=fn(s,t,0)
+    const si=s===0?1/cols:s===1?1-1/cols:s,ti=t===0?1/rows:t===1?1-1/rows:t
+    const inside=fn(si,ti,0),front=fn(si,ti,1),back=fn(si,ti,-1)
+    // Outward in the pillow plane, orthogonal to the through-thickness
+    // direction; the round section wraps from the back face around the edge
+    // to the front face so the cloth seam stays inside the pipe.
+    let dx=q[0]-inside[0],dy=q[1]-inside[1],dz=q[2]-inside[2]
+    let nx=front[0]-back[0],ny=front[1]-back[1],nz=front[2]-back[2]
+    const nl=Math.hypot(nx,ny,nz)||1
+    nx/=nl;ny/=nl;nz/=nl
+    const dot=(dx*nx+dy*ny+dz*nz)
+    dx-=nx*dot;dy-=ny*dot;dz-=nz*dot
+    const dl=Math.hypot(dx,dy,dz)||1
+    return {q,d:[dx/dl,dy/dl,dz/dl],n:[nx,ny,nz]}
+  })
+  m.sheet(N,rowsT,(s,t)=>{
+    const {q,d,n}=edge[Math.floor(s*N)%N]
+    const theta=Math.PI*(t-.5),out=Math.cos(theta)*r,lift=Math.sin(theta)*r
+    return [q[0]+d[0]*out+n[0]*lift,q[1]+d[1]*out+n[1]*lift,q[2]+d[2]*out+n[2]*lift]
+  },mat,(s,t)=>[s,t])
+}
+
 // Two panels meet at the piped perimeter. The fill pushes out in the
 // middle; shallow ridges run inward from the compressed corners.
 function throwPillow(m,x,y,z,rot,width,height,cloth){
@@ -18,12 +51,7 @@ function throwPillow(m,x,y,z,rot,width,height,cloth){
     for(const face of [1,-1]){
       m.sheet(20,19,(s,t)=>edge(s,t,face),cloth,(s,t)=>[s*width,t*height])
     }
-    const piping=[]
-    for(let i=0;i<4;i++)for(let j=0;j<9;j++){
-      const u=j/9
-      piping.push(edge([u,1,1-u,0][i],[0,u,1,1-u][i],1))
-    }
-    m.path(piping,.004,cloth,true,54,5)
+    welt(m,20,19,{fn:edge},cloth)
   })
 }
 

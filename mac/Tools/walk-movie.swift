@@ -66,7 +66,7 @@ private struct MovieOptions {
         }
         scale = try float("SCALE", 1, 0.5...1)
         headBob = values["HEADBOB"].map { $0 == "1" } ?? true
-        rain = try float("RAIN", 1, 0...4)
+        rain = try float("RAIN", 1, 0...2)
         wind = try float("WIND", 0.92, 0...4)
         daylight = try float("DAYLIGHT", 1, 0...4)
         light = try float("LIGHT", 1, 0...4)
@@ -84,13 +84,17 @@ private struct MovieOptions {
         // clamped to the route; simulation always starts at route frame zero.
         let routeDuration = Double(Walk.duration(for: route))
         let routeFrames = Int((routeDuration * Double(fps)).rounded())
-        let fromValue = values["FROM"].flatMap { Double($0) } ?? 0
-        guard fromValue.isFinite, fromValue >= 0, fromValue <= routeDuration else {
+        // Walk durations are Float; allow a millisecond of textual rounding so
+        // env values such as TO=90.2 match the 90.199997 s route end.
+        let epsilon = 0.001
+        let fromRaw = values["FROM"].flatMap { Double($0) } ?? 0
+        guard fromRaw.isFinite, fromRaw >= 0, fromRaw <= routeDuration + epsilon else {
             throw Failure("Invalid FROM = \(values["FROM"] ?? "")")
         }
+        let fromValue = min(fromRaw, routeDuration)
         var toValue = routeDuration
         if let raw = values["TO"], !raw.isEmpty {
-            guard let value = Double(raw), value.isFinite, value > 0, value <= routeDuration + 1e-6 else {
+            guard let value = Double(raw), value.isFinite, value > 0, value <= routeDuration + epsilon else {
                 throw Failure("Invalid TO = \(raw)")
             }
             toValue = min(value, routeDuration)
@@ -291,31 +295,19 @@ private struct WalkCapture {
 
     init(_ options: MovieOptions) throws {
         self.options = options
-        let times: [(Double,String)]
-        switch options.route {
-        case .movie:
-            times = [
-                (0, "terrace"), (10, "still"), (15, "sidestep"), (18, "approach"),
-                (21, "pool-down"), (26, "pool-edge"), (34, "steps"), (38, "landing"),
-                (44.8, "eaves"), (46.5, "threshold"), (54, "inside")
-            ]
-        case .benchmark:
-            times = [
-                (0, "terrace"), (22, "water-dip"), (48, "court-door"), (56, "look-back"),
-                (60.4, "court-seat"), (76.2, "stairs"), (82.4, "upstairs"), (87.8, "bedroom")
-            ]
-        }
         var marks = [Int: String]()
-        for (t, name) in times {
-            let routeFrame = Int((t * Double(options.fps)).rounded())
+        for checkpoint in Walk.checkpoints(options.route, fps: options.fps) {
+            let routeFrame = checkpoint.frame
             guard routeFrame >= options.firstFrame, routeFrame < options.lastFrame else { continue }
             let frame = routeFrame - options.firstFrame
-            marks[frame] = String(format: "%05d-", frame) + name + ".png"
+            marks[frame] = String(format: "%05d-", frame) + checkpoint.name + ".png"
         }
         checkpoints = marks
         region = MTLRegionMake2D(0, 0, options.width, options.height)
         let csv = options.folder.appendingPathComponent("camera.csv")
-        let header = "frame,pts_s,walk_s,simulation_s,wind_phase,x_m,y_m,z_m,yaw_rad,pitch_rad,roll_rad,zoom,vfov_rad,door,interior,cover,wetness,place,events,png\n"
+        // entry_x / floor / pace are read by Sound; walk-audio verifies every
+        // column including zoom, vfov_rad and the checkpoint PNG name.
+        let header = "frame,pts_s,walk_s,simulation_s,wind_phase,x_m,y_m,z_m,yaw_rad,pitch_rad,roll_rad,zoom,vfov_rad,door,interior,cover,wetness,place,events,png,entry_x,floor,pace\n"
         try Data(header.utf8).write(to: csv, options: .withoutOverwriting)
         log = try FileHandle(forWritingTo: csv)
         try log.seekToEnd()
@@ -362,9 +354,11 @@ private struct WalkCapture {
                 let vertical = 2 * atan(Float(options.height) / (Float(options.width) * scale))
                 let fields = [walk.elapsed, player.time, player.travel, c.position.x, c.position.y, c.position.z,
                               c.yaw, c.pitch, c.roll, c.zoom, vertical, c.entry.y, c.air.y, c.air.z, player.wetness]
-                guard fields.allSatisfy({ $0.isFinite }) else { throw Failure("Nonfinite camera at \(frame)") }
+                guard fields.allSatisfy({ $0.isFinite }), c.entry.x.isFinite, c.pace.isFinite else {
+                    throw Failure("Nonfinite camera at \(frame)")
+                }
                 let row = fields.map { String($0) }.joined(separator: ",")
-                let line = "\(frame),\(options.pts(frame).seconds),\(row),\(c.place+1),\(c.events),\(name)\n"
+                let line = "\(frame),\(options.pts(frame).seconds),\(row),\(c.place+1),\(c.events),\(name),\(c.entry.x),\(c.floor),\(c.pace)\n"
                 try log.write(contentsOf: Data(line.utf8))
             }
         }

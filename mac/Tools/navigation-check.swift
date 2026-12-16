@@ -1,8 +1,13 @@
 // From storm-villa:
-// swiftc -O -module-cache-path .mac-build/modules mac/Sources/{Navigation,Rest,Player,World,Forest,ForestPanels,AssetCatalog}.swift mac/Tools/navigation-check.swift -o .mac-build/navigation-check
-// .mac-build/navigation-check mac/Resources
-// node mac/Tools/export-paths.mjs --trace | .mac-build/navigation-check mac/Resources --compare
-// Repeat with -D WALK_CHECK and mac/Sources/Walk.swift to test the capture route as well.
+// swiftc -O -module-cache-path .mac-build/modules \
+//   mac/Sources/{World,AssetCatalog,AssetValidation,Forest,ForestPanels,ForestStill,Rest,Navigation,Player}.swift \
+//   mac/Sources/Walk.swift mac/Tools/navigation-check.swift -o .mac-build/navigation-check
+// .mac-build/navigation-check "mac/Build/岬雨.app/Contents/Resources"
+// node mac/Tools/export-paths.mjs --trace | .mac-build/navigation-check "mac/Build/岬雨.app/Contents/Resources" --compare
+// The resource directory must be a built app's Contents/Resources
+// (route.json, scene.json, vertices.dat, triangles.dat). Missing resources,
+// unknown options and trace drift fail loudly; there is no silent skip.
+// check.sh passes $CAPE_RESOURCES and compiles with -D WALK_CHECK.
 import Foundation
 
 @main enum NavigationCheck {
@@ -11,6 +16,124 @@ import Foundation
         let value: Double?
         let ok, end: Bool?
         let input, state: [Float]?
+
+        private struct AnyKey: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { return nil }
+        }
+        private static let allowed: Set<String> = ["name", "key", "value", "ok", "end", "input", "state"]
+
+        init(from decoder: Decoder) throws {
+            // A dynamic key type makes allKeys report unknown/typo fields too;
+            // a fixed CodingKeys enum silently drops them during decoding.
+            let container = try decoder.container(keyedBy: AnyKey.self)
+            let unknown = Set(container.allKeys.map(\.stringValue)).subtracting(Self.allowed)
+            guard unknown.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                    debugDescription: "Unknown trace field(s) \(unknown.sorted())"))
+            }
+            func field(_ name: String) -> AnyKey { AnyKey(stringValue: name)! }
+            name = try container.decodeIfPresent(String.self, forKey: field("name"))
+            key = try container.decodeIfPresent(String.self, forKey: field("key"))
+            value = try container.decodeIfPresent(Double.self, forKey: field("value"))
+            ok = try container.decodeIfPresent(Bool.self, forKey: field("ok"))
+            end = try container.decodeIfPresent(Bool.self, forKey: field("end"))
+            input = try container.decodeIfPresent([Float].self, forKey: field("input"))
+            state = try container.decodeIfPresent([Float].self, forKey: field("state"))
+        }
+    }
+
+    // Contract numbers quoted by docs/ITERATION_LOG.md. Exact counts are
+    // asserted so removing scenarios/frames/actions/seats or loosening a
+    // threshold cannot pass as a smaller "green" run.
+    private static let expectedScenarios = 34
+    private static let expectedFrames = 26_168
+    private static let expectedCommands = 167
+    private static let expectedEvents = 115
+    private static let expectedPlaces = 20
+    private static let expectedCourtCrossings = 12
+    private static let expectedTourSplashes = 22
+    private static let expectedSeats = 28
+    private static let expectedApproaches = 320
+    private static let expectedMovingPanes = 4
+    private static let traceTolerance: Float = 0.00001
+    // Documented "about 1.88 mm" seat-height error; assert the same 2 mm scale.
+    private static let seatTolerance: Float = 0.002
+    private static let glassClearance: Float = 0.199
+    private static let knownEvents = 1 | 2 | 16 | 32 | 64 | 128
+    private static let defaultResources = "mac/Build/岬雨.app/Contents/Resources"
+    private static let requiredResources = ["route.json", "scene.json", "vertices.dat", "triangles.dat"]
+
+    private struct UsageError: Error, CustomStringConvertible { let description: String }
+
+    private static let usage = """
+    usage: navigation-check [<resources>] [--compare]
+      <resources>  a built app's Contents/Resources directory (route.json, scene.json,
+                   vertices.dat, triangles.dat); defaults to $CAPE_RESOURCES, then
+                   \(defaultResources)
+      --compare    read the JSONL reference trace from stdin
+                   (node mac/Tools/export-paths.mjs --trace)
+      -h, --help   show this help
+    """
+
+    private static func resource(_ root: URL, _ name: String) throws -> URL {
+        let url = root.appendingPathComponent(name)
+        var directory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), !directory.boolValue else {
+            throw Failure("Missing \(name) under \(root.path)")
+        }
+        return url
+    }
+
+    private static func validateResources(_ root: URL) throws {
+        let missing = requiredResources.filter { name in
+            var directory: ObjCBool = false
+            let url = root.appendingPathComponent(name)
+            return !FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) || directory.boolValue
+        }
+        guard missing.isEmpty else {
+            throw Failure("""
+            Missing resource(s) \(missing.joined(separator: ", ")) under \(root.path). \
+            Refusing to skip the baked-seat height/material proxy (\(expectedSeats) seats, documented 1.88 mm) and \
+            glass-clearance (\(expectedApproaches) sprint approaches, \(glassClearance) m limit) checks. Pass the built app's \
+            Contents/Resources directory (check.sh uses CAPE_RESOURCES) after running mac/build.sh.
+            """)
+        }
+    }
+
+    private struct Invocation {
+        let root: URL
+        let compare: Bool
+    }
+
+    private static func parseArguments(_ arguments: [String]) throws -> Invocation? {
+        var path: String?
+        var compare = false
+        var index = 1
+        while index < arguments.count {
+            let argument = arguments[index]
+            switch argument {
+            case "-h", "--help":
+                print(usage)
+                return nil
+            case "--compare":
+                guard !compare else { throw UsageError(description: "--compare specified more than once") }
+                compare = true
+            default:
+                if argument.hasPrefix("-") {
+                    throw UsageError(description: "Unknown option \(argument)")
+                }
+                guard path == nil else { throw UsageError(description: "Unexpected extra argument \(argument)") }
+                path = argument
+            }
+            index += 1
+        }
+        let environment = ProcessInfo.processInfo.environment["CAPE_RESOURCES"].flatMap { $0.isEmpty ? nil : $0 }
+        let root = URL(fileURLWithPath: path ?? environment ?? defaultResources)
+        try validateResources(root)
+        return Invocation(root: root, compare: compare)
     }
 
     private static func unpack(_ s: PlayerState) -> [Float] {
@@ -27,18 +150,44 @@ import Foundation
         let names = ["u","y","v","yaw","pitch","roll","zoom","point","door","entry",
                      "indoors","shelter","events","pace","touring","floor"]
         while let line = readLine() {
+            if finished {
+                guard line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw Failure("Unexpected trace record after end")
+                }
+                continue
+            }
             let row = try decoder.decode(Record.self, from: Data(line.utf8))
-            if row.end == true { finished = true; break }
+            if row.end == true {
+                guard row.name == nil, row.key == nil, row.value == nil, row.ok == nil,
+                      row.input == nil, row.state == nil else {
+                    throw Failure("Malformed end record near \(section)")
+                }
+                finished = true
+                continue
+            }
             if let name = row.name {
+                guard row.key == nil, row.value == nil, row.ok == nil, row.input == nil,
+                      row.state == nil, row.end == nil, !name.isEmpty else {
+                    throw Failure("Malformed scenario record near \(section)")
+                }
                 section = name
                 groups += 1
             } else if let key = row.key, let expected = row.ok {
-                let success = sim.action(key, row.value ?? 0)
+                guard row.name == nil, row.input == nil, row.state == nil, row.end == nil,
+                      let value = row.value, !section.isEmpty else {
+                    throw Failure("Malformed command \(key) near \(section)")
+                }
+                let success = sim.action(key, value)
                 guard success == expected else {
                     throw Failure("\(section) \(key) returned \(success), expected \(expected)")
                 }
                 commands += 1
-            } else if let input = row.input, input.count == 7, let expected = row.state, expected.count == names.count {
+            } else if let input = row.input {
+                guard row.name == nil, row.key == nil, row.value == nil, row.ok == nil, row.end == nil,
+                      !section.isEmpty, input.count == 7, let expected = row.state, expected.count == names.count,
+                      input.allSatisfy(\.isFinite), expected.allSatisfy(\.isFinite) else {
+                    throw Failure("Malformed frame near \(section) (input \(input.count), state \(row.state?.count ?? -1))")
+                }
                 let stick = Inputs(x: input[1], z: input[2], pan: input[4], tilt: input[5], fast: input[3] != 0)
                 let state = sim.advance(input[0], stick, headBob: input[6] != 0)
                 let actual = unpack(state)
@@ -49,7 +198,7 @@ import Foundation
                     let error = abs(actual[i] - expected[i])
                     worst = max(worst, error)
                     let discrete = i == 7 || i == 12 || i >= 14
-                    if !error.isFinite || error > (discrete ? 0 : 0.00001) {
+                    if !error.isFinite || error > (discrete ? 0 : traceTolerance) {
                         if failed < 8 {
                             print(section, "frame", frames, names[i], "expected", expected[i], "found", actual[i])
                         }
@@ -58,16 +207,24 @@ import Foundation
                 }
             } else { throw Failure("Malformed trace near \(section)") }
         }
-        guard finished, groups >= 34, frames >= 26_000, commands >= 167, visited == Set(0..<20) else { throw Failure("Incomplete trace") }
-        guard events == 115 else { throw Failure("Incomplete event coverage \(events)") }
+        guard finished else { throw Failure("Truncated trace: missing end record") }
+        guard groups == expectedScenarios, frames == expectedFrames, commands == expectedCommands else {
+            throw Failure("Trace coverage changed: \(groups) scenarios, \(frames) frames, \(commands) actions; expected \(expectedScenarios)/\(expectedFrames)/\(expectedCommands)")
+        }
+        guard visited == Set(0..<expectedPlaces) else {
+            throw Failure("Trace visited places \(visited.sorted()), expected 0..<\(expectedPlaces)")
+        }
+        guard events == expectedEvents else {
+            throw Failure("Incomplete event coverage \(events), expected \(expectedEvents)")
+        }
         guard failed == 0 else { throw Failure("\(failed) differing fields. Maximum error \(worst)") }
-        print("Compared", frames, "frames ×", names.count, "fields and", commands, "actions across", groups,
-              "scenarios. Peak absolute error", worst, "event mask", events)
+        print("Compared \(groups) scenarios, \(frames) frames × \(names.count) fields and \(commands) actions. Peak absolute error \(worst) (continuous tolerance \(traceTolerance), discrete exact), event mask \(events), visited places 0..<\(expectedPlaces)")
     }
 
-    private static func court(_ sim: Navigation, _ hz: Int) throws {
+    private static func court(_ sim: Navigation, _ hz: Int) throws -> Int {
         let dt = 1 / Float(hz)
         var state = PlayerState()
+        var crossings = 0
         func start(_ id: Int) {
             sim.action("snap", id)
             state = sim.advance(0, Inputs())
@@ -78,9 +235,14 @@ import Foundation
                 let last = state.position
                 state = sim.advance(dt, input)
                 let delta = hypot(last.x - state.position.x, last.z - state.position.z)
+                // Only footsteps (1/2) may fire while crossing the open court:
+                // no door, splash, flash or unknown event bits.
                 guard delta <= dt * (input.fast ? 4.3 : 1.5) + 0.00001,
                       state.floor == 0, abs(state.position.y - 2.66) < 0.006,
-                      state.events & 12 == 0 else { throw Failure("Court discontinuity at \(hz) Hz") }
+                      state.events & ~knownEvents == 0,
+                      state.events & (16 | 32 | 64 | 128) == 0 else {
+                    throw Failure("Court discontinuity at \(hz) Hz (events \(state.events), position \(state.position))")
+                }
                 if done() { break }
             }
             sim.action("stop")
@@ -91,16 +253,21 @@ import Foundation
         guard (0.57...0.62).contains(state.position.x), abs(state.position.z + 8.55) < 0.10 else {
             throw Failure("West crossing at \(hz) Hz: \(state.position)")
         }
+        crossings += 1
         try walk(Inputs(x: 1, fast: true))
         guard (14.85...14.9).contains(state.position.x) else { throw Failure("East crossing at \(hz) Hz") }
+        crossings += 1
         start(3)
         try walk(Inputs(x: -1)) { state.position.x <= 4.03 }
         try walk(Inputs(z: -1))
         guard (-10.48 ... -10.44).contains(state.position.z), abs(state.position.x - 4.03) < 0.10 else {
             throw Failure("North crossing at \(hz) Hz: \(state.position)")
         }
+        crossings += 1
         try walk(Inputs(z: 1))
         guard (-5.39 ... -5.35).contains(state.position.z) else { throw Failure("South crossing at \(hz) Hz") }
+        crossings += 1
+        return crossings
     }
 
     // Verify comfort settings independently of the reference stream. Their
@@ -229,6 +396,9 @@ import Foundation
             21: [[20.19, -7.61], [20.19, -9.595], [17.5, -9.595]],
             27: [[21.33, 20.14], [21.33, 24.68]]
         ]
+        guard RestSeat.seats.count == expectedSeats else {
+            throw Failure("Expected \(expectedSeats) seats in RestSeat.seats, found \(RestSeat.seats.count)")
+        }
         let sim = try Navigation(at: root)
         guard !sim.canRest, !sim.action("rest") else { throw Failure("Sat on the terrace without a seat") }
         let player = try Player(at: root)
@@ -240,7 +410,7 @@ import Foundation
         player.action("next", 1)
         player.advance(0)
         guard !player.state.seated, player.state.place == 6 else { throw Failure("Stale seat after travel") }
-        var eyes = [Vec3]()
+        var eyes = [(seat: Int, point: Vec3)]()
         for (n, seat) in RestSeat.seats.enumerated() {
             sim.action("snap", seat.place)
             var s = sim.advance(0, Inputs())
@@ -275,7 +445,7 @@ import Foundation
             }
             try settle()
             let p = s.position
-            eyes.append(p)
+            eyes.append((n, p))
             guard s.seated, abs(p.x - Float(seat.cushion.x)) < 0.001, abs(p.z - Float(seat.cushion.y)) < 0.001,
                   abs(p.y - start.position.y + 0.96 - Float(seat.height)) < 0.001,
                   cos(s.yaw - Float(seat.yaw)) > 0.99999 else {
@@ -293,21 +463,30 @@ import Foundation
             }
         }
         try upholstery(root, eyes: eyes)
-        print("Walked to", RestSeat.seats.count, "seats, checked seated height, look, 10 s hold and return")
+        print("Walked to", RestSeat.seats.count, "seats; checked seated pose, look, 10 s hold and return")
     }
 
-    // Check the actual installed geometry, including lived-in props.
-    // The first surface below each eye must be a cushion, not a bag or sill.
-    private static func upholstery(_ root: URL, eyes: [Vec3]) throws {
-        let scene = root.appendingPathComponent("scene.json")
-        guard FileManager.default.fileExists(atPath: scene.path) else { return }
+    // Check the actual installed geometry, including lived-in props. This is
+    // a height + material-class proxy, not a cushion material/normal check:
+    // the highest triangle within 0.2 m of the seated eye must come from an
+    // interior finish batch (family 2, fixed rig), and the top surface must
+    // match RestSeat.height within 2 mm (documented peak: 1.879 mm at seat 10).
+    // A bag higher than the cushion or a foreign/exterior surface fails.
+    private static func upholstery(_ root: URL, eyes: [(seat: Int, point: Vec3)]) throws {
+        let scene = try resource(root, "scene.json")
+        let vertexFile = try resource(root, "vertices.dat")
+        let indexFile = try resource(root, "triangles.dat")
+        guard eyes.count == expectedSeats, Set(eyes.map { $0.seat }) == Set(0..<expectedSeats) else {
+            throw Failure("Expected \(expectedSeats) seated eyes for seats 0..<\(expectedSeats), found \(eyes.count)")
+        }
         let world = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: scene))
-        let vertices = try Data(contentsOf: root.appendingPathComponent("vertices.dat"), options: .alwaysMapped)
-        let indices = try Data(contentsOf: root.appendingPathComponent("triangles.dat"), options: .alwaysMapped)
+        let vertices = try Data(contentsOf: vertexFile, options: .alwaysMapped)
+        let indices = try Data(contentsOf: indexFile, options: .alwaysMapped)
         guard world.stride == 48, vertices.count == world.nv * world.stride, indices.count == world.ni * 4 else {
             throw Failure("Unexpected seating mesh layout")
         }
-        var worst: Float = 0
+        var worst: Float = 0, worstSeat = -1
+        var worstGroup = ""
         try vertices.withUnsafeBytes { storage in
             try indices.withUnsafeBytes { index in
                 func point(_ i: Int) -> Vec3 {
@@ -316,8 +495,9 @@ import Foundation
                                 storage.load(fromByteOffset: offset + 4, as: Float.self),
                                 storage.load(fromByteOffset: offset + 8, as: Float.self))
                 }
-                for eye in eyes {
+                for (seat, eye) in eyes {
                     var top = -Float.infinity
+                    var topGroup = "", topFamily = -1, topRig = -1
                     for g in world.groups where g.lo[0] <= eye.x && g.hi[0] >= eye.x
                         && g.lo[2] <= eye.z && g.hi[2] >= eye.z && g.hi[1] >= eye.y - 0.8 && g.lo[1] <= eye.y + 0.2 {
                         for i in stride(from: g.first, to: g.first + g.count, by: 3) {
@@ -328,31 +508,49 @@ import Foundation
                             if abs(det) < 1e-8 { continue }
                             let t = (d.x*v.z - d.z*v.x)/det, s = (u.x*d.z - u.z*d.x)/det
                             let y = a.y + t*u.y + s*v.y
-                            if t >= 0 && s >= 0 && t+s <= 1 && y < eye.y + 0.2 { top = max(top, y) }
+                            if t >= 0 && s >= 0 && t+s <= 1 && y < eye.y + 0.2 && y > top {
+                                top = y
+                                topGroup = g.name
+                                topFamily = g.family
+                                topRig = g.rig
+                            }
                         }
                     }
-                    worst = max(worst, abs(eye.y - 0.74 - top))
-                    guard worst < 0.01 else { throw Failure("Seat misalignment under \(eye), surface y=\(top)") }
+                    guard top.isFinite, topFamily >= 0 else {
+                        throw Failure("Seat \(seat) has no surface within 0.2 m of eye \(eye)")
+                    }
+                    let error = abs(eye.y - 0.74 - top)
+                    if error > worst { worst = error; worstSeat = seat; worstGroup = topGroup }
+                    guard topFamily == 2, topRig == 0 else {
+                        throw Failure("Seat \(seat) top surface is \(topGroup) (family \(topFamily), rig \(topRig)), expected interior finish (family 2, rig 0)")
+                    }
+                    guard error <= seatTolerance else {
+                        throw Failure("Seat \(seat) height proxy error \(error * 1000) mm exceeds \(seatTolerance * 1000) mm under \(eye); top surface y=\(top) from \(topGroup)")
+                    }
                 }
             }
         }
-        print("Checked", eyes.count, "baked seats, largest height error", worst * 1000, "mm")
+        print("Checked", eyes.count, "baked seats: topmost interior-finish surface (family 2, fixed rig) vs rest height proxy; largest error",
+              worst * 1000, "mm at seat", worstSeat, "(\(worstGroup)), limit", seatTolerance * 1000, "mm; cushion material/normals not asserted")
     }
 
     // Each architectural pane is a single axis-aligned rectangle. Use the
     // exported dimensions, including the 36 mm offset of moving panes.
     private static func glazing(_ root: URL) throws {
-        let file = root.appendingPathComponent("scene.json")
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        let file = try resource(root, "scene.json")
         let world = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: file))
         let panes = world.groups.filter { $0.family == 11 }
-        guard panes.count >= 19, panes.filter({ $0.rig != 0 }).count == 4 else {
-            throw Failure("Missing architectural glass")
+        let moving = panes.filter { $0.rig != 0 }.count
+        guard panes.count >= 19, moving == expectedMovingPanes else {
+            throw Failure("Expected at least 19 architectural panes and \(expectedMovingPanes) moving panes, found \(panes.count) and \(moving)")
         }
         let sim = try Navigation(at: root)
-        var nearest: Float = 100, hits = 0, crossings = Set<Int>()
-        for id in 0..<20 {
+        var nearest: Float = 100, hits = 0, approaches = 0, closeApproaches = 0
+        var crossings = Set<Int>()
+        for id in 0..<expectedPlaces {
             for direction in 0..<16 {
+                approaches += 1
+                var closest: Float = .infinity
                 sim.action("snap", id)
                 var s = sim.advance(0, Inputs())
                 let yaw = Float(direction) * .pi / 8
@@ -375,14 +573,27 @@ import Foundation
                         let dz = max(0, pane.lo[2] - p.z, p.z - pane.hi[2])
                         let gap = hypot(dx, dz)
                         nearest = min(nearest, gap)
+                        closest = min(closest, gap)
                         if gap < 0.32 { hits += 1 }
-                        guard gap > 0.199 else { throw Failure("Glass clearance \(gap) at \(p) near \(pane.name)") }
+                        guard gap > glassClearance else {
+                            throw Failure("Glass clearance \(gap) m at \(p) near \(pane.name), limit \(glassClearance) m")
+                        }
                     }
                 }
+                if closest < 0.32 { closeApproaches += 1 }
             }
         }
-        guard hits > 100, crossings.count == 2 else { throw Failure("Glass test did not reach both doorways") }
-        print("320 sprint approaches,", panes.count, "panes, both open doors crossed, minimum clearance", nearest, "m")
+        guard approaches == expectedApproaches else {
+            throw Failure("Expected \(expectedApproaches) sprint approaches, ran \(approaches)")
+        }
+        guard hits > 100, closeApproaches > 0 else {
+            throw Failure("Glass test did not approach the panes (near pane-frames \(hits), approaches within 0.32 m \(closeApproaches))")
+        }
+        guard crossings == Set([0, 1]) else {
+            throw Failure("Glass test crossed doorways \(crossings.sorted()), expected both [0, 1]")
+        }
+        print(approaches, "sprint approaches,", panes.count, "panes (\(moving) moving), both open doors crossed, minimum clearance",
+              nearest, "m (limit", glassClearance, "m),", closeApproaches, "approaches within 0.32 m")
     }
 
     #if WALK_CHECK
@@ -435,12 +646,14 @@ import Foundation
         func frames(_ count: Int, _ input: Inputs = Inputs()) {
             for _ in 0..<count { state = sim.advance(1 / 60, input) }
         }
-        for id in 0..<20 {
+        var viewpoints = 0
+        for id in 0..<expectedPlaces {
             guard sim.action("snap", id) else { throw Failure("Cannot select \(id)") }
             state = sim.advance(0, Inputs())
             guard state.place == id, state.position.y > 0, unpack(state).allSatisfy(\.isFinite) else {
                 throw Failure("Invalid destination \(id)")
             }
+            viewpoints += 1
             if id == 18 {
                 guard state.floor == 0, state.position == Vec3(10.46, 2.66, -6.65),
                       state.air.y == 0, state.air.z == 0 else { throw Failure("Garden viewpoint") }
@@ -462,7 +675,14 @@ import Foundation
         guard state.place == 18 && state.position == Vec3(10.46, 2.66, -6.65) else {
             throw Failure("Garden position changed at rest")
         }
-        for hz in [24, 60, 144] { try court(sim, hz) }
+        guard viewpoints == expectedPlaces else {
+            throw Failure("Expected \(expectedPlaces) viewpoints, checked \(viewpoints)")
+        }
+        var crossings = 0
+        for hz in [24, 60, 144] { crossings += try court(sim, hz) }
+        guard crossings == expectedCourtCrossings else {
+            throw Failure("Expected \(expectedCourtCrossings) court crossings, completed \(crossings)")
+        }
         sim.action("snap", 17)
         frames(314, Inputs(z: -1))
         guard state.floor == 1 else { throw Failure("Upper landing") }
@@ -475,25 +695,39 @@ import Foundation
             visited.insert(state.place)
             if state.events & 64 != 0 { splashes += 1 }
         }
-        guard !state.touring, visited == Set(0...5), splashes > 0 else { throw Failure("Incomplete tour") }
-        print("Native route: 20 viewpoints, location wrap, 12 court crossings, both landings, 82 s tour,", splashes, "splashes")
+        guard !state.touring, visited == Set(0...5), splashes == expectedTourSplashes else {
+            throw Failure("Incomplete tour: places \(visited.sorted()), splashes \(splashes), expected 0...5 and \(expectedTourSplashes)")
+        }
+        print("Native route:", viewpoints, "viewpoints, location wrap,", crossings, "court crossings, both landings, 82 s tour,", splashes, "splashes")
     }
 
     static func main() {
         do {
-            let path = CommandLine.arguments.dropFirst().first { !$0.hasPrefix("--") } ?? "mac/Resources"
-            let root = URL(fileURLWithPath: path)
-            try smoke(root)
-            try gait(root)
-            try comfort(root)
-            try seats(root)
-            try glazing(root)
+            guard let invocation = try parseArguments(CommandLine.arguments) else { return }
+            print("Resources:", invocation.root.path)
+            try smoke(invocation.root)
+            try gait(invocation.root)
+            try comfort(invocation.root)
+            try seats(invocation.root)
+            try glazing(invocation.root)
             #if WALK_CHECK
-            try rehearsal(root)
+            try rehearsal(invocation.root)
             #endif
-            if CommandLine.arguments.contains("--compare") { try compare(root) }
+            if invocation.compare { try compare(invocation.root) }
+            var coverage = [
+                "\(expectedPlaces) viewpoints",
+                "\(expectedSeats) seats (RestSeat count, kinematic pose, baked height/material proxy)",
+                "19+ glass panes / \(expectedApproaches) sprint approaches"
+            ]
+            if invocation.compare {
+                coverage.append("\(expectedScenarios) trace scenarios / \(expectedFrames) frames / \(expectedCommands) actions / \(expectedEvents) events")
+            }
+            print("Coverage:", coverage.joined(separator: "; "))
+        } catch let error as UsageError {
+            FileHandle.standardError.write(Data("navigation-check: \(error.description)\n\(usage)\n".utf8))
+            exit(2)
         } catch {
-            print("Navigation check failed:", error)
+            FileHandle.standardError.write(Data("Navigation check failed: \(error)\n".utf8))
             exit(1)
         }
     }

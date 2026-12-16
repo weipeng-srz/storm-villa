@@ -8,11 +8,42 @@ inline float roomLuma(float3 c){return dot(c,float3(.29f,.61f,.10f));}
 
 // The four atlas tiles have a generous gutter. Fold their coordinates but
 // keep the original derivatives so the seam cannot select a coarser mip.
-inline float3 roomAtlas(texture2d<float> image,uint id,float2 q){
+//
+// The atlas is 1254 px across and one unit of q moves 0.486 of it, so the
+// mapping is 609.4 texels per q unit. Measuring the derivative against that
+// scale gives the internal-pixel footprint in texels: below one the texture
+// is magnified, above one it is minified. The footprint, not the display
+// scale, is what changes between the native, quality and balanced tiers.
+inline float roomAtlasSpan(texture2d<float> image,float2 gx,float2 gy){
+    return .486f*max(length(gx),length(gy))*float(image.get_width());
+}
+// The old fixed softness values are kept as a reserve: 0.486 is exact and
+// 0.67 for the weave (id 2) is about +0.46 mip. Under minification, wood
+// and stone additionally move their transition coarser. That bias only
+// grows with the footprint, so a 720p frame (1.5x the footprint of native)
+// loses grain and joint shimmer before MetalFX sharpens it back, while a
+// magnified close-up still samples mip 0. No negative bias is used: the
+// texture is never asked for detail finer than the pixel it will light.
+inline float roomAtlasBias(uint id,float span){
+    if(id==2u)return .46f;
+    float minify=smoothstep(.9f,2.6f,span);
+    return (id==0u?.36f:.30f)*minify;
+}
+inline float3 roomAtlas(texture2d<float> image,uint id,float2 q,float2 gx,float2 gy){
     float2 origin=float2(id&1u,1u-(id>>1u))*.5f;
     float2 uv=origin+.007f+.486f*abs(2.f*fract(q*.5f)-1.f);
-    float softness=id==2u?.67f:.486f;
-    return image.sample(clampFilter,uv,gradient2d(dfdx(q)*softness,dfdy(q)*softness)).rgb;
+    float span=roomAtlasSpan(image,gx,gy);
+    float scale=.486f*exp2(roomAtlasBias(id,span));
+    return image.sample(clampFilter,uv,gradient2d(gx*scale,gy*scale)).rgb;
+}
+inline float3 roomAtlas(texture2d<float> image,uint id,float2 q){
+    return roomAtlas(image,id,q,dfdx(q),dfdy(q));
+}
+// Procedural pores and high-pass relief are the remaining sharpening once
+// the atlas is magnified. Fade them once the pixel outgrows the texture so
+// they do not fight the mip chain (or the upscaler) at a distance.
+inline float roomDetail(float span){
+    return 1.f-smoothstep(1.6f,3.5f,span);
 }
 
 // Convert height measured in metres into a surface gradient. This follows
@@ -35,6 +66,18 @@ inline float roomFibre(float2 uv,float2 pitch){
 inline float roomCrumb(float2 uv,float scale){
     float span=max(length(dfdx(uv)),length(dfdy(uv)))*scale;
     return (noise2(uv*scale)-.5f)*(1.f-smoothstep(.19f,1.08f,span));
+}
+// Continuous 3D crumb for turned vessels. Blending the three projections
+// follows a lathe profile without the crease that roomPlane makes where the
+// dominant normal axis changes. Fades with the same metric footprint.
+inline float roomCrumb3(float3 p,float3 n,float scale){
+    float span=max(length(dfdx(p)),length(dfdy(p)))*scale;
+    float3 w=powr(abs(n),float3(4.f));
+    w/=max(1.e-4f,w.x+w.y+w.z);
+    float value=w.x*noise2(p.zy*scale+float2(17.3f,5.1f))
+               +w.y*noise2(p.xz*scale+float2(3.7f,29.4f))
+               +w.z*noise2(p.xy*scale+float2(41.2f,11.8f));
+    return (value-.5f)*(1.f-smoothstep(.19f,1.08f,span));
 }
 
 // The G-buffer stores one roughness. Project the grain lobe onto the
@@ -100,6 +143,12 @@ inline float roomAperture(float slope){
 // optical depth. Both the camera and reflected rays use this linear radiance.
 inline float3 roomEmitter(uint k,float2 st,float3 dye,float linen,float lamps){
     bool shade=k==14u;
+    // Code 15 is the opal diffuser batch (pendant bowls and boxed strips).
+    // Its UVs are a mix of turned 0..1 coordinates and metric box faces, so
+    // the shade's axial/hem model describes neither the bowl nor the strip.
+    // Emit a uniform opal radiance matched to the bright side of the shade
+    // at 1.51*1.05*.72; reflections share this function and stay consistent.
+    if(!shade)return linearize(dye)*(1.14f*lamps);
     float axial=shade?(st.y-.5f)*2.53f:st.y*1.52f;
     float incidence=rsqrt(1.f+axial*axial);
     float core=incidence*incidence*incidence;
@@ -110,6 +159,21 @@ inline float3 roomEmitter(uint k,float2 st,float3 dye,float linen,float lamps){
     // A densely dyed shade absorbs more blue than the clear central opening.
     float3 scatter=core*float3(.042f,.139f,.104f)*(1.f-.48f*source);
     return (source+scatter)*(1.51f*lamps*transmission);
+}
+
+// Paintings carry fine lettering, signatures and pale paper borders. Sample
+// at the measured footprint (mip 0 when magnified) and add only a small
+// reserve once the print is strongly minified. There is no negative bias,
+// so the upscaler's sharpening cannot double up into white edges, while
+// the coarse reserve keeps thin dark strokes from sparkling on light paper.
+inline float3 roomPainting(texture2d<float> atlas,float2 st,float fx,float2 gx,float2 gy){
+    constexpr sampler artFilter(coord::normalized,address::clamp_to_edge,
+        filter::linear,mip_filter::linear,lod_clamp(0.f,5.f));
+    float4 rect=float4(museumPrints[uint(clamp(round(fx),0.f,22.f))]);
+    float2 uv=(rect.xy+saturate(st)*rect.zw)/float2(6144.f,4608.f);
+    float span=max(length(gx*rect.zw),length(gy*rect.zw));
+    float lod=clamp(log2(max(span,1.e-5f))+.28f*smoothstep(1.4f,3.6f,span),0.f,5.f);
+    return atlas.sample(artFilter,uv,level(lod)).rgb;
 }
 
 // Original animated film for the projection wall, in display colour space.
@@ -172,6 +236,13 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
     float facet=smoothstep(.04f,.39f,span);
     bool lounge=p.z>18.58f&&p.x<12.56f;
     bool court=p.z< -11.352f&&p.x<15.665f;
+    // The open planted light well between the upper lounge and the gym has
+    // no roof and catches rain. Its batch sits on the upper deck (floorY(1)
+    // = 4.44), so the pan, gravel, platforms and west wall span y 3.26..7.47
+    // in world space; y 3.2..7.5 selects that shaft and nothing on the
+    // ground floor. It is the only family-2 area exposed to the weather.
+    bool well=p.x>12.56f&&p.x<15.66f&&p.z>18.58f&&p.z<26.1f&&p.y>3.2f&&p.y<7.5f;
+    float wetWell=well?saturate(f.weather.z):0.f;
     float floorY=lounge?3.7f:(p.y>4.3f?4.44f:.96f);
     float2 plane=roomPlane(p,n);
     float y=p.y-floorY;
@@ -213,10 +284,15 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
         return;
     }
     if(k==7u){
+        // The canvas weave sits on the print at 1.7 atlas tiles per plate.
+        // Its contrast and relief fade once the plate's footprint minifies
+        // it, so the lettering and paper border keep a single clean edge.
         float3 cloth=roomAtlas(finishes,2u,st*1.7f);
-        s.albedo=linearize(galleryPigment(gallery,st,fx)*(.96f+.05f*cloth.g));
+        float plate=roomDetail(roomAtlasSpan(finishes,dfdx(st)*1.7f,dfdy(st)*1.7f));
+        float3 pigment=roomPainting(gallery,st,fx,dfdx(st),dfdy(st));
+        s.albedo=linearize(pigment*(.96f+.05f*cloth.g*plate));
         s.rough=.78f;
-        s.normal=roomRelief(p,n,.00034f*cloth.g);
+        s.normal=roomRelief(p,n,.00034f*cloth.g*plate);
         return;
     }
     if(k==8u){
@@ -248,12 +324,32 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
         s.coat=.07f;
         return;
     }
-    if(k==5u||k==11u){
-        float pores=roomCrumb(plane,k==5u?376.f:21.f);
-        s.albedo*=1.f+.079f*pores;
-        s.normal=roomRelief(p,n,pores*(k==5u?.00011f:.000036f));
-        s.rough=clamp((k==11u?.33f:.455f)-gloss*.414f+.054f*pores+.17f*facet,.048f,.56f);
-        s.coat=k==11u?.88f:.23f+.62f*gloss;
+    if(k==5u){
+        // Glazed turning. Pinholes follow the whole profile instead of the
+        // dominant planes, so the normal stays continuous around a lathe.
+        // They mostly roughen the glaze: the old 0.11 mm height at 376/m was
+        // under-sampled at arm's length and broke the vase's reflection into
+        // facets, while most of the glaze roughness was already in the lobe.
+        float pinhole=roomCrumb3(p,n,214.f)+.42f*roomCrumb3(p,n,71.f);
+        s.albedo*=1.f+.046f*pinhole;
+        s.normal=roomRelief(p,n,pinhole*.000034f,.045f);
+        s.rough=clamp(.455f-.414f*gloss+.05f*pinhole+.09f*facet,.06f,.48f);
+        s.coat=.18f+.50f*gloss;
+        return;
+    }
+    if(k==11u){
+        // Dried tea stains and actual tea/coffee share code 11. Their gloss
+        // separates them: dry rings sit below .40, wet liquids at .48 and
+        // above. A dry ring keeps matte micropores and no clearcoat; only a
+        // real film earns the low roughness and high coat that read as wet.
+        // fx.x<0 forces dry for a ring whose dye is already dark.
+        float pores=roomCrumb(plane,21.f);
+        float wet=fx<0.f?0.f:smoothstep(.38f,.46f,gloss);
+        s.albedo*=1.f+.079f*pores*(1.f-.35f*wet);
+        s.normal=roomRelief(p,n,pores*(.000018f+.000018f*wet));
+        s.rough=clamp(mix(.60f,.30f-.36f*gloss,wet)+.054f*pores+.12f*facet,.05f,.70f);
+        s.coat=.88f*wet*(1.f-.35f*max(0.f,pores));
+        s.ao*=roomAperture(-(1.2f+.8f*wet)*pores);
         return;
     }
     if(k==12u){
@@ -266,6 +362,7 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
 
     if(k==0u||k==16u){
         float3 wood=roomAtlas(finishes,0u,st);
+        float woodDetail=roomDetail(roomAtlasSpan(finishes,dfdx(st),dfdy(st)));
         float value=roomLuma(wood);
         wood=mix(wood,float3(value),lounge?.32f:.44f);
         bool natural=lounge||(court&&max(max(dye.x,dye.y),dye.z)==dye.z);
@@ -292,7 +389,9 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
         if(k==0u && !soffit){
             RoomGrain g=roomGrain(p,n,st,f.eye.xyz);
             float grainHeight=roomProfile(finishes,0u,st,value);
-            float channel=grainHeight+.009f*detail+.029f*pores;
+            // The grain normal and coat follow the resolved atlas detail;
+            // far bands drop out instead of sharpening the mip chain.
+            float channel=(grainHeight+.009f*detail+.029f*pores)*woodDetail;
             float polish=saturate(.034f*g.bend);
             s.normal=roomRelief(p,n,.00061f*value+.00113f*channel,.093f);
             s.rough=clamp(s.rough-.076f*g.direction-.26f*channel-.043f*polish+.55f*g.variance,.373f,.84f);
@@ -305,16 +404,49 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
             float stripe=core/spread*roomBell(d,spread)*(1.f-smoothstep(.067f,.6f,abs(n.y)));
             s.emission=warmLED*(2.86f*lamps*stripe);
         }
+        if(k==0u && wetWell>0.f){
+            // Rain darkens and films the timber trim and smoked platform in
+            // the well without touching any interior joinery.
+            s.albedo*=mix(1.f,.80f+.08f*value,wetWell);
+            s.rough=mix(s.rough,max(.16f,.20f+.10f*pores+.10f*facet),wetWell);
+            s.coat=mix(s.coat,.42f+.18f*gloss,wetWell);
+        }
         return;
     }
     if(k==2u||k==10u||k==13u){
-        bool rug=k==13u,silk=k==10u,leather=k==2u&&gloss>.315f;
+        // Code 2 covers leather, linen and velvet. Leather keeps the gloss
+        // band above .315. Velvet writes >1.25 in the spare channel fx.x
+        // (linen stays in 0..1 as weave fineness), so it is recognised even
+        // though its gloss sits below leather's.
+        float raw=k==2u?fx:0.f;
+        bool rug=k==13u,silk=k==10u,velvet=k==2u&&raw>1.25f;
+        bool leather=k==2u&&!velvet&&gloss>.315f;
         float2 uv=st;
         if(court&&rug)uv=p.xz*float2(1.41f,1.91f);
         RoomGrain g=roomGrain(p,n,uv,f.eye.xyz);
         float edge=saturate(.029f*g.bend);
         float fold=saturate(-.021f*g.bend);
         float2 phase=uv+float2(.251f*p.z+.17f*p.y,.217f*p.x);
+        if(velvet){
+            // Short pile: no crosshatch. A broad, soft grazing edge plus a
+            // high roughness separates suede from leather's narrow worn
+            // highlight and linen's directional weave; the core stays matte
+            // with no hard point glint.
+            float3 view=safeUnit(f.eye.xyz-p);
+            float graze=powr(1.f-saturate(dot(n,view)),3.f);
+            float pile=roomCrumb(uv*float2(.87f,1.13f),7.6f);
+            float nap=roomCrumb(uv*float2(.53f,1.21f),33.f);
+            float fibre=roomFibre(uv*float2(.81f,1.19f),float2(182.f,238.f));
+            // Suede reads as a dark pile with a lighter grazing edge.
+            float3 colour=float3(.80f)+.075f*pile+.036f*nap+.024f*fibre;
+            colour*=1.f+.22f*graze+.05f*graze*pile;
+            s.albedo=linearize(saturate(dye*colour));
+            s.rough=clamp(.845f-.06f*gloss-.10f*nap-.05f*fibre+.09f*g.variance-.10f*graze,.66f,.96f);
+            s.normal=roomRelief(p,n,.00086f*pile+.00016f*fibre,.072f);
+            s.coat=.012f;
+            s.ao*=roomAperture(.34f*nap-.28f*fibre);
+            return;
+        }
         if(leather){
             // Preserve the batch's calibrated dye. Hides have pores and
             // stretched grain at the bolster radius, no textile crosshatch.
@@ -324,12 +456,16 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
             float pebble=roomCrumb(uv+.009f*grain,176.f)+.29f*roomCrumb(uv,376.f);
             // The rounded bolster picks up a broad sheen. Fine grain
             // breaks it up without a hard glint on the silhouette.
-            float polish=edge*saturate(.67f+.87f*hide+.32f*grain);
+            // Gloss carries local wear (contact patches and convex edges):
+            // the same polish that catches bevels also lifts flat contact
+            // areas, while untouched hide stays matte.
+            float wear=saturate((gloss-.33f)/.13f);
+            float polish=saturate(edge*(.52f+.87f*hide+.32f*grain)+.42f*wear);
             s.albedo=linearize(dye*base*(1.f+.059f*hide+.038f*grain+.045f*pebble));
             s.rough=clamp(.446f-.067f*polish-.043f*g.direction-.132f*hide-.053f*grain
                 +.065f*pebble+.065f*fold+.82f*g.variance,.354f,.63f);
             s.normal=roomRelief(p,n,.00118f*hide+.00028f*grain+.000099f*pebble,.076f);
-            s.coat=.128f+.083f*polish+.033f*grain;
+            s.coat=.128f+.083f*polish+.033f*grain+.04f*wear;
             s.ao*=roomAperture(.38f*fold-.42f*grain-.46f*pebble);
             return;
         }
@@ -351,7 +487,10 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
         float pile=roomFibre(uv,rug?float2(174.f,263.f):float2(390.f,513.f));
         float fleck=roomCrumb(uv,512.f);
         float yarn=(.4f*ridge+.034f*pile+.024f*fleck+.051f*slub)*(1.f-(silk?.35f:.25f)*fine);
-        colour*=1.f+.027f*pile+.036f*fleck+.057f*nap;
+        // A small view-dependent warp/weft shift, in step with the rough
+        // term below, lets linen read as directional in grayscale.
+        colour*=1.f+.027f*pile+.036f*fleck+.057f*nap
+            +.026f*g.direction*(1.f-rug)*(1.f-.6f*fine);
         if(rug&&lounge){
             float2 inset=float2(2.189f,1.645f)-abs(p.xz-float2(3.207f,22.13f));
             float d=min(inset.x,inset.y),px=max(.0013f,fwidth(d));
@@ -363,7 +502,7 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
             colour*=.91f+.18f*line+.13f*band+.036f*cos(p.z*43.f);
         }
         s.albedo=linearize(saturate(dye*colour));
-        float brushed=g.direction*(silk?.113f:.071f+.092f*fine*nap)+.084f*nap+.052f*slub;
+        float brushed=g.direction*(silk?.113f:.085f+.115f*fine*nap)+.084f*nap+.052f*slub;
         s.rough=clamp((rug?.922f:(silk?.712f:.841f-.113f*fine))-.17f*gloss-brushed
             -.046f*edge+.069f*fold+.43f*g.variance-.28f*yarn,.575f,.98f);
         float loft=rug?.00306f:(silk?.00116f:.0021f-.00065f*fine);
@@ -378,6 +517,7 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
     if(k==1u||k==3u||k==9u){
         bool rock=k==1u,flooring=k==9u;
         float2 uv=st;
+        float2 gx=dfdx(uv),gy=dfdy(uv);
         float seam=0.f,tint=1.f;
         if(flooring){
             float2 cell=plane/(lounge?float2(1.22f,.909f):float2(1.24f,1.01f));
@@ -386,37 +526,65 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
             float2 groove=saturate((.00136f+px*.5f-edge)/px)*min(1.f,.00272f/px);
             seam=max(groove.x,groove.y);
             tint=.925f+.103f*hash21(tile);
-            uv=cell*float2(.67f,.65f)+hash22(tile+41.f);
+            // Each slab gets its own vein origin. Keep that hash jump out of
+            // the mip choice: dfdx(uv) used to jump a whole hash step on the
+            // pixel row crossing a joint and picked a random coarse mip there
+            // (the joint moire). The continuous cell gradient is what the
+            // footprint actually is.
+            float2 scaled=float2(.67f,.65f);
+            gx=dfdx(cell)*scaled;gy=dfdy(cell)*scaled;
+            uv=cell*scaled+hash22(tile+41.f);
         }
-        float3 mineral=roomAtlas(finishes,rock?1u:3u,uv);
+        float mineralSpan=roomAtlasSpan(finishes,gx,gy);
+        float relDetail=roomDetail(mineralSpan);
+        float3 mineral=roomAtlas(finishes,rock?1u:3u,uv,gx,gy);
         float value=roomLuma(mineral),pores=roomCrumb(plane,326.f);
         // Honing fills the open holes in the cut but leaves long veins.
-        // Keep this separate from the rough wall rock and the floor joints.
+        // Dry honed stone is matte: its micropores stay in the roughness and
+        // almost all of the clearcoat is gone. A real water film (light well
+        // below) is added on top, so dry stone and wet film never share the
+        // same roughness response.
         float honed=k==3u?smoothstep(.285f,.52f,gloss):0.f;
         mineral=mix(mineral,float3(.633f,.562f,.488f),.21f*honed);
         mineral=mix(mineral,float3(value),.31f);
         float3 gain=rock?float3(2.47f):float3(1.24f,1.36f,1.48f);
         if(!lounge)mineral=mix(float3(1.f),mineral*gain,.825f);
         s.albedo=linearize(saturate(dye*mineral*tint*(1.f-.36f*seam+.055f*pores)));
-        float height=value*(rock?.0047f:(flooring?.00121f:.00182f))-.00077f*seam;
+        // Mask the vein height into the joint so the tile-origin jump cannot
+        // tilt the normal on the one pixel that crosses it; the groove keeps
+        // its own profile.
+        float height=value*(rock?.0047f:(flooring?.00121f:.00182f))*(1.f-seam)-.00077f*seam;
         s.normal=roomRelief(p,n,height+(rock?.00038f:.000119f)*pores,rock?.24f:.126f);
-        s.rough=clamp((rock?.904f:.624f)-gloss*.66f+.093f*pores+.18f*seam-.094f*(value-.54f),.159f,.97f);
+        s.rough=clamp((rock?.904f:.624f)-gloss*.66f+.093f*pores+.18f*seam-.094f*(value-.54f)
+            +.14f*honed,.159f,.97f);
         s.ao*=1.f-.17f*seam;
         if(flooring)s.rough=max(.437f+.1f*pores+.04f*seam,s.rough);
         s.coat=rock?.012f:(flooring?.13f:.042f+.27f*gloss)*(1.f-seam);
+        s.coat*=1.f-.86f*honed;
         if(!flooring){
             RoomGrain g=roomGrain(p,n,uv,f.eye.xyz);
             float fissure=roomProfile(finishes,rock?1u:3u,uv,value);
-            float relief=fissure+.051f*pores;
+            float relief=(fissure+.051f*pores)*relDetail;
             float depth=height+(rock?.0039f:.00263f)*relief;
             s.normal=roomRelief(p,n,depth*(1.f-.68f*honed),rock?.224f:.13f-.073f*honed);
             // Spread sub-pixel highlights on the rounded edge where
             // neighbouring normals cover a much larger solid angle.
             float variance=.61f*g.variance+.072f*honed*facet;
-            s.rough=clamp(s.rough+honed*(.129f-.054f*pores)-(rock?.224f:.376f-.19f*honed)*relief
-                -.024f*g.direction+variance,.19f+.19f*honed,.96f);
-            s.coat*=1.f-.45f*honed;
+            s.rough=clamp(s.rough+honed*(.10f-.054f*pores)-(rock?.224f:.376f-.19f*honed)*relief
+                -.024f*g.direction+variance,.19f+.36f*honed,.96f);
+            s.coat*=1.f-.30f*honed;
             s.ao*=roomAperture(-(rock?3.52f:2.46f)*relief);
+        }
+        // Retained wetness in the open well is a real film: it fills the
+        // pores, darkens the stone and replaces the matte dry response with
+        // a smooth coat. All other rooms stay dry.
+        float wet=wetWell;
+        if(wet>0.f){
+            s.albedo*=mix(1.f,.72f+.10f*value,wet);
+            float filmRough=max(.075f,.09f+.13f*facet+.09f*seam+.05f*pores);
+            s.rough=mix(s.rough,filmRough,wet);
+            s.coat=mix(s.coat,.78f*(1.f-.30f*seam),wet);
+            s.ao*=mix(1.f,.88f,wet);
         }
     }
 }

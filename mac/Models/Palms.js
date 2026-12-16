@@ -7,6 +7,29 @@ const mix=(a,b,t)=>a+(b-a)*t
 const xyz=(a,i)=>new Vector3().fromBufferAttribute(a.position,i)
 const seedFor=p=>randSource(plantKey(p.x,p.y,p.z,73814))
 
+// The shared wind field rides on the root phase in flex.x. A palm reads a
+// gust from the ground up: the crown stem starts with the trunk's inherited
+// phase, the rachis lags the stem, and each pinna's free tip lags its joint.
+// Adding a phase delay (seconds) to the root phase is what makes the peak
+// travel through trunk -> petiole -> tip and lets the tip rebound after the
+// trunk has already eased back, instead of the whole crown moving as one
+// rigid fan. 96 phase units = 1/1.13 s of wave travel in the shader.
+const lagOf=seconds=>seconds*1.13/96*65535
+class PalmBed extends Bed{
+  lag=0
+  root(...args){
+    super.root(...args)
+    this.lag=0
+  }
+  point(x,y,z,u,v,kind,seed,age,ao,bend=0,flutter=0,layer=0){
+    super.point(x,y,z,u,v,kind,seed,age,ao,bend,flutter,layer)
+    if(this.lag){
+      const i=this.flex.length-4
+      this.flex[i]=Math.max(0,Math.min(65535,Math.round(this.flex[i]+lagOf(this.lag))))
+    }
+  }
+}
+
 // The last ring is the actual end of the bent stem, after the nursery's
 // clearance constraints. Exclude the duplicated vertex along its UV seam.
 function ring(a,end){
@@ -26,6 +49,10 @@ function leaflet(b,joint,forward,across,normal,len,width,age,hue,ao,rng,steps){
   const bow=.025+.13*rng()
   const curl=(rng()-.5)*.25
   const spread=.073+.018*rng()
+  // Heavy old pinnae hold water and lag the rachis more; young ones whip
+  // earlier. The lag starts at the joint value so the base never detaches.
+  const tipLag=.07+.11*clamp(age)+.05*clamp(len/1.8)
+  const jointLag=joint.lag||0
   const p=new Vector3()
   const columns=steps>4?2:1
   function point(u,t){
@@ -38,8 +65,9 @@ function leaflet(b,joint,forward,across,normal,len,width,age,hue,ao,rng,steps){
       .addScaledVector(across,len*curl*t*t+edge*cos(angle))
       .addScaledVector(normal,len*bow*sin(PI*t)+edge*sin(angle)-hook)
     p.y-=len*droop*t*t
+    b.lag=jointLag+tipLag*t*t
     b.point(p.x,p.y,p.z,u,t,leaf.pinna,hue,age,ao+.15*t,
-      joint.bend+len*spread*t*t,len*(.047+.008*side)*t*t,4)
+      joint.bend+len*spread*t*t,len*(.055+.016*age+.008*side)*t*t,4)
   }
   // End both margins at a single point. A tiny rectangular last row can
   // flatten to zero area at the precision of a distant world position.
@@ -70,7 +98,12 @@ function frond(b,base,yaw,len,age,hue,rng,detail,exposed,lean){
   const pairs=floor([13,25,55,86][detail]*(.85+.31*rng()))
   const rings=[10,16,25,36][detail]
   const reach=1-lean*(.12+.15*clamp(downwind)+.13*clamp(-downwind))-.23*upright
+  // One gust phase runs up the rachis: the mature outer fronds are heavier
+  // and arrive later than young spears, so their peaks are staggered.
+  const rachisLag=(.09+.11*clamp(age)+.07*lean)*(.86+.28*clamp(age*1.3))
+  const baseLag=base.lag||0
   const axis=t=>{
+    b.lag=baseLag+rachisLag*t*(.72+.28*t)
     const tilt=.5*arc*t
     const chord=len*t*(abs(tilt)<.0001?1:sin(tilt)/tilt)
     const d=chord*cos(start-tilt)*reach,dy=chord*sin(start-tilt)
@@ -95,7 +128,7 @@ function frond(b,base,yaw,len,age,hue,rng,detail,exposed,lean){
       const tangent=new Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]).normalize()
       const lift=lateral.clone().cross(tangent).normalize()
       const p=new Vector3().fromArray(a).lerp(new Vector3().fromArray(c),f)
-      const joint={p,bend:mix(a[3],c[3],f)}
+      const joint={p,bend:mix(a[3],c[3],f),lag:baseLag+rachisLag*t*(.72+.28*t)}
       const ripple=sin(t*37+roll*16+sign*1.27)
       const turn=roll*sin(PI*t)+.29*(rng()-.5)+.146*ripple
       const radial=lateral.clone().multiplyScalar(cos(turn)).addScaledVector(lift,sin(turn))
@@ -109,6 +142,7 @@ function frond(b,base,yaw,len,age,hue,rng,detail,exposed,lean){
         clamp(hue+.17*(rng()-.5)),(.51+.24*t+.11*(1-age))*(1-.27*lean),rng,blades)
     }
   }
+  b.lag=0
 }
 
 // Root XZ, change in mature crown position, bow, leaf length and lean.
@@ -179,8 +213,13 @@ function crown(b,a,first,end){
   b.verge=false
   b.court=false
   if(ridge&&lean)b.outer=true
-  stalk(b,t=>[p.x,p.y+r*(1.43*t-.16),p.z,bend],leaf.stem,hue,.44,
+  // The rebuilt crown stem inherits the trunk's bend and phase at the neck
+  // and only then adds the crown's own lag toward the frond attachments.
+  const baseBend=Math.min(neck.bend,bend),crownLag=.05+.04*lean
+  stalk(b,t=>{b.lag=crownLag*t*t;return [p.x,p.y+r*(1.43*t-.16),p.z,mix(baseBend,bend,t)]},
+    leaf.stem,hue,.44,
     t=>r*(1.08-.98*t*t),10,5,.49)
+  b.lag=0
   for(let i=0;i<count;i++){
     const f=i/(count-1),angle=offset+i*spiral+.36*(rng()-.5)
     const pressure=ridge?.57:.16+exposed*(.12+.63*clamp((f-.32)*3.9))
@@ -189,7 +228,7 @@ function crown(b,a,first,end){
     const shape=.98+.21*sin(f*PI)-(.38-.21*exposed)*f**5
     const lee=1-.22*exposed*clamp((age-.45)*3)*clamp(cos(yaw))
     const length=size*shape*lee*(.78+.37*rng())*(1+.13*cos(yaw+.44))
-    const base={p:p.clone().lerp(neck.p,1-f),bend:mix(neck.bend,bend,f)}
+    const base={p:p.clone().lerp(neck.p,1-f),bend:mix(neck.bend,bend,f),lag:crownLag*(.35+.65*f)}
     const branch=randSource(plantKey(source.x,source.y,source.z,i+77))
     const shoulder=(age-.188)/.083
     const spear=1+lean*(.073*clamp((.21-age)*8)+.155*Math.exp(-shoulder*shoulder))
@@ -206,6 +245,9 @@ function fan(b,a,first,end){
   const hue=a.skin.getY(first),age=a.skin.getZ(first),rng=seedFor(p)
   const radius=p.distanceTo(xyz(a,end-1))*(.87+.11*rng())
   const pitch=1.07*(1-age)-.048
+  // Fan palms flick their free segments: less whole-frond bend, more
+  // high-frequency flutter and a tip lag growing toward the split fingers.
+  const fanLag=.15+.09*age
   const ray=new Vector3(cos(yaw)*cos(pitch),sin(pitch),sin(yaw)*cos(pitch))
   const side=new Vector3(-sin(yaw),0,cos(yaw))
   const normal=side.clone().cross(ray)
@@ -215,6 +257,7 @@ function fan(b,a,first,end){
   const pos=new Vector3()
   b.root(p.x,p.y,p.z,radius)
   b.phase=a.flex.array[4*first]
+  b.lag=0
   for(let i=0;i<rays;i++){
     const length=.81+.28*rng()
     const curl=.17+.36*rng()
@@ -232,10 +275,12 @@ function fan(b,a,first,end){
         .addScaledVector(side,d*sin(angle)*(1-.093*free*free))
         .addScaledVector(normal,d*(ridge+roll*sin(angle)+.41*(1-t)))
       pos.y-=d*(.24*age*t*t+curl*free*free)
+      b.lag=fanLag*(.3*t*t+.7*free*free)+.04*t
       b.point(pos.x,pos.y,pos.z,u,t,leaf.pinna,seed,age,.49+.31*t+.074*fold,
-        bend+radius*(.069*t*t+.06*free*free),radius*.041*free*free,5)
+        bend+radius*(.056*t*t+.042*free*free),radius*(.062*t*t+.078*free*free),5)
     })
   }
+  b.lag=0
 }
 
 // Keep the original bark rings, fruit, flowers and epiphytes.
@@ -265,7 +310,7 @@ export function palms(scene,U){
     const host=scene.getObjectByName(name)
     if(!host)continue
     const g=host.geometry,a=g.attributes
-    const b=new Bed(host.parent,host.material,U.lamps?.value??[])
+    const b=new PalmBed(host.parent,host.material,U.lamps?.value??[])
     const kind=i=>a.skin.array[4*i]
     const removed=new Uint8Array(a.position.count)
     for(let i=0;i<removed.length;){

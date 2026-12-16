@@ -61,8 +61,13 @@ inline float rainOnStone(float3 p,constant Frame &f){
     float drift=clamp(min(north-wind.y*1.7f,east+wind.x*1.3f),edge,edge+.27f);
     float exposure=smoothstep(-.42f,.26f,open+.32f*(drift-edge));
     float damp=smoothstep(-1.13f,-.15f,edge);
-    float outside=smoothstep(-11.35f,-11.12f,p.z)*(1.f-smoothstep(15.42f,15.66f,p.x))*
-                  (1.f-smoothstep(18.32f,18.60f,p.z));
+    // The gym light well between the upper lounge and the gym is open to
+    // the sky: its slate bed and gravel pan wet past z=18.6. The lounge and
+    // gym shadows inside it still come from `open` above.
+    float well=smoothstep(12.58f,12.76f,p.x)*(1.f-smoothstep(15.42f,15.56f,p.x))*
+               smoothstep(18.66f,18.84f,p.z)*(1.f-smoothstep(25.98f,26.12f,p.z));
+    float outside=max(smoothstep(-11.35f,-11.12f,p.z)*(1.f-smoothstep(15.42f,15.66f,p.x))*
+                  (1.f-smoothstep(18.32f,18.60f,p.z)),well);
     // Exposed, raised stone sheds its film at the estate rate. Sheltered
     // shoulders, gutters and damp edges lag behind, so the paving does not
     // dry as one sheet after the rain stops.
@@ -71,13 +76,19 @@ inline float rainOnStone(float3 p,constant Frame &f){
     return retained*outside*mix(.028f+.122f*damp,1.f,exposure);
 }
 
-// The four drainage slots (two threshold channels and the cross channels)
-// where standing water is carried away. Splashes and crowns read the same
-// field as the water level so rings cannot vanish inside a gutter.
+// Drainage slots on the predicted drip lines of the court and terrace
+// eaves (hydroAtlas.drains): the exposed lower court eave feeds x<4.32 at
+// z=-9.902, the upper rain-court eave feeds x>4.30 at z=-9.375, and the
+// terrace eave feeds z=16.927. Splashes and crowns read the same field as
+// the water level so rings cannot vanish inside a gutter.
+inline float pavingDrainDistance(float2 xz){
+    return max(.42f-xz.x,min(
+        min(max(abs(xz.y+9.902f),xz.x-4.32f),
+            max(abs(xz.y+9.375f),max(4.30f-xz.x,xz.x-15.42f))),
+        max(abs(xz.y-16.927f),xz.x-12.16f)));
+}
 inline float pavingDrain(float2 xz){
-    float drain=max(.42f-xz.x,min(max(abs(xz.y+9.968f),xz.x-15.12f),
-                                  max(abs(xz.y-17.057f),xz.x-12.16f)));
-    return 1.f-smoothstep(.022f,.068f,drain);
+    return 1.f-smoothstep(.022f,.068f,pavingDrainDistance(xz));
 }
 // Water level relative to the average cut. Crown splashes use this
 // coarse field too, without any fragment derivatives or texture taps.
@@ -85,10 +96,9 @@ inline float pavingDepth(float2 xz,float wetness,float resolved){
     float broad=noise2(xz*1.095f+float2(52,13));
     float mid=noise2(xz*4.39f+float2(2.4,71));
     float grain=noise2(float2(xz.x*.83f+xz.y*.558f,xz.y*.83f-xz.x*.558f)*9.64f+17.2f);
-    // Shallow shoulders lead into the two threshold channels. Water
-    // collects beside the slots and recedes immediately over each drain.
-    float drain=max(.42f-xz.x,min(max(abs(xz.y+9.968f),xz.x-15.12f),
-                                  max(abs(xz.y-17.057f),xz.x-12.16f)));
+    // Shallow shoulders lead into the threshold slots. Water collects
+    // beside the slots and recedes immediately over each drain.
+    float drain=pavingDrainDistance(xz);
     float shoulder=smoothstep(.022f,.09f,drain)*(1.f-smoothstep(.108f,.36f,drain));
     float hollow=.438f*broad+.354f*mid+.208f*mix(.5f,grain,resolved)+shoulder*(.046f+.033f*mid)
                  -.129f*pavingDrain(xz);

@@ -37,7 +37,7 @@ export class Plant{
     const amp=span*(thin?.051:.024)
     const broad=k===leaf.banana||k===leaf.glossy||k===leaf.split||k===leaf.lance
     const solid=broad&&detail>0&&width>.171&&span>.51
-    const thickness=solid?(.00069+.00102*clamp(width))*(1.06-.29*curled):0
+    const thickness=solid?(.00036+.00054*clamp(width))*(1.06-.29*curled):0
     const n=solid?(detail>1?8:6):fan?6:thin||detail<1?2:4
     const m=solid?(detail>1?13:9):fan?11:thin?4:detail<1?5:detail>1?9:6
     b.lamina(n,m,thickness,(fraction,t,depth,layer)=>{

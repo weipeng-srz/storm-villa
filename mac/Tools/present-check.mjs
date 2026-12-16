@@ -28,8 +28,8 @@ if ([source, dirname(here), fs.realpathSync(join(dirname(here), '../Sources'))].
   throw Error('Use a separate diagnostic directory')
 }
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
-const names = ['World','Rain','Renderer','Player','Navigation','Visibility','Upscaler','Forest',
-  'ForestPanels','ForestStill','StillView','Rest','AssetCatalog','AssetValidation'].filter(name => fs.existsSync(join(source,name+'.swift')))
+const names = ['World','Rain','Renderer','Player','Navigation','HouseVisibility','Visibility','Upscaler','Forest',
+  'ForestPanels','ForestStill','StillView','Rest','AssetCatalog','AssetValidation','Adjustments'].filter(name => fs.existsSync(join(source,name+'.swift')))
 const read = name => fs.readFileSync(join(source, name+'.swift'), 'utf8')
 const inputs = new Map(names.map(name => [name, read(name)]))
 const hashes = names.map(name => '    "mac/Sources/'+name+'.swift":"'+sha(inputs.get(name))+'"')

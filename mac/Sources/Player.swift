@@ -14,32 +14,24 @@ struct GameOptions:Codable,Equatable {
     var speed:Float=1.5, sensitivity:Float=1, fov:Float=55.2, motion:Float=1, inertia:Float=0
     var resolution=0, photoSize=0, photoSamples=16
     var dynamicScale=false, fullScreen=false
-    var resolutionName:String { dynamicScale ? "自动 MetalFX":renderScale>0.9 ? "原生分辨率" : renderScale>0.7 ? "MetalFX 优质" : "MetalFX 均衡" }
+    var resolutionName:String { renderModeLabel }
     var photoLabel:String { photoSize==0 ? "4K":"8K" }
     var longEdge:Int {photoSize==0 ? 3840:7680}
     static let resolutionNames=["自适应窗口","1080p","1440p","Retina","4K"]
-    private static let key="cape.options.v3"
+    // Persistence, schema and salvage live in Adjustments.swift (SettingsStore/
+    // SettingsSchema). `saved` still returns nil until a valid preference has
+    // been written, so first launch can apply the device-adaptive default; a
+    // repaired record counts as saved and keeps every field it could decode.
+    // Motion-bounds certification (mac/Tools/room-bounds.mjs reconcileMotion)
+    // parses this literal cap from Player.swift. SettingsSchema.amount is the
+    // full-range source of truth; keep both at 0...2 when changing limits.
     private var valid:Bool {
-        guard (0...3).contains(quality), Self.resolutionNames.indices.contains(resolution),
-              (0...1).contains(photoSize), [8,16,32,64].contains(photoSamples),
-              (0.5...1).contains(renderScale), (0...24).contains(hour),
-              (-180...180).contains(windAngle), (0...1).contains(clouds),
-              (0.025...2).contains(daylight), (0.16...2.4).contains(exposure),
-              (0.5...3.0).contains(speed), (0.15...3).contains(sensitivity), (35...82).contains(fov),
-              (0...1).contains(inertia), (0...1).contains(volume) else{return false}
         return [rain,wind,swell,mist,lamplight,motion,lightningRate,oceanVolume,rainVolume,
                 windVolume,roomVolume,stepVolume,thunderVolume].allSatisfy{(0...2).contains($0)}
     }
-    // Returns nil until a valid preference has been written, so the game can
-    // distinguish "never chosen" from an explicit saved choice on first launch.
-    static func saved(_ store:UserDefaults = .standard)->Self? {
-        guard let data=store.data(forKey:key),let value=try? JSONDecoder().decode(Self.self,from:data),
-              value.valid else{return nil}
-        return value
-    }
-    static func read(_ store:UserDefaults = .standard)->Self {
-        saved(store) ?? Self()
-    }
+    static func saved(_ store:UserDefaults = .standard)->Self? {SettingsStore.saved(store)}
+    static func read(_ store:UserDefaults = .standard)->Self {SettingsStore.read(store)}
+    func save(_ store:UserDefaults = .standard){guard valid else{return};_ = SettingsStore.save(self,to:store)}
     // First-launch policy for the interactive window. The baseline M4 16 GB /
     // 24 GB working-set tier ran quality 2 at 4.44 FPS in 1080p, far outside a
     // 60 Hz budget, while quality 0 + MetalFX balanced (2/3, 1280x720 -> 1080p)
@@ -62,9 +54,6 @@ struct GameOptions:Codable,Equatable {
             options.renderScale = metalFX ? 2.0 / 3.0 : 1
         }
         return options
-    }
-    func save(_ store:UserDefaults = .standard){
-        if valid,let data=try? JSONEncoder().encode(self) {store.set(data,forKey:Self.key)}
     }
     var direction:SIMD2<Float>{
         let a=windAngle*(Float.pi/180)
@@ -155,6 +144,18 @@ struct FrameData {
     var optics=Vec4.zero
     var environment=Vec4(0.87,1,1,18.5), skyTint=Vec4(1,1,1,0)
 }
+// Motion-vector side buffer for temporal upscaling (031/032). Kept out of
+// FrameData so the 384-byte main contract and wakes tail stay unchanged.
+// prevViewProj/viewProj are unjittered; jitter.xy is the screen-space sample
+// offset (-jit.x,+jit.y), z marks sampling active, w marks a history reset.
+struct MotionFrame {
+    var prevViewProj: Mat4 = I4
+    var viewProj: Mat4 = I4
+    var invViewProj: Mat4 = I4
+    var viewport: Vec4 = .zero
+    var jitter: Vec4 = .zero
+    var flags: Vec4 = .zero
+}
 struct Inputs {
     var x:Float=0,z:Float=0,pan:Float=0,tilt:Float=0
     var fast=false
@@ -170,6 +171,10 @@ struct PausedDrawing {
         let cover:Bool
         let environment:GameOptions
         let wakes:[Vec4]
+        // Real-time age of the newest active ring. A paused click or footfall
+        // keeps submitting while its ripple expands (2.7 s); once the last
+        // ring has faded this drops to 0 and the 48-frame settle can resume.
+        let wakeClock:Float
     }
     private var last:Stamp?
     private var consecutive=0
@@ -183,7 +188,8 @@ struct PausedDrawing {
         let b=Stamp(size:SIMD4(Int32(width),Int32(height),Int32(sourceWidth),Int32(sourceHeight)),
                     position:Vec4(a.position,a.air.y),lens:Vec4(a.yaw,a.pitch,a.roll,a.fov),
                     air:p.state.air,entry:p.state.entry,clock:Vec4(p.time,p.travel,p.wetness,p.adaptation),
-                    direction:p.drift,cover:a.fixedCover,environment:p.mixed,wakes:p.wakes)
+                    direction:p.drift,cover:a.fixedCover,environment:p.mixed,wakes:p.wakes,
+                    wakeClock:p.activeWakeClock)
         if last != b {last=b;consecutive=0;return false}
         // Allow the exposure/AA history to converge before retaining the
         // last drawable on the layer. Any change reopens submission now.
@@ -197,6 +203,10 @@ final class Player {
     private(set) var state=PlayerState()
     private(set) var time:Float=0
     private(set) var travel:Float=0
+    // Wake timestamps use their own real-time clock so a ring still expands
+    // while the world clock is frozen by Space. In normal play it advances at
+    // the same step as `time`; only a pause separates them.
+    private(set) var wakeClock:Float=0
     private(set) var wakes=[Vec4](repeating:Vec4(0,0,-100,0),count:12)
     var settings=GameOptions()
     var cover=false { didSet { if cover != oldValue {changed=true} } }
@@ -218,6 +228,11 @@ final class Player {
     private var instantExposure=true
     private var historyLength:UInt32=0
     private var lastJitter=SIMD2<Float>.zero
+    private var lastMotionViewProj: Mat4?
+    private var lastMotionSize: (Int, Int)?
+    private(set) var motion = MotionFrame()
+    private(set) var jitter = SIMD2<Float>.zero
+    var temporalSampling = false
     private var lastCameraPosition:Vec3?
     private var lastCameraFov:Float?
     private var lastCameraAspect:Float?
@@ -238,8 +253,15 @@ final class Player {
         return simulation.action(key,value)
     }
     func disturb(_ x: Float,_ z: Float,_ power:Float=0.185) {
-        wakes[nextWake]=Vec4(x,z,time,power)
+        wakes[nextWake]=Vec4(x,z,wakeClock,power)
         nextWake=(nextWake+1)%12
+    }
+    // Newest wake still inside the pool ripple window (2.7 s). Used by
+    // PausedDrawing so the HUD/water animation is not held mid-ring; the
+    // shader uses the same 2.7 s cut-off.
+    var activeWakeClock:Float {
+        let active=wakes.contains { $0.w>0 && wakeClock>=$0.z && wakeClock-$0.z<2.7 }
+        return active ? wakeClock : 0
     }
     // Pause only the world's clock. Framing and exposure remain live.
     var frozen=false
@@ -247,16 +269,21 @@ final class Player {
     private(set) var mixed=GameOptions()
     fileprivate var drift=SIMD2<Float>.zero
     private var flashIndex=0
-    func advance(_ dt:Float){
+    // `held` freezes walking, seating, sliding doors and an auto-tour while
+    // keeping mouse look, zoom and exposure live. The menu passes held=true;
+    // Space sets `frozen`, which additionally stops the world clock and weather.
+    func advance(_ dt:Float,held:Bool=false){
         let step=max(0,dt), elapsed=frozen ? 0:step
+        let paused=frozen || held
         let initial=mixed.direction*mixed.wind
         mixed.blend(towards:settings,dt:step)
         let distance=elapsed*2.45
         drift+=(initial+mixed.direction*mixed.wind)*(distance*0.5)
         time+=elapsed
+        wakeClock+=step
         travel+=distance*mixed.wind
         state=simulation.advance(step,input,headBob:settings.headBob,speed:settings.speed,
-                                 motion:settings.motion,inertia:settings.inertia)
+                                 motion:settings.motion,inertia:settings.inertia,held:paused)
         state.baseFov=mixed.fov
         input.pan=0;input.tilt=0
         if state.events & 64 != 0 {
@@ -303,7 +330,7 @@ final class Player {
         shot.mixed=mixed;shot.drift=drift;shot.frozen=true
         shot.wetness=wetness
         shot.cover=wallpaper
-        shot.time=time;shot.travel=travel;shot.wakes=wakes
+        shot.time=time;shot.travel=travel;shot.wakeClock=wakeClock;shot.wakes=wakes
         if wallpaper {
             shot.action("snap",0);shot.advance(0)
             shot.state.air.x=state.air.x
@@ -316,6 +343,7 @@ final class Player {
     }
     func setTime(_ t:Float) {
         mixed=settings;time=t;travel=t*settings.wind*2.45;drift=travel*mixed.direction
+        wakeClock=max(wakeClock,t)
         nextFlash=11;lastFlash = -10;flashIndex=0
         wetness=min(1,max(0,settings.rain));instantExposure=true;changed=true
     }
@@ -329,8 +357,14 @@ final class Player {
         }
         // Only a frozen, off-screen photograph moves the sampling grid.
         // A live camera stays on fixed pixel centres, even on its first frame.
-        let jitter=tripod ? SIMD2<Float>(halton(2),halton(3)):.zero
-        data.optics=Vec4(adaptation,mixed.exposure,0,tripod ? 1:0)
+        let jit=(tripod || temporalSampling) ? SIMD2<Float>(halton(2),halton(3)):.zero
+        jitter=jit
+        // optics.x is the real-time wake clock consumed by Water/Rain for wake
+        // ageing (paused clicks and footfalls still expand); optics.y is unused
+        // by shaders (exposure enters via lens.x), z is direct-cache reuse and
+        // w is the fixed-tripod/photo mode. `data.optics` never fed adaptation
+        // to the GPU, so this does not change live exposure.
+        data.optics=Vec4(wakeClock,mixed.exposure,0,tripod ? 1:0)
         let lens=camera
         // History invalidation is tied to the projection, not only to explicit
         // `changed` flags. A teleport, aspect change, sudden FOV/zoom jump or
@@ -351,7 +385,18 @@ final class Player {
         lastCameraPosition=lens.position;lastCameraFov=fov;lastCameraAspect=aspect
         lastCameraYaw=lens.yaw;lastCameraPitch=lens.pitch
         let validHistory=history && !changed && !projectionCut
-        data.viewProj=lens.matrix(w,h,jitter)
+        // Motion vectors come from the unjittered projection so a fixed
+        // tripod/photo camera reports zero motion even while samples jitter.
+        let unjittered=lens.matrix(w,h,.zero)
+        let motionReset = lastMotionViewProj == nil || lastMotionSize?.0 != w || lastMotionSize?.1 != h
+            || changed || !history
+        motion=MotionFrame(prevViewProj: motionReset ? unjittered:lastMotionViewProj!,
+                           viewProj: unjittered, invViewProj: unjittered.inverse,
+                           viewport: Vec4(Float(w),Float(h),1/Float(w),1/Float(h)),
+                           jitter: Vec4(-jit.x,jit.y,(tripod || temporalSampling) ? 1:0,motionReset ? 1:0),
+                           flags: .zero)
+        lastMotionViewProj=unjittered;lastMotionSize=(w,h)
+        data.viewProj=lens.matrix(w,h,jit)
         data.invViewProj=data.viewProj.inverse
         data.prevViewProj=previous
         data.eye=Vec4(lens.position,time)
@@ -371,11 +416,11 @@ final class Player {
         let pulse:Float=0.14+0.73*swell+0.136*sin(phase*3.05)
         data.weather=Vec4(mixed.direction.x,mixed.direction.y,wetness,pulse)
         if !validHistory { historyLength=0 }
-        let shift = (lastJitter - jitter) * SIMD2<Float>(1,-1)
+        let shift = (lastJitter - jit) * SIMD2<Float>(1,-1)
         let packed = UInt32(Float16(shift.x).bitPattern) | UInt32(Float16(shift.y).bitPattern)<<16
         data.stats=UVec(UInt32(truncatingIfNeeded:n),UInt32(lightCount),historyLength,packed)
         historyLength=min(historyLength+1,4096)
-        lastJitter=jitter
+        lastJitter=jit
         changed=false
         return data
     }

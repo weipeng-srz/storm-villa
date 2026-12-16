@@ -84,7 +84,10 @@ inline wavePoolSample wavePoolAt(float2 p,constant Frame &f) {
     // disturbance can alternate feet and push an oval of water forward.
     for(int k=0;k<12;k++){
         float4 mark=f.wakes[k];
-        float age=t-mark.z;
+        // Wakes age on the real-time wake clock; t still drives the basin and
+        // gust phases, so a paused pond keeps its base waves frozen while the
+        // click/footfall ring still spreads and then settles.
+        float age=f.optics.x-mark.z;
         if(mark.w<=0.f || age<=0.f || age>=2.7f)continue;
         float4 prev=f.wakes[(k+11)%12];
         float2 stepVec=mark.xy-prev.xy;
@@ -144,7 +147,9 @@ inline wavePoolSample wavePoolAt(float2 p,constant Frame &f) {
                         end*(44.f*v.x*meniscus.y*(1.f-wet.x)));
     // A shallow sheet falls over the glass. Roll the last few centimetres
     // down to its lip and include that derivative in both optical paths.
-    float sheet=exp(-lane*25.6f);
+    // lane is negative west of the overflow edge; clamp the exponent so the
+    // sheet depth cannot grow without bound for crown vertices over the lip.
+    float sheet=exp(-max(0.f,lane)*25.6f);
     float drop=.00086f*sheet*(.83f+.23f*saturate(gust));
     field.h-=drop;
     field.slope-=bank*(25.6f*drop);
@@ -276,7 +281,11 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float2 
     float bevel=(1.f-smoothstep(.002f,.026f,seam))*stair*top;
     // Forward scattering lowers contrast between adjacent tiles at depth.
     float tile=mix(.5f,hash21(floor(grid)),detail/(1.f+.29f*path*path));
-    float mineral=noise2(st*6.9f+.13f*tile);
+    // The mineral mottling is a sub-tile signal. Fade it toward its mean with
+    // the same path blur that averages the tile hash, so deep treads do not
+    // alias while the shallow pattern keeps its contrast.
+    float mottle=detail/(1.f+.29f*path*path);
+    float mineral=mix(.5f,noise2(st*6.9f+.13f*tile),mottle);
     float2 receiver=float2(st.x-.49f*st.y,st.y);
     float focus=mix(1.f,waveFocus(receiver,depth,amplitude,warp,ray,f),top);
     float3 ceramic=mix(float3(.077,.219,.235),float3(.156,.317,.342),tile);
@@ -298,8 +307,6 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float2 
     float lampSize=1.f+.15f*lampVar;
     float r2=dot(toLamp,toLamp);
     float ledWidth=clamp(.44f*length(fwidth(toLamp))+.007f,.008f,.036f);
-    float2 corner=st-float2(6.62f,.196f);
-    float endLight=dot(corner,corner);
     float lamp=0.f;
     if(top>0.f){
         // Fade the fringe where the tread meets a riser. The row sits 0.15 m
@@ -330,10 +337,10 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float2 
                        +.116f*exp(-(48.f+6.f*lampVar)*glowR2))*(.85f+.30f*lampSeed);
             lamp=(halo+(.47f+.75f*lens)*glass*lampPower)*edgeFade;
         }
-        // A faint broad fill at the shallow entry corner. The tight hotspot
-        // that used to sit here had no fixture and read as an isolated point.
-        if(endLight<2.5f)
-            lamp+=.10f*exp(-4.8f*endLight)*edgeFade;
+        // No fixture exists at the shallow entry corner. The entry treads are
+        // lit by the row's own halos (the first lamp is 0.63 m away), so the
+        // former endLight hotspot is gone rather than replaced by another
+        // free-floating warm patch.
     }
     // Cosine-weighted sky rays refract into a cone with mean secant
     // 2 / (1 + sqrt(1 - eta²)) = 1.20. The view uses its actual length.
@@ -423,9 +430,14 @@ inline float2 waveCapillaries(float3 world,float3 view,float4 amplitude,float2 w
     float rainAlong=dot(rain,axis);
     float rainRatio=rainAlong*(2.f*reach/size);
     float rainKeep=rsqrt(1.f+rainRatio*rainRatio);
-    lost+=rainAlong*(1.f-rainKeep);
-    float blend=(1.f-smoothstep(.070f,.200f,miss))*smoothstep(0.f,.22f,f.climate.w);
-    return ripple-axis*(lost*blend/dot(axis,axis));
+    float rainLost=rainAlong*(1.f-rainKeep);
+    // Split the envelopes: capillary waves and the drifting tail keep their
+    // original .128 band so the mirror's centre stripe is not flattened; the
+    // much wider ring band (.200) only filters the ring slope it was added
+    // for. Both fade with lamplight and carry the same .054/.070 onset.
+    float blendCap=(1.f-smoothstep(.054f,.128f,miss))*smoothstep(0.f,.22f,f.climate.w);
+    float blendRing=(1.f-smoothstep(.070f,.200f,miss))*smoothstep(0.f,.22f,f.climate.w);
+    return ripple-axis*((lost*blendCap+rainLost*blendRing)/dot(axis,axis));
 }
 inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,
                             texture2d<float> ocean,texture2d<float> micro) {
@@ -444,7 +456,11 @@ inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,
     float3 V=safeUnit(f.eye.xyz-i.w);
     float2 base=i.n.xz/max(.2f,i.n.y);
     float4 ringField=f.climate.x>0.f?i.fx:float4(0.f);
-    float2 ringSlope=waveRainSlope(ringField,.48f);
+    // The atlas carries no surface type, so a ring centred on the deck can
+    // bleed onto the pool. Fade the ring slope and its variance over the same
+    // 26 cm band the paving receiver uses, leaving capillary waves untouched.
+    float ringEdge=smoothstep(.02f,.26f,min(side,lane));
+    float2 ringSlope=waveRainSlope(ringField,.48f)*ringEdge;
     float2 shortWaves=waveCapillaries(i.w,V,amplitude,warp,.015f*tail*wind,ringSlope,f);
     float2 slope=base+shortWaves*rim;
     // Only the lip and the three wet contact lines need the two noise
@@ -486,7 +502,7 @@ inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,
     // roughness -- is compared with the projected diffuser width. The
     // deferred pass weights the emitter radiance by this coverage, turning
     // single-pixel hits into soft, intermittent arcs.
-    float unresolved=sqrt(max(ringField.z-dot(ringField.xy,ringField.xy),0.f))*smoothstep(0.f,.5f,rain);
+    float unresolved=sqrt(max(ringField.z-dot(ringField.xy,ringField.xy),0.f))*smoothstep(0.f,.5f,rain)*ringEdge;
     float rough=clamp(.033f+.017f*wind+.014f*rain+.036f*smoothstep(.005f,.048f,footprint)
                       +.17f*bubbles+.039f*i.aux.y,.033f,.41f);
     float roughLobe=min(.88f,rough+.31f*unresolved);

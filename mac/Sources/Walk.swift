@@ -129,6 +129,11 @@ final class Walk {
         let kind: String
     }
 
+    struct Checkpoint {
+        let frame: Int
+        let name: String
+    }
+
     static let duration: Float = 56
     static let benchmarkDuration: Float = 90.2
 
@@ -163,6 +168,22 @@ final class Walk {
         Action(time: 63.2, kind: "stand")
     ]
     static let benchmarkLookBack: ClosedRange<Float> = 55.6...58.2
+
+    // Named still frames saved by walk-movie. walk-audio verifies the `png`
+    // column against the same table so the two tools cannot drift.
+    static let movieCheckpointTimes: [(Double, String)] = [
+        (0, "terrace"), (10, "still"), (15, "sidestep"), (18, "approach"),
+        (21, "pool-down"), (26, "pool-edge"), (34, "steps"), (38, "landing"),
+        (44.8, "eaves"), (46.5, "threshold"), (54, "inside")
+    ]
+    static let benchmarkCheckpointTimes: [(Double, String)] = [
+        (0, "terrace"), (22, "water-dip"), (48, "court-door"), (56, "look-back"),
+        (60.4, "court-seat"), (76.2, "stairs"), (82.4, "upstairs"), (87.8, "bedroom")
+    ]
+    static func checkpoints(_ script: Script, fps: Int) -> [Checkpoint] {
+        let times = script == .benchmark ? benchmarkCheckpointTimes : movieCheckpointTimes
+        return times.map { Checkpoint(frame: Int(($0.0 * Double(fps)).rounded()), name: $0.1) }
+    }
     // While seated the script sends no input, so Rest owns the camera and the
     // seat alignment/look gesture is not cancelled by pan input.
     private static let benchmarkPauseStart: Float = 60.2

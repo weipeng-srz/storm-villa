@@ -63,6 +63,13 @@ inline void finishCove(thread Surface &s,VertexOut i,constant Frame &f){
     bool upper=p.y>5.f;
     float ceiling=upper?7.3985f:3.9185f;
     float y=p.y-ceiling,h=ceiling-eye.y;
+    // Fixed-tripod / photo captures (present==nil && sync && dt==0) jitter the
+    // camera and accumulate several samples, so the 34 x 29 mm diffuser and
+    // its 8 mm slot resolve through supersampling. The coverage and the
+    // albedo/emission mix below are an analytic stand-in for that unresolved
+    // strip on live single-sample frames; running it under jittered
+    // accumulation would count the strip twice. Review P3-2: retained as
+    // design intent; re-check live/photo parity before removing this guard.
     if(f.optics.w>.5f || h<=0.f || y<-.18f || y>.0517f)return;
     bool lamp=i.code==6u && abs(i.fx.x-.98f)<.001f && y>=-.0002f && y<=.0292f;
     if(!lamp && i.code!=0u && i.code!=3u)return;

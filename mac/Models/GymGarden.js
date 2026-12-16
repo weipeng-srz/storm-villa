@@ -4,12 +4,15 @@ import {Plant,arch} from '../Scene/floraPlants.js'
 import {Flowering} from '../Scene/floraBlooms.js'
 import {wildMaterial} from '../Scene/floraLight.js'
 import {finish} from '../Scene/interiorModel.js'
-import t,{pi,tau} from './GymFinishes.js'
+import t,{outwardTurn,pi,tau} from './GymFinishes.js'
 
 const light=[
-  [13.49,.31,19.711,.456],[13.557,.521,21.289,.533],
-  [13.617,.417,23.139,.644],[13.527,.493,24.797,.499],
-  [14.618,.771,21.721,.489],[14.659,.562,24.432,.372]
+  // x, y, z, old local intensity, explicit source radius. The two floor
+  // uplights sit one short hood-height above their fixtures; the raised
+  // ones keep a radius whose stop clears the nearest lit surface.
+  [13.49,.31,19.711,.456,.12],[13.557,.521,21.289,.533,.23],
+  [13.617,.417,23.139,.644,.16],[13.527,.493,24.797,.499,.21],
+  [14.618,.28,21.721,.489,.16],[14.659,.25,24.432,.372,.15]
 ]
 const spot=(m,x,y,z)=>{
   m.turn(x,y-.04,z,[[0,0],[.058,0],[.058,.017],[.043,.022],[.026,.024],[.019,.051]],t.powder,16)
@@ -31,7 +34,8 @@ export function courtyard(m,lights){
     if(j%9===2)m.box(12.884,1.202,z+.065,.015,2.228,.014,t.bronze,.003,.158)
   }
   for(let j=0;j<2;j++)m.box(12.899,2.847,20.55+j*3.557,.014,.021,3.386,t.diode,.004)
-  for(const z of [19.677,21.793,23.966])lights.push([13.02,2.73,z,.481])
+  // Linear wall wash strips: omni radius .12 (stop .174 clears the .158 lit).
+  for(const z of [19.677,21.793,23.966])lights.push([13.02,2.73,z,.481*1.58,0,.12])
   m.box(13.674,.086,22.369,1.794,.16,6.733,t.slate,.026)
   m.box(13.679,.14,22.38,1.653,.111,6.64,t.smoked,.022)
   m.box(15.146,.052,22.371,.627,.093,7.06,t.slate,.014)
@@ -41,11 +45,11 @@ export function courtyard(m,lights){
     m.ball(x,.052,z,.029+seed()*.054,.021+seed()*.056,.044+seed()*.036,
       k%4===0?t.stone:t.slate,seed()*tau,9)
   }
-  for(const [x,y,z,w] of light){
+  for(const [x,y,z,w,radius] of light){
     // The diffuse source sits a short distance above a real uplight,
     // outside its opaque hood so the shadow ray can see it.
     spot(m,x,x>14.5?.067:.204,z)
-    lights.push([x,y,z,w])
+    lights.push([x,y,z,w*1.58,0,radius])
   }
   // Low louvres on the room side hide the gravel pan's cut edge.
   for(let j=0;j<7;j++)m.box(15.492,.013+.025*j,22.389,.029,.018,7.137,t.powder,.004)
@@ -121,7 +125,7 @@ export function plantAtrium(scene,U){
 export function cornerPlant(m){
   m.group(16.052,0,25.418,.21,()=>{
     m.turn(0,0,0,[[0,.005],[.174,.005],[.199,.024],[.23,.44],[.229,.464],[.216,.467],[.211,.395],[0,.395]],t.stone,36)
-    m.turn(0,.444,0,[[0,0],[.211,0],[.211,-.007]],t.smoked,24)
+    outwardTurn(m,0,.444,0,[[0,0],[.211,0],[.211,-.007]],t.smoked,24)
     // Bark chips lie irregularly within the lip, with a narrow bare
     // patch where the canes rise from the soil.
     for(let k=0;k<54;k++){

@@ -3,6 +3,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Joinery } from '../Scene/interiorModel.js'
 import { bank, edge, lower, upper, poolLength } from '../Scene/layout.js'
 import { halls, jamb, entryHalf, sill, south } from '../Scene/plan.js'
+import { drains } from '../Scene/hydroAtlas.js'
 
 // The shell and this extra joinery share the family 1 codes. Keep 3 on
 // every luminous lens so secondary rays and diffuse transport see them too.
@@ -70,7 +71,10 @@ function section(m,start,end,points,material=black){
 }
 
 function flashing(m){
-  // Outermost vertices at the four rain origins in hydroAtlas.eaveSites.
+  // Outermost vertices at the rain origins in hydroAtlas.eaveSites: the
+  // lower and upper court eaves, the terrace return and the two east-wing
+  // flashing runs. The gym's west and south eaves use its own eave board
+  // and roof edge (Gym.js), whose outer top edge is the outlet there.
   // At the garden return, the fascia ends 68 mm above the drip edge.
   function run(x,y,z,angle,length,reach,drop,top){
     m.group(x,y,z,angle,()=>{
@@ -90,12 +94,15 @@ function flashing(m){
 }
 
 function channels(m){
-  // The two threshold channels retain the original 44 mm footprint. A
-  // pair of narrow intakes flank the removable spine. Keep the rails below
-  // the old 8–9 mm crown and break the polished metal at each joint.
-  for(const [end,y,z] of [[15.12,.96,-9.968],[12.16,3.7,17.057]]){
-    const length=end-.42,n=Math.ceil(length/1.2),pitch=length/n
-    m.group(.42,y,z,0,()=>{
+  // The threshold channels retain the original 44 mm footprint and sit on
+  // the predicted drip lines of the eaves that feed them (hydroAtlas.drains):
+  // the exposed lower court eave, the upper rain-court eave and the terrace
+  // eave. A pair of narrow intakes flank the removable spine. Keep the rails
+  // below the old 8–9 mm crown and break the polished metal at each joint.
+  for(const [start,end,y,z] of [[.42,4.32,.96,drains.courtLower],
+    [4.30,15.42,.96,drains.courtUpper],[.42,12.16,3.7,drains.terrace]]){
+    const length=end-start,n=Math.ceil(length/1.2),pitch=length/n
+    m.group(start,y,z,0,()=>{
       m.box(length/2,-.002,0,length,.006,.044,black)
       for(const sign of [-1,1]){
         section(m,0,length,[[.016,.0003],[.016,.004],[.018,.005],

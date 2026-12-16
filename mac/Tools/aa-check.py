@@ -8,6 +8,20 @@ are relative to the caller. No project checkout or build cache is required.
   python3 aa-check.py A/frozen B/frozen --views 1,6,dew --frames 1:12 --out motion
   python3 aa-check.py --self-test
 
+Motion clips (009) are walk-movie outputs recorded with PNG=1:
+  ROUTE=benchmark FROM=52 TO=60 W=1280 H=720 FPS=30 LEVEL=2 PNG=1 \
+    bash mac/benchmark.sh walkclip motion-A
+  ... same for motion-B with another build/level ...
+  python3 aa-check.py A/motion-B A/motion-B?  # see below
+  python3 aa-check.py A/motion B/motion --motion --motion-frames 30:239 --out motion-cmp
+  python3 aa-check.py A/motion --motion --out motion-self
+Camera poses, weather, route window and output size are aligned before any
+motion metric is reported. Temporal metrics per clip: mean absolute frame
+change, sign-reversal flicker, edge (window frames/leaf tips) and bright
+(water highlight arcs) flicker, gradient/detail energy (rain/detail loss).
+A/B metrics: per-frame difference and B/A edge, detail and bright ratios,
+with guardrail flags (detail loss, blur, ghosting, flicker increase).
+
 The default is the intersection of supported named views. View 19 changed pose
 and is excluded. Compare recorded camera matrices when present. Older manifests
 without poses are marked named-only unless --require-poses is used.
@@ -420,6 +434,251 @@ def selftest():
     require(out["flat"]["status"]!="ok","Flat region must have no line score")
     print(json.dumps(out,indent=2))
 
+
+# ---------------------------------------------------------------------------
+# Motion clips (P1 009). Clips come from walk-movie with PNG=1 and a route
+# window; every output frame is frames/NNNNN.png with a matching camera.csv
+# row. A and B must have aligned cameras, weather, route window and output
+# size before their pixels are compared.
+def readmotion(path):
+    root=Path(path)
+    walk_file=root/"walk.json"
+    require(walk_file.is_file(),"Missing walk.json in "+str(root))
+    raw=walk_file.read_bytes()
+    w=json.loads(raw)
+    require(w.get("framePngDirectory")=="frames","Motion clip needs walk-movie PNG=1 output (frames directory) in "+str(root))
+    camera=root/w.get("camera","camera.csv")
+    require(camera.is_file(),"Missing camera.csv in "+str(root))
+    with camera.open() as file: rows=list(csv.DictReader(file))
+    count=int(w["frames"])
+    require(len(rows)==count,f"camera.csv has {len(rows)} rows, walk.json says {count} frames")
+    require(count>=3,"A motion clip needs at least 3 frames")
+    for i,row in enumerate(rows):
+        require(int(row["frame"])==i,f"camera.csv frame index mismatch at row {i}")
+    folder=root/"frames"
+    require(folder.is_dir(),"Missing frames directory in "+str(root))
+    frames=[]
+    for i in range(count):
+        name=f"{i:05d}.png"
+        png=folder/name
+        require(png.is_file(),f"Missing motion frame {png}")
+        frames.append(png)
+    weather={k:float(v) for k,v in (w.get("weather") or {}).items()}
+    return {"path":str(root.resolve()),"manifest":w,"manifest_sha256":hashlib.sha256(raw).hexdigest(),
+            "camera_sha256":hashlib.sha256(camera.read_bytes()).hexdigest(),"camera":rows,
+            "frames":frames,"width":int(w["width"]),"height":int(w["height"]),
+            "fps":float(w["outputFramesPerSecond"]),"build":str(w.get("build")),"route":w.get("route","movie"),
+            "from":float(w.get("routeFromSeconds",0)),"to":float(w.get("routeToSeconds",w.get("durationSeconds",0))),
+            "quality":int(w["quality"]),"renderScale":float(w.get("renderScale",1)),
+            "headBob":bool(w.get("headBob",True)),"lightning":bool(w.get("lightning",False)),
+            "exposure":float(w.get("exposure",1)),"weather":weather}
+
+def _motion_setting(c):
+    return (c["route"],round(c["from"],4),round(c["to"],4),c["width"],c["height"],round(c["fps"],4),
+            c["quality"],round(c["renderScale"],5),c["headBob"],c["lightning"],round(c["exposure"],5),
+            tuple(sorted(c["weather"].items())))
+
+def motion_frame_metrics(rgb,levels=None):
+    y=rgb@np.array([.2126,.7152,.0722],np.float32)
+    gx=(y[1:-1,2:]-y[1:-1,:-2])*.5
+    gy=(y[2:,1:-1]-y[:-2,1:-1])*.5
+    grad=np.sqrt(gx*gx+gy*gy)
+    detail=np.abs(y[1:-1,1:-1]-.25*(y[:-2,1:-1]+y[2:,1:-1]+y[1:-1,:-2]+y[1:-1,2:]))
+    bright=y>200
+    if levels is not None:
+        levels.update(status="ok",mean_Y=float(y.mean()),mean_grad=float(grad.mean()),
+                      detail=float(detail.mean()),bright_pct=100*float(bright.mean()),
+                      edge_pct=100*float((grad>=30).mean()))
+    return {"y":y,"grad_map":grad,"detail_map":detail,"bright_map":bright,
+            "mean_Y":float(y.mean()),"mean_grad":float(grad.mean()),"detail":float(detail.mean()),
+            "bright_pct":100*float(bright.mean()),"edge_pct":100*float((grad>=30).mean())}
+
+def motion_temporal(cur,prev,prior):
+    d=cur["y"]-prev["y"]
+    out={"mean_abs_dY":float(np.abs(d).mean()),"p95_abs_dY":float(q(np.abs(d).ravel(),.95))}
+    if prior is not None:
+        e=prev["y"]-prior["y"]
+        rev=(e*d<0)&(np.minimum(np.abs(e),np.abs(d))>32)
+        out["reversal_pct"]=100*float(rev.mean())
+        edge=prev["grad_map"]>=30
+        out["edge_reversal_pct"]=100*float(rev[1:-1,1:-1][edge].mean()) if edge.any() else None
+        bright=prev["bright_map"]|cur["bright_map"]
+        out["bright_reversal_pct"]=100*float(rev[bright].mean()) if bright.any() else None
+        if bright.any(): out["bright_mean_abs_dY"]=float(np.abs(d[bright]).mean())
+        else: out["bright_mean_abs_dY"]=None
+    else:
+        out.update(reversal_pct=None,edge_reversal_pct=None,bright_reversal_pct=None,bright_mean_abs_dY=None)
+    return out
+
+def motion_run(args):
+    paths=[p for p in (args.source,args.candidate) if p]
+    require(paths and args.out,"Provide one or two motion clip directories and --out")
+    require(not args.frames,"Use --motion-frames for motion clips, not --frames")
+    clips=[readmotion(p) for p in paths]
+    a=clips[0]; b=clips[1] if len(clips)>1 else None
+    warnings=[]
+    for c in clips:
+        require(c["width"]>=320 and c["width"]*9==c["height"]*16,"Motion clips need 16:9 output at least 320 px wide")
+    skip=max(0,int(args.skip or 0))
+    require(skip<len(a["frames"])-2,"--skip leaves fewer than 3 frames for temporal metrics")
+    if args.motion_frames:
+        first,last=map(int,args.motion_frames.split(":"))
+        require(len(args.motion_frames.split(":"))==2 and 0<=first<last<len(a["frames"]),"Invalid --motion-frames")
+        indexes=list(range(first,last+1))
+    else:
+        indexes=list(range(len(a["frames"])))
+    require(len(indexes)-skip>=3,"Motion range leaves fewer than 3 frames after --skip")
+    if b:
+        require(len(b["frames"])==len(a["frames"]),f"Frame count differs: {len(a['frames'])} vs {len(b['frames'])}")
+        require((a["width"],a["height"])==(b["width"],b["height"]),"Output dimensions differ. Recapture; do not resize.")
+        if a["build"]!=b["build"]:
+            if args.require_same_build: require(False,f"Different builds: {a['build']} vs {b['build']}")
+            warnings.append(f"different builds grouped: {a['build']} -> {b['build']}")
+        sa,sb=_motion_setting(a),_motion_setting(b)
+        if sa!=sb:
+            names=("route","from","to","width","height","fps","quality","renderScale","headBob","lightning","exposure","weather")
+            diff=[names[i] for i,(x,y) in enumerate(zip(sa,sb)) if x!=y]
+            if args.require_same_build: require(False,"Clip settings differ: "+", ".join(diff))
+            warnings.append("settings differ: "+", ".join(diff))
+            require(args.allow_settings,"Different clip settings (camera/weather alignment): "+", ".join(diff))
+        cols=(("x_m",1e-3),("y_m",1e-3),("z_m",1e-3),("yaw_rad",1e-4),("pitch_rad",1e-4),("roll_rad",1e-4),
+              ("zoom",1e-4),("walk_s",1e-3),("pts_s",1e-6))
+        for i,(ra,rb) in enumerate(zip(a["camera"],b["camera"])):
+            for col,tol in cols:
+                require(abs(float(ra[col])-float(rb[col]))<=tol,
+                        f"Camera/route mismatch at frame {i}: {col} {ra[col]} vs {rb[col]} (re-align route window and weather)")
+    frames_per_index=[len(a["frames"])]
+    result_frames=[]
+    sums=[]
+    for c in clips:
+        sums.append(defaultdict(float))
+    temporal_pairs=0
+    prev=[None,None]; prior=[None,None]
+    diff_metrics=defaultdict(list)
+    for i in indexes:
+        rgb=[]
+        img={"frame":i}
+        for k,c in enumerate(clips):
+            with Image.open(c["frames"][i]) as im:
+                require(im.format=="PNG" and im.size==(c["width"],c["height"]),f"Invalid motion PNG {c['frames'][i]}")
+                arr=np.asarray(im.convert("RGB"),dtype=np.float32)
+            rgb.append(arr)
+            cur=motion_frame_metrics(arr)
+            enter=sums[k]
+            enter["frames"]+=1
+            enter["mean_Y"]+=cur["mean_Y"];enter["mean_grad"]+=cur["mean_grad"]
+            enter["detail"]+=cur["detail"];enter["bright_pct"]+=cur["bright_pct"];enter["edge_pct"]+=cur["edge_pct"]
+            key="A" if k==0 else "B"
+            img[key]={"mean_Y":cur["mean_Y"],"mean_grad":cur["mean_grad"],"detail":cur["detail"],
+                      "bright_pct":cur["bright_pct"],"edge_pct":cur["edge_pct"]}
+            if prev[k] is not None:
+                t=motion_temporal(cur,prev[k],prior[k])
+                img[key].update(t)
+                if i>=skip:
+                    temporal_pairs+=1 if k==0 else 0
+                    enter["temporal_frames"]+=1
+                    for name,val in t.items():
+                        if val is not None: enter["t_"+name]+=val
+            prior[k],prev[k]=prev[k],cur
+        if b:
+            dy=np.abs(rgb[0]-rgb[1])
+            dmax=np.max(np.abs(rgb[0]-rgb[1]),axis=2)
+            ga,gb=float(prev[0]["grad_map"].mean()),float(prev[1]["grad_map"].mean())
+            da,db=float(prev[0]["detail_map"].mean()),float(prev[1]["detail_map"].mean())
+            ba,bb=float(prev[0]["bright_pct"]),float(prev[1]["bright_pct"])
+            dm={"frame":i,"mean_abs_dY":float(dy.mean()),"p95_abs_dY":float(q(dy.ravel(),.95)),
+                "p99_max_channel":float(q(dmax.ravel(),.99)),"changed24_pct":100*float((dmax>24).mean()),
+                "grad_ratio":gb/ga if ga>1e-6 else None,"detail_ratio":db/da if da>1e-6 else None,
+                "bright_ratio":bb/ba if ba>1e-6 else None}
+            img["B_minus_A"]=dm
+            for name in ("mean_abs_dY","p95_abs_dY","p99_max_channel","changed24_pct"):
+                diff_metrics[name].append(dm[name])
+            if ga>1e-6 and da>1e-6 and ba>1e-6 and i>=skip:
+                diff_metrics["grad_ratio"].append(gb/ga)
+                diff_metrics["detail_ratio"].append(db/da)
+                diff_metrics["bright_ratio"].append(bb/ba)
+            sums[0]["ab_"+ "changed24_pct"]+=dm["changed24_pct"]/max(1,len(indexes))
+        result_frames.append(img)
+    clip_summary=[]
+    for k,c in enumerate(clips):
+        e=sums[k]; n=max(1,int(e["frames"])); t=max(1,int(e["temporal_frames"]))
+        clip_summary.append({
+            "role":"A" if k==0 else "B","path":c["path"],"build":c["build"],
+            "frames":n,"temporal_frames":int(e["temporal_frames"]),
+            "mean_Y":e["mean_Y"]/n,"mean_grad":e["mean_grad"]/n,"detail":e["detail"]/n,
+            "bright_pct":e["bright_pct"]/n,"edge_pct":e["edge_pct"]/n,
+            "temporal_mean_abs_dY":e["t_mean_abs_dY"]/t if e["temporal_frames"] else None,
+            "temporal_reversal_pct":e["t_reversal_pct"]/t if e["temporal_frames"] else None,
+            "temporal_edge_reversal_pct":e["t_edge_reversal_pct"]/t if e["temporal_frames"] else None,
+            "temporal_bright_mean_abs_dY":e["t_bright_mean_abs_dY"]/t if e["temporal_frames"] else None,
+            "temporal_bright_reversal_pct":e["t_bright_reversal_pct"]/t if e["temporal_frames"] else None})
+    summary={"temporal_pairs":temporal_pairs,"clips":clip_summary}
+    if b:
+        mean_diff=float(np.mean(diff_metrics["mean_abs_dY"]))
+        p95=float(np.mean(diff_metrics["p95_abs_dY"]))
+        p99=float(np.mean(diff_metrics["p99_max_channel"]))
+        changed=float(np.mean(diff_metrics["changed24_pct"]))
+        grad_ratio=float(np.mean(diff_metrics["grad_ratio"])) if diff_metrics["grad_ratio"] else None
+        detail_ratio=float(np.mean(diff_metrics["detail_ratio"])) if diff_metrics["detail_ratio"] else None
+        bright_ratio=float(np.mean(diff_metrics["bright_ratio"])) if diff_metrics["bright_ratio"] else None
+        ca,cb=clip_summary
+        temporal_ratio=None
+        if ca["temporal_mean_abs_dY"] and cb["temporal_mean_abs_dY"] and ca["temporal_mean_abs_dY"]>1e-6:
+            temporal_ratio=cb["temporal_mean_abs_dY"]/ca["temporal_mean_abs_dY"]
+        flags=[]
+        if grad_ratio is not None and grad_ratio<0.90: flags.append("edge-detail-loss")
+        if detail_ratio is not None and detail_ratio<0.90: flags.append("detail-loss")
+        if temporal_ratio is not None and temporal_ratio>1.15: flags.append("ghosting-increase")
+        if ca["temporal_reversal_pct"] is not None and cb["temporal_reversal_pct"] is not None:
+            if cb["temporal_reversal_pct"]>ca["temporal_reversal_pct"]*1.25+0.005: flags.append("flicker-increase")
+        if ca["temporal_bright_mean_abs_dY"] and cb["temporal_bright_mean_abs_dY"]:
+            if cb["temporal_bright_mean_abs_dY"]>ca["temporal_bright_mean_abs_dY"]*1.25+0.5: flags.append("bright-arc-flicker")
+        if changed>1.0: flags.append("frame-difference")
+        summary["A_vs_B"]={"mean_abs_dY":mean_diff,"mean_p95_abs_dY":p95,"mean_p99_max_channel":p99,
+                           "mean_changed24_pct":changed,"grad_ratio":grad_ratio,"detail_ratio":detail_ratio,
+                           "bright_ratio":bright_ratio,"temporal_ratio":temporal_ratio,
+                           "thresholds":{"grad_ratio_min":0.90,"detail_ratio_min":0.90,"temporal_ratio_max":1.15,
+                                         "reversal_increase":1.25,"changed24_pct_max":1.0},
+                           "flags":flags,"ok":not flags}
+    build_groups=defaultdict(list)
+    for c in clips: build_groups[c["build"]].append(c["path"])
+    inputs=[{k:c[k] for k in ("path","build","route","from","to","fps","width","height","quality",
+                               "renderScale","headBob","lightning","exposure","weather","manifest_sha256","camera_sha256")} for c in clips]
+    result={"mode":"motion","inputs":inputs,"warnings":warnings,"build_groups":dict(sorted(build_groups.items())),
+            "same_build":len(build_groups)<=1,"frames":[indexes[0],indexes[-1]],"skipped":skip,
+            "alignment":{"camera_columns":[c for c,_ in (("x_m",0),("y_m",0),("z_m",0),("yaw_rad",0),("pitch_rad",0),("roll_rad",0),("zoom",0),("walk_s",0))],
+                         "camera_tolerances":{"position":1e-3,"angles":1e-4,"walk_s":1e-3,"pts_s":1e-6},
+                         "weather_aligned":True},
+            "summary":summary,"frames_detail":result_frames,
+            "tool_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+    dest=args.out
+    require(all(Path(c["path"]) not in [dest.resolve(),*dest.resolve().parents] for c in clips),"Separate report and frame directories")
+    dest.mkdir(parents=True,exist_ok=True)
+    (dest/"motion.json").write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False)+"\n")
+    with (dest/"motion.tsv").open("w") as file:
+        w=csv.writer(file,delimiter="\t")
+        w.writerow(["frame","side","metric","value"])
+        for item in result_frames:
+            for side in ("A","B","B_minus_A"):
+                for k,v in item.get(side,{}).items():
+                    clean=round(v,6) if isinstance(v,float) else v
+                    w.writerow([item["frame"],side,k,clean])
+    print(f"wrote {dest}, motion frames {indexes[0]}..{indexes[-1]}, clips {len(clips)}",file=sys.stderr)
+    for warning in warnings:print("Warning: "+warning,file=sys.stderr)
+    for c in clip_summary:
+        print(f"{c['role']} {c['build']} mean_dY={c['temporal_mean_abs_dY'] if c['temporal_mean_abs_dY'] is None else round(c['temporal_mean_abs_dY'],3)} "
+              f"reversal={c['temporal_reversal_pct'] if c['temporal_reversal_pct'] is None else round(c['temporal_reversal_pct'],4)}% "
+              f"edge_rev={c['temporal_edge_reversal_pct'] if c['temporal_edge_reversal_pct'] is None else round(c['temporal_edge_reversal_pct'],4)}% "
+              f"bright_dY={c['temporal_bright_mean_abs_dY'] if c['temporal_bright_mean_abs_dY'] is None else round(c['temporal_bright_mean_abs_dY'],3)} "
+              f"grad={c['mean_grad']:.2f} detail={c['detail']:.2f}")
+    if b:
+        v=summary["A_vs_B"]
+        fmt=lambda x: "-" if x is None else f"{x:.4g}"
+        print("A->B mean_abs_dY",fmt(v["mean_abs_dY"]),"changed24_pct",fmt(v["mean_changed24_pct"]),
+              "grad_ratio",fmt(v["grad_ratio"]),"detail_ratio",fmt(v["detail_ratio"]),
+              "bright_ratio",fmt(v["bright_ratio"]),"temporal_ratio",fmt(v["temporal_ratio"]),
+              "flags",",".join(v["flags"]) or "none")
+
 def run():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("source",nargs="?",type=Path)
@@ -429,10 +688,15 @@ def run():
     p.add_argument("--allow-settings",action="store_true",help="Report differing settings, never bypass camera or output size checks")
     p.add_argument("--require-stamp",action="store_true",help="Require verified-build.txt matching each capture manifest")
     p.add_argument("--require-poses",action="store_true",help="Reject legacy captures without camera records")
+    p.add_argument("--require-same-build",action="store_true",help="Reject inputs from different build ids (otherwise group and warn)")
+    p.add_argument("--motion",action="store_true",help="Compare walk-movie PNG=1 motion clips frame by frame (009)")
+    p.add_argument("--motion-frames",help="Inclusive 0-based output frame range for motion clips, for example 30:149")
+    p.add_argument("--skip",type=int,default=0,help="Leading motion frames excluded from temporal metrics (history warm-up)")
     p.add_argument("--out",type=Path)
     p.add_argument("--self-test",action="store_true")
     args=p.parse_args()
     if args.self_test:return selftest()
+    if args.motion:return motion_run(args)
     require(args.source and args.out,"Provide a capture directory and --out directory")
     inputs=[readmeta(d) for d in (args.source,args.candidate) if d]
     common=[v for v in VIEWS if all(v in m["angles"] for m in inputs)]
@@ -445,6 +709,13 @@ def run():
         frames=tuple(map(int,args.frames.split(":")))
         require(len(frames)==2,"--frames requires first:last")
     warnings=[]
+    build_groups=defaultdict(list)
+    for m in inputs: build_groups[m["build"]].append(m["path"])
+    build_notes=[]
+    if len(build_groups)>1:
+        detail="; ".join(f"{k}: {', '.join(v)}" for k,v in sorted(build_groups.items()))
+        if args.require_same_build: require(False,"Different builds (grouped): "+detail)
+        build_notes.append("different builds grouped: "+detail)
     if len(inputs)==2:
         a,b=inputs
         require((a["width"],a["height"])==(b["width"],b["height"]),"Output dimensions differ. Recapture; do not resize.")
@@ -453,6 +724,7 @@ def run():
         for k in ("input_width","input_height","gpu","other_options"):
             if a[k]!=b[k]:warnings.append(f"{k}: {a[k]} vs {b[k]}")
         require(not warnings or args.allow_settings,"Different capture settings: "+", ".join(warnings))
+    warnings.extend(build_notes)
     for m in inputs:
         require(m["stamp"] or not args.require_stamp,"Missing verified-build.txt in "+m["path"])
         if frames:
@@ -470,7 +742,8 @@ def run():
                 r["B_minus_A"]={k:r["B"][k]-v for k,v in r["A"].items() if isinstance(v,(float,int)) and r["B"].get(k) is not None}
         rows.append(r)
     result={"inputs":inputs,"warnings":warnings,"views":views,"frames":frames,"pose_status":pose_status,
-            "pose_tolerances":POSE_LIMITS,
+            "pose_tolerances":POSE_LIMITS,"build_groups":dict(sorted(build_groups.items())),
+            "same_build":len(build_groups)<=1,
             "tool_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),"rows":rows}
     dest=args.out
     require(all(Path(m["path"]) not in [dest.resolve(),*dest.resolve().parents] for m in inputs),"Separate report and image directories")

@@ -1,12 +1,24 @@
-// Read-only audit. Run from storm-villa with Node 22. No renderer or bake.
+// Read-only audit. Run from storm-villa with Node >= 22 (package.json engines). No renderer or bake.
 // node mac/Tools/botany-check.mjs path/to/current.app [path/to/previous.app]
-// Both paths also accept a Contents/Resources directory or an unpacked scene.
-// Use the original garden and forest constructors unless a baseline is specified.
+// Both paths also accept a Contents/Resources directory; --allow-unpacked is
+// required for an unpacked scene without build.json (manifest verification is
+// then explicitly skipped). A missing build.json otherwise fails the audit.
+// By default the reference is the full botany bake chain built in memory from
+// the current sources; an earlier app can be passed explicitly instead.
+// --source-baseline selects the source reference explicitly (and cannot be
+// combined with a previous app path). --report prints count/measurement
+// differences without failing; missing current geometry, an incomplete source
+// reference and manifest problems still fail. --expected <json> adds an
+// optional fixed count pin; the source chain itself is the refreshable
+// reference, so legitimate botany source changes do not need a code edit here.
 import fs from 'node:fs'
 import {resolve,join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {strict as assert} from 'node:assert'
 
+const NODE_MIN=22
+const nodeVersion=process.versions.node
+const nodeMajor=Number(nodeVersion.split('.')[0])
 const hosts=['Windward cliff palms','Palms behind the villa','Court planters','Tropical courtyard',
   'Terrace stair garden','North forest understory','East forest understory']
 const crowns=hosts.filter(n=>n!=='Terrace stair garden').map(n=>n+' · feather and fan crowns')
@@ -22,9 +34,13 @@ const ridges=['Lower island forest · 1','Lower island forest · 2','Lower islan
   'Lower island forest · 4',...Array.from({length:5},(_,i)=>'Upper island forest · '+(i+1))]
 const cliff='Windward escarpment · exposed rock'
 const windbreak=Array.from({length:35},(_,i)=>'Windbreak · '+(1+Math.floor(i/5))+' / '+(1+i%5))
-// Independent constructor counts for this revision. The audit below derives
-// its own counts from the selected artifact and never emits geometry.
-const expected={canopy:222262,grove:52707,ridge:249644,windbreak:341484,fernPinnae:70649,pinnae:51449,fanSegments:921,featherFronds:770,frondCards:0}
+const selectedNames=[...hosts,...canopy,...grove,...crowns,...ridges,...windbreak,cliff]
+const selected=new Set(selectedNames)
+const isSelected=name=>selected.has(name)||name.endsWith(' · fern pinnae')
+const countKeys=['canopy','grove','ridge','windbreak','fernPinnae','pinnae','fanSegments','featherFronds','frondCards']
+// These selected batches are populated by design. frondCards is the only
+// count allowed to be zero (legacy palm fronds are stripped by palms()).
+const mustBePositive=['canopy','grove','ridge','windbreak','fernPinnae','pinnae','fanSegments','featherFronds']
 
 // Fixed XZ footprints, in metres. Y gates prevent overhanging storeys from
 // sharing a sample. Court and pool limits are the soil patches in garden.js.
@@ -44,10 +60,11 @@ const method=[
   'Assign by first row centre in [xmin,xmax,zmin,zmax,ymin,ymax], lower inclusive, upper exclusive. Density = count / XZ area.',
   'Length is the 3D polyline through row centres. Width is the largest sampled straight span across a row. Median in cm.',
   'Masked sheets measure the mesh envelope before alpha discard. No pixel coverage or occupied leaf area is inferred.',
-  'contourOnly omits atlas cutouts (species 1–3 on layer 0) and shader-split leaves (species 5). Tiny age-related edge tears are ignored.'
+  'contourOnly omits atlas cutouts (species 1–3 on layer 0) and shader-split leaves (species 5). Tiny age-related edge tears are ignored.',
+  'The default reference constructs the same source bake chain as bake.mjs (estate, gym, …, palms, canopy, grove, ridge, bluffGarden, laminae, pinnae) in memory, so count changes in the botany sources refresh the reference automatically. ratio = current/baseline and is null, never 0, when the baseline count is 0. An optional pinned count file (--expected) can assert a fixed revision.'
 ]
 const round=v=>Math.round(v*1000)/1000
-const ratio=(after,before)=>before>0&&after!=null?round(after/before):null
+const ratio=(after,before)=>before>0&&after!=null&&Number.isFinite(before)&&Number.isFinite(after)?round(after/before):null
 const sample=()=>({length:[],width:[],masked:0})
 const byPlot=fn=>Object.fromEntries(Object.keys(plots).map(key=>[key,fn(key)]))
 function median(a){
@@ -87,6 +104,7 @@ function measure(g,start,end){
 // against the index stream, including cross-batch and orphaned vertices.
 function sheets(g,visit){
   const used=new Uint8Array(g.n),idx=g.indices
+  assert(idx&&idx.length%3===0,'Non-triangular index stream in '+g.name)
   let start=0,high=-1
   for(let k=0;k<idx.length;k+=3){
     const a=idx[k]-g.offset,b=idx[k+1]-g.offset,c=idx[k+2]-g.offset
@@ -177,33 +195,45 @@ function bytes(fd,offset,n){
   return data
 }
 function verifyManifest(root,manifest){
+  assert(manifest&&typeof manifest==='object'&&manifest.resources&&typeof manifest.resources==='object',
+    'Invalid build.json manifest (missing resources)')
   const buf=Buffer.allocUnsafe(1<<20)
   for(const name of ['vertices.dat','triangles.dat','scene.json']){
+    const want=manifest.resources['Resources/'+name]
+    assert(typeof want==='string'&&want.length,'Manifest has no hash for '+name)
     const fd=fs.openSync(join(root,name),'r'),hash=createHash('sha256')
     try{
       let n
       while((n=fs.readSync(fd,buf,0,buf.length,null)))hash.update(buf.subarray(0,n))
     }finally{fs.closeSync(fd)}
-    assert.equal(hash.digest('hex'),manifest.resources['Resources/'+name],'Manifest mismatch for '+name)
+    assert.equal(hash.digest('hex'),want,'Manifest mismatch for '+name)
   }
 }
-function packaged(path){
+function packaged(path,{role='Current',allowUnpacked=false}={}){
   const bundle=resolve(path,'Contents/Resources')
   const root=fs.existsSync(bundle)?bundle:resolve(path)
   const idFile=join(root,'build.json')
-  const manifest=fs.existsSync(idFile)?JSON.parse(fs.readFileSync(idFile,'utf8')):null
-  if(manifest)verifyManifest(root,manifest)
-  const scene=JSON.parse(fs.readFileSync(join(root,'scene.json'),'utf8'))
+  let manifest=null
+  if(fs.existsSync(idFile)){
+    let text
+    try{text=fs.readFileSync(idFile,'utf8')}catch(error){throw Error(`${role} build.json is unreadable: ${error.message}`)}
+    try{manifest=JSON.parse(text)}catch(error){throw Error(`${role} build.json is not valid JSON: ${error.message}`)}
+    verifyManifest(root,manifest)
+  }else if(!allowUnpacked){
+    throw Error(`${role} has no build.json manifest (${root}); pass --allow-unpacked only for an unpacked scene`)
+  }
+  let scene
+  try{scene=JSON.parse(fs.readFileSync(join(root,'scene.json'),'utf8'))}catch(error){throw Error(`${role} scene.json is unreadable: ${error.message}`)}
   assert.equal(scene.stride,48,'Unknown MeshVertex layout')
   const vb=fs.openSync(join(root,'vertices.dat'),'r'),ib=fs.openSync(join(root,'triangles.dat'),'r')
-  const audit=survey(),found=new Set(),selected=new Set([...hosts,...canopy,...grove,...crowns,...ridges,...windbreak,cliff])
+  const audit=survey(),found=new Set()
   let offset=0,index=0
   try{
     assert.equal(fs.fstatSync(vb).size,scene.nv*48,'Vertex stream size')
     assert.equal(fs.fstatSync(ib).size,scene.ni*4,'Index stream size')
     for(const {name,base:n,first,count,family} of scene.groups){
       assert(first===index&&count%3===0&&Number.isSafeInteger(n)&&n>0&&count>0,'Invalid scene range '+name)
-      if(selected.has(name)||name.endsWith(" · fern pinnae")){
+      if(isSelected(name)){
         assert(!found.has(name),'Repeated batch '+name)
         found.add(name)
         assert.equal(family,name===cliff?5:4,'Unexpected family for '+name)
@@ -225,62 +255,261 @@ function packaged(path){
     assert(offset===scene.nv&&index===scene.ni,'Incomplete scene ranges')
     for(const name of hosts)assert(found.has(name),'Missing original batch '+name)
   }finally{fs.closeSync(vb);fs.closeSync(ib)}
-  return {root,build:manifest?.id??null,manifestChecked:!!manifest,
-    missing:[...selected].filter(name=>!found.has(name)),...audit.finish()}
+  return {root,kind:'app',build:manifest?.id??null,manifestChecked:!!manifest,
+    missing:selectedNames.filter(name=>!found.has(name)),...audit.finish()}
 }
 
-async function original(){
-  // This fallback creates just the unchanged original garden and forest.
-  // Explicitly passing an earlier app instead needs no repository modules.
-  if(!globalThis.AbortController)throw Error('Use Node 22 for the in-memory baseline or pass the previous app as the second argument.')
-  const {Scene}=await import('three')
-  const {garden}=await import('../Scene/garden.js')
-  const {forest}=await import('../Scene/forest.js')
-  const scene=new Scene(),audit=survey()
-  for(const {name,geometry:g} of [...garden(scene,{}),...forest(scene,{})]){
-    if(!hosts.includes(name))continue
-    const {position,skin,incident,uv}=g.attributes
-    audit.add({name,n:position.count,p:position.array,stride:3,indices:g.index.array,offset:0,
-      v:i=>uv.getY(i),kind:i=>skin.array[i*4],layer:i=>incident.array[i*4+3]})
+function requireNode(){
+  if(!Number.isFinite(nodeMajor)||nodeMajor<NODE_MIN)
+    throw Error(`botany-check requires Node >= ${NODE_MIN} (package.json engines); found v${nodeVersion}`)
+}
+
+// World-space position array for a source mesh, matching bake.mjs's
+// applyMatrix4 of the mesh's matrixWorld. Most batches are identity.
+function worldPositions(mesh){
+  const position=mesh.geometry.attributes.position,e=mesh.matrixWorld.elements
+  const identity=e[0]===1&&e[1]===0&&e[2]===0&&e[4]===0&&e[5]===1&&e[6]===0&&e[8]===0&&e[9]===0&&e[10]===1&&e[12]===0&&e[13]===0&&e[14]===0&&e[3]===0&&e[7]===0&&e[11]===0&&e[15]===1
+  if(identity)return position.array
+  const src=position.array,n=position.count,out=new Float32Array(n*3)
+  for(let i=0;i<n;i++){
+    const x=src[3*i],y=src[3*i+1],z=src[3*i+2]
+    out[3*i]=e[0]*x+e[4]*y+e[8]*z+e[12]
+    out[3*i+1]=e[1]*x+e[5]*y+e[9]*z+e[13]
+    out[3*i+2]=e[2]*x+e[6]*y+e[10]*z+e[14]
   }
-  return {root:'Original garden.js and forest.js (in-memory reference)',...audit.finish()}
+  return out
+}
+
+// Build the same botany-relevant bake chain as bake.mjs in memory from the
+// current sources. This is the default reference so canopy, grove, ridge,
+// windbreak, palm crowns and fern pinnae have like-for-like baselines.
+async function sourceBaseline(){
+  requireNode()
+  const {Scene}=await import('three')
+  const [
+    {estate},{gym},{linen},{kitchen},{lived},{gallery},{masonry},
+    {palms},{ferns},{orchids},{monstera},{canopy:canopyModel},{grove:groveModel},
+    {ridge:ridgeModel},{bluffGarden},{parapet},{margin},{laminae},{pinnae}
+  ]=await Promise.all([
+    import('../Scene/estate.js'),import('../Models/Gym.js'),import('../Models/Linen.js'),
+    import('../Models/Kitchen.js'),import('../Models/Lived.js'),import('../Models/Gallery.js'),
+    import('../Models/Masonry.js'),import('../Models/Palms.js'),import('../Models/Ferns.js'),
+    import('../Models/Orchids.js'),import('../Models/Monstera.js'),import('../Models/Canopy.js'),
+    import('../Models/Grove.js'),import('../Models/Ridge.js'),import('../Models/BluffGarden.js'),
+    import('../Models/Parapet.js'),import('../Models/Margin.js'),import('../Models/Lamina.js'),
+    import('../Models/Pinnae.js')
+  ])
+  const scene=new Scene(),U={lamps:{value:[]}}
+  estate(scene,U)
+  gym(scene,U)
+  linen(scene,U)
+  kitchen(scene,U)
+  lived(scene,U)
+  gallery(scene,U)
+  masonry(scene,U)
+  palms(scene,U)
+  ferns(scene,U)
+  orchids(scene,U)
+  monstera(scene,U)
+  canopyModel(scene,U)
+  groveModel(scene,U)
+  ridgeModel(scene,U)
+  bluffGarden(scene,U)
+  parapet(scene,U)
+  margin(scene,U)
+  laminae(scene)
+  pinnae(scene)
+  scene.updateMatrixWorld(true)
+  const audit=survey(),found=new Set()
+  scene.traverse(m=>{
+    if(!m.isMesh||!m.visible)return
+    const name=m.name
+    if(!isSelected(name))return
+    assert(!found.has(name),'Repeated batch '+name)
+    found.add(name)
+    const a=m.geometry.attributes,n=a.position.count
+    const indices=m.geometry.index?.array
+    assert(indices,'Unindexed batch '+name)
+    if(name===cliff)assert(a.habit,'Missing bluff habit attribute in '+name)
+    else assert(a.skin&&a.incident&&a.uv,'Missing botany attributes in '+name)
+    // bake.mjs stores the first component of tint/skin/habit as a byte and
+    // the fourth component of incident as the layer byte. Match it exactly.
+    const colour=a.tint||a.skin||a.habit,incident=a.incident
+    const toByte=v=>Math.round(Math.min(1,Math.max(0,v))*255)
+    const g={name,n,p:worldPositions(m),stride:3,indices,offset:0,
+      v:i=>a.uv?a.uv.getY(i):0,
+      kind:i=>colour?toByte(colour.getX(i)):0,
+      layer:i=>incident?toByte(incident.getComponent(i,3)):0}
+    if(name===cliff){
+      sheets(g,()=>{})
+      for(let j=0;j<n;j++)assert.equal(g.kind(j),0,'Unexpected crown shell on bluff')
+    }
+    else audit.add(g)
+  })
+  return {root:'Source bake chain (estate, gym, …, palms, canopy, grove, ridge, bluffGarden, laminae, pinnae) in memory',
+    kind:'source',build:null,manifestChecked:false,
+    missing:selectedNames.filter(name=>!found.has(name)),...audit.finish()}
+}
+
+function describeFailure(f){
+  return `  [${f.kind}] ${f.message}`
+}
+
+// Optional fixed revision pin. Accepts a flat {countName: number} object or
+// the current.counts object from a previous --json report. The default
+// reference is the full source bake chain, so a pin is only needed when a
+// revision must be frozen independently of the sources.
+function loadPin(path){
+  let raw
+  try{raw=JSON.parse(fs.readFileSync(path,'utf8'))}catch(error){
+    if(error.code==='ENOENT')throw Error('Expected pin file not found: '+path)
+    throw Error('Expected pin '+path+' is not valid JSON: '+error.message)
+  }
+  let source=raw&&typeof raw==='object'?(raw.current?.counts??raw):null
+  if(source&&typeof source.counts==='object'&&source.counts!==null&&typeof source.counts[countKeys[0]]==='number')source=source.counts
+  if(!source||typeof source!=='object')throw Error('Expected pin '+path+' must contain count fields')
+  const pin={}
+  for(const k of countKeys){
+    if(!Object.prototype.hasOwnProperty.call(source,k))continue
+    const v=source[k]
+    if(typeof v!=='number'||!Number.isFinite(v)||v<0||!Number.isInteger(v))
+      throw Error(`Expected pin ${path}: invalid count for ${k}: ${JSON.stringify(v)}`)
+    pin[k]=v
+  }
+  if(!Object.keys(pin).length)throw Error(`Expected pin ${path}: no known count keys (${countKeys.join(', ')})`)
+  return pin
 }
 
 async function main(){
   const args=process.argv.slice(2)
-  const paths=args.filter(s=>!s.startsWith('--'))
-  const help='node mac/Tools/botany-check.mjs <app or Resources> [previous app or Resources | --source-baseline] [--json] [--report]'
-  if(args.includes('--help')){
-    console.log(help+'\nDefault reference: construct the original garden and forest in memory (Node 22).\n--report permits revision count differences. Binary validation always runs.')
-    return
+  const help=[
+    'node mac/Tools/botany-check.mjs <app or Resources> [previous app or Resources] [--source-baseline] [--report] [--allow-unpacked] [--expected <json>] [--json]',
+    'Default reference: build the full botany bake chain from the current sources in memory (Node >= 22).',
+    '--source-baseline  explicitly select the in-memory source reference (default; cannot be combined with a previous app path).',
+    '--report           treat count/measurement differences and an incomplete previous-app baseline as report-only; missing current geometry, invalid binaries, manifest failures and an incomplete source reference still exit non-zero.',
+    '--allow-unpacked   allow a scene directory without build.json (manifest verification skipped; do not use for release checks).',
+    '--expected <json>  also require current counts to match a pinned JSON object (flat counts or a previous report\'s current.counts).',
+    'Without a previous app, a source reference is compared like-for-like: canopy, grove, ridge, windbreak, pinnae and fern pinnae must all have baseline batches.',
+    'With a previous app, count/measurement differences are reported as revision deltas and do not fail (unless the baseline is incomplete or not comparable).',
+    'ratio = current / baseline and is null (never 0) when the baseline count is 0.'
+  ].join('\n')
+  if(args.includes('--help')||args.includes('-h')){console.log(help);return}
+  requireNode()
+  let reportOnly=false,allowUnpacked=false,forceSource=false,json=false,pinPath=null
+  const paths=[]
+  for(let i=0;i<args.length;i++){
+    const arg=args[i]
+    if(arg==='--json')json=true
+    else if(arg==='--report')reportOnly=true
+    else if(arg==='--source-baseline')forceSource=true
+    else if(arg==='--allow-unpacked')allowUnpacked=true
+    else if(arg==='--expected'){
+      if(i+1>=args.length)throw Error('--expected needs a JSON pin file.\n'+help)
+      pinPath=args[++i]
+    }
+    else if(arg.startsWith('--expected='))pinPath=arg.slice('--expected='.length)
+    else if(arg.startsWith('-'))throw Error('Unknown option(s): '+arg+'\n'+help)
+    else paths.push(arg)
   }
-  const source=args.includes('--source-baseline')
-  assert(paths.length>0&&paths.length<=(source?1:2)&&args.every(s=>!s.startsWith('--')||
-    ['--json','--report','--source-baseline'].includes(s)),help)
-  const current=packaged(paths[0])
-  if(process.env.EXPECTED_BUILD)assert.equal(current.build,process.env.EXPECTED_BUILD,'Unexpected current build ID')
-  const reference=paths[1]
-  const baseline=reference?packaged(reference):await original()
-  const mismatches=Object.keys(expected).filter(k=>current.counts[k]!==expected[k])
+  if(!paths.length)throw Error('Missing current app or Resources path.\n'+help)
+  if(paths.length>2)throw Error('Expected at most a current and a previous path.\n'+help)
+  if(forceSource&&paths.length>1)throw Error('--source-baseline cannot be combined with a previous app path.\n'+help)
+  const useSource=forceSource||paths.length===1
+  const pin=pinPath?loadPin(pinPath):null
+  const current=packaged(paths[0],{role:'Current',allowUnpacked})
+  if(process.env.EXPECTED_BUILD){
+    if(!current.build)throw Error('EXPECTED_BUILD is set but the current artifact has no build.json manifest')
+    if(current.build!==process.env.EXPECTED_BUILD)
+      throw Error(`Unexpected current build ID: ${current.build} (expected ${process.env.EXPECTED_BUILD})`)
+  }
+  const baseline=useSource?await sourceBaseline():packaged(paths[1],{role:'Baseline',allowUnpacked})
+
+  const failures=[]
+  const fail=(kind,code,message)=>failures.push({kind,code,message})
+  const keys=countKeys
+  const mismatches=keys.filter(k=>current.counts[k]!==baseline.counts[k])
+  const pinMismatches=pin?Object.keys(pin).filter(k=>current.counts[k]!==pin[k]):[]
+  const measurementDiffs=[]
+  function measureDiff(label,a,b,includeCount=true){
+    if(!a||!b){measurementDiffs.push(`${label}: missing measurement`);return}
+    if(includeCount&&a.count!==b.count)measurementDiffs.push(`${label}: count ${a.count} → ${b.count}`)
+    if(a.masked!==b.masked)measurementDiffs.push(`${label}: masked ${a.masked} → ${b.masked}`)
+    for(const [field,tolerance] of [['medianLengthCm',.02],['medianWidthCm',.02]]){
+      const x=a[field],y=b[field]
+      if(x==null||y==null){if(x!==y)measurementDiffs.push(`${label}: ${field} ${x} → ${y}`)}
+      else if(Math.abs(x-y)>tolerance)measurementDiffs.push(`${label}: ${field} ${x} → ${y}`)
+    }
+  }
+
+  // Structural / trust failures. These always fail, even with --report.
+  if(current.missing.length)fail('fatal','current-missing','Current artifact is missing selected batches: '+current.missing.join(', '))
+  for(const k of mustBePositive)if((current.counts[k]??0)<=0)
+    fail('fatal','current-empty',`Current ${k} count is ${current.counts[k]??0}; selected geometry must be populated`)
+
+  if(useSource){
+    // The source reference must be like-for-like; its own gaps are fatal.
+    if(baseline.missing.length)
+      fail('fatal','baseline-incomplete','Source reference is missing selected batches, so it is not a like-for-like baseline: '+baseline.missing.join(', '))
+    for(const k of mustBePositive)if((baseline.counts[k]??0)<=0)
+      fail('fatal','baseline-zero',`Source reference is not comparable: ${k} baseline count is ${baseline.counts[k]??0}; selected geometry must be populated`)
+    for(const k of mismatches)
+      fail('revision','current-source',`Current ${k} count ${current.counts[k]} != source reference ${baseline.counts[k]}`)
+    for(const k of Object.keys(current.measurements))measureDiff(k,baseline.measurements[k],current.measurements[k],false)
+    for(const [group,label] of [['regions','region'],['contourOnly','contour']])
+      for(const plot of Object.keys(plots))measureDiff(`${label}:${plot}`,baseline[group][plot],current[group][plot],true)
+    if(measurementDiffs.length)
+      fail('revision','current-measure','Current measurements differ from the source reference:\n    '+measurementDiffs.join('\n    '))
+  }else{
+    // A previous-app baseline may legitimately differ in counts, but it has
+    // to be comparable; otherwise the ratios would be misleading.
+    if(baseline.missing.length)
+      fail('revision','baseline-incomplete','Previous-app baseline is not comparable; missing selected batches: '+baseline.missing.join(', '))
+    for(const k of mustBePositive)if((baseline.counts[k]??0)<=0)
+      fail('revision','baseline-zero',`Previous-app baseline is not comparable: ${k} baseline count is ${baseline.counts[k]??0}; ratio is not comparable`)
+  }
+
+  // Revision differences. --report keeps these visible without failing.
+  for(const k of pinMismatches)fail('revision','current-pin',`Current ${k} count ${current.counts[k]} != pinned ${pin[k]}`)
+
+  const counts=Object.fromEntries(keys.map(k=>{
+    const before=baseline.counts[k]??0,after=current.counts[k]??0
+    const ratioStatus=before<=0?(after<=0?'both-zero':'zero-baseline'):'ok'
+    const entry={baseline:before,current:after,ratio:ratio(after,before),
+      ratioStatus,comparable:ratioStatus!=='zero-baseline'}
+    if(pin&&Object.prototype.hasOwnProperty.call(pin,k))entry.expected=pin[k]
+    return [k,entry]
+  }))
   const compareRegions=key=>byPlot(k=>{
     const a=baseline[key][k],b=current[key][k]
     return {densityRatio:ratio(b.count,a.count),lengthRatio:ratio(b.medianLengthCm,a.medianLengthCm),
-      widthRatio:ratio(b.medianWidthCm,a.medianWidthCm)}
+      widthRatio:ratio(b.medianWidthCm,a.medianWidthCm),baselineCount:a.count,currentCount:b.count,
+      comparable:!(a.count<=0&&b.count>0)}
   })
-  const counts=Object.fromEntries(Object.keys(expected).map(k=>[k,{baseline:baseline.counts[k],
-    current:current.counts[k],ratio:ratio(current.counts[k],baseline.counts[k]),expected:expected[k]}]))
-  const passed=!current.missing.length&&!mismatches.length
   const changes=compareRegions('regions'),contourChanges=compareRegions('contourOnly')
-  const report={passed,mismatches,counts,plots,changes,contourChanges,method,baseline,current}
-  if(args.includes('--json'))console.log(JSON.stringify(report,null,2))
-  else{
-    console.log('Current',current.root,current.build??'(no build manifest)','\nBaseline',baseline.root)
-    console.table(counts)
+  const matchesReference=mismatches.length===0&&measurementDiffs.length===0
+  const fatal=failures.some(f=>f.kind==='fatal'),revision=failures.some(f=>f.kind==='revision')
+  const passed=failures.length===0
+  const exitCode=fatal||(revision&&!reportOnly)?1:0
+  const audit={passed,exitCode,reportOnly,matchesReference,matchesPin:!pin||pinMismatches.length===0,
+    failures,mismatches,pinMismatches,measurementDiffs,pinned:pin,
+    node:nodeVersion,baselineKind:baseline.kind,baselineManifestChecked:baseline.manifestChecked,
+    currentManifestChecked:current.manifestChecked,counts,plots,changes,contourChanges,method,baseline,current}
+
+  if(json){
+    console.log(JSON.stringify(audit,null,2))
+  }else{
+    console.log('Current',current.root,current.build??'(no build manifest)',current.manifestChecked?'(manifest verified)':'(manifest NOT verified)')
+    console.log('Baseline',baseline.root,baseline.kind==='source'
+      ?'(source reference)'
+      :`${baseline.build??'(no build manifest)'} ${baseline.manifestChecked?'(manifest verified)':'(manifest NOT verified)'}`)
+    console.table(Object.fromEntries(Object.entries(counts).map(([k,v])=>[k,
+      {baseline:v.baseline,current:v.current,ratio:v.ratio,status:v.ratioStatus,
+        ...(Object.prototype.hasOwnProperty.call(v,'expected')?{expected:v.expected}:{})}])))
     const compare=(a,b)=>a==null||b==null?'n/a':a+' → '+b
     console.table(Object.fromEntries(Object.entries(current.measurements).map(([key,m])=>{
       const ref=baseline.measurements[key]
-      return [key,{baselineLengthCm:ref.medianLengthCm,currentLengthCm:m.medianLengthCm,
-        baselineWidthCm:ref.medianWidthCm,currentWidthCm:m.medianWidthCm}]
+      return [key,{baselineLengthCm:ref?.medianLengthCm,currentLengthCm:m.medianLengthCm,
+        baselineWidthCm:ref?.medianWidthCm,currentWidthCm:m.medianWidthCm}]
     })))
     console.table(byPlot(k=>{
       const a=baseline.regions[k],b=current.regions[k]
@@ -289,9 +518,25 @@ async function main(){
         medianWidthCm:compare(a.medianWidthCm,b.medianWidthCm),masked:compare(a.masked,b.masked)}
     }))
     console.log(method.join('\n'))
-    if(current.missing.length)console.error('Missing batches',current.missing)
-    console.log(passed?'Botany counts verified':'Different revision or incomplete geometry. Mismatches: '+mismatches.join(', '))
+    const noRatio=keys.filter(k=>counts[k].ratio===null)
+    if(noRatio.length)console.log('Ratio undefined (baseline 0, not 0 ratio): '+noRatio.map(k=>`${k} (${counts[k].baseline} → ${counts[k].current})`).join(', '))
+    if(!useSource){
+      console.log(mismatches.length?`Note: current differs from the previous-app baseline in ${mismatches.length} count key(s); revision deltas are reported, not failed.`:'Current matches the previous-app baseline counts.')
+    }
+    if(pin)console.log('Pinned counts: '+(pinMismatches.length?`${pinMismatches.length} mismatch(es): ${pinMismatches.map(k=>`${k} ${current.counts[k]} != ${pin[k]}`).join(', ')}`:'current matches the pinned revision.'))
+    if(!current.manifestChecked)console.error('Warning: current manifest was not verified (--allow-unpacked).')
+    if(!useSource&&!baseline.manifestChecked)console.error('Warning: baseline manifest was not verified (--allow-unpacked).')
+    if(passed)console.log(useSource
+      ?'Botany audit passed: current matches the source reference; manifest, geometry and measurements are consistent.'
+      :'Botany audit passed: comparison complete; current is structurally valid and the previous-app baseline is comparable.')
   }
-  if(!passed&&!args.includes('--report'))process.exitCode=1
+  if(failures.length){
+    console.error('\nVerification failures:')
+    for(const f of failures)console.error(describeFailure(f))
+    if(!fatal&&reportOnly)console.error('Report-only (--report): revision differences above did not fail the audit.')
+    else if(!fatal&&!reportOnly)console.error('Count/revision differences above failed the audit; use --report to report without failing.')
+    else console.error('Structural or reference failures above always fail the audit (--report does not bypass them).')
+  }
+  process.exitCode=exitCode
 }
 main().catch(error=>{console.error('Botany audit failed:',error.message);process.exitCode=1})

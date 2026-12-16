@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { upper,lower } from './layout.js'
 import { halls, jamb, entryHalf, sill, pier, north, south, east } from './plan.js'
+import { drains } from './hydroAtlas.js'
 
 // Each box carries its own local distances for bevels, recessed luminaires
 // and occlusion at contacts. All non-moving parts share a single draw.
@@ -82,8 +83,12 @@ export function buildings(group){
     part.add(group,'Court sliding door')
   }
   // Upper suite, projecting concrete coping and a cedar soffit.
-  box(5.66,4.44,-13.58,6.28,7.72,-11.29,PIER)
-  box(14.93,4.44,sill-.089,15.96,7.72,-11.29,PIER)
+  // The suite pier buries 34 cm into the master's west wall (x 6.066-6.28)
+  // and starts 1 cm below the wall base so neither face is coplanar with it.
+  box(5.66,4.43,-13.58,6.10,7.72,-11.29,PIER)
+  // Lift the east pier 1 cm into the floor slab so its base does not share
+  // the y=4.44 plane with the bay window frames.
+  box(14.93,4.43,sill-.089,15.96,7.72,-11.29,PIER)
   box(4.06,7.53,sill,16.25,7.84,-9.59,CASING)
   box(4.1,7.468,sill,16,7.53,-9.64,TEAK)
   box(6.27,4.432,-11.47,15.07,4.498,-11.34,FRAME)
@@ -97,7 +102,9 @@ export function buildings(group){
   box(pier-.237,-1.63,north-.12,east+.13,.944,south+.15,ROCK)
   for(const [y,top] of [[3.97,4.44],[7.45,7.84]]){
     box(14.9,y+.068,sill,15.665,top-.006,south+.14,CASING)
-    box(14.94,y,sill,15.665,y+.066,south+.14,TEAK)
+    // The upper cedar soffit stops 10 mm above the gym roof's underside
+    // (y=7.45), so their coplanar faces do not z-fight over the gym return.
+    box(14.94,y+(y>5?.01:0),sill,15.665,y+.066,south+.14,TEAK)
     for(let z=sill+1;z<south;z+=2.46)box(15.24,y-.014,z,15.339,y+.004,z+.087,LIGHT)
   }
   for(const z of halls)box(15.41,.07,z-.181,15.73,7.454,z+.181,PIER)
@@ -147,11 +154,14 @@ export function buildings(group){
       box(left,y-.034,z-.013*dir,right,y+.004,z+.021*dir,NOSING)
     }
   }
-  // Slot drains at the dry threshold and border caps at the planting beds.
-  for(const z of [17.035,-9.99]){
-    const y=z>0?3.703:.964
-    box(.42,y-.005,z,z>0?12.16:15.12,y+.002,z+.044,FRAME)
-    box(.42,y+.003,z+.017,z>0?12.16:15.12,y+.005,z+.022,BRASS)
+  // Slot drains on the predicted drip lines of the court and terrace eaves
+  // (hydroAtlas.drains). The north line steps out with the upper rain-court
+  // eave: the exposed lower flashing feeds x<4.3, the upper eave x>4.3.
+  for(const [start,end,y,z] of [[.42,4.32,.964,drains.courtLower],
+    [4.30,15.42,.964,drains.courtUpper],[.42,12.16,3.703,drains.terrace]]){
+    const from=z-.022
+    box(start,y-.005,from,end,y+.002,from+.044,FRAME)
+    box(start,y+.003,from+.017,end,y+.005,from+.022,BRASS)
   }
   for(const [left,right,z,top] of [[-.05,4.03,-2.58,1.18],[7.06,15.6,-2.91,1.01]]){
     box(left-.032,top,z-.28,right+.032,top+.051,z+.044,COPING)

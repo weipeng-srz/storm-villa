@@ -1,7 +1,12 @@
 // Opt-in desktop check. From storm-villa:
 // swiftc -target arm64-apple-macos14.0 -swift-version 5 -O mac/Sources/PresentationGate.swift \
 //   mac/Tools/window-check.swift -o .mac-build/window-check && .mac-build/window-check
-// 0 = verified, 1 = mismatch, 77 = a desktop condition was unavailable.
+// Run `.mac-build/window-check --help` for prerequisites, sampled conditions and
+// the exact meaning of each exit code: 0 = verified, 1 = mismatch, 77 = a
+// desktop condition was unavailable (partial, not a pass), 2 = bad arguments.
+// Needs a foreground desktop session and restores the previously frontmost app
+// in finish(). It is opt-in and is NOT part of the default `npm run check`;
+// `mac/Tools/gate-check.swift` only exercises the CPU state machine.
 // Only the test's own windows are manipulated. No event synthesis or input monitors.
 import AppKit
 import MetalKit
@@ -27,7 +32,54 @@ private final class Cover: NSPanel {
 
     private init(previous: NSRunningApplication) { self.previous = previous }
 
+    private static let help = """
+    window-check — opt-in real-window check for PresentationGate (desktop session)
+
+    Compile and run from storm-villa:
+      swiftc -target arm64-apple-macos14.0 -swift-version 5 -O mac/Sources/PresentationGate.swift \\
+        mac/Tools/window-check.swift -o .mac-build/window-check
+      .mac-build/window-check
+
+    What it verifies, using only its own windows (no synthetic input or event monitors):
+      startup focus, partial cover keeps drawing, full cover stops drawing, uncovered
+      resumes, losing key stops, regaining key resumes, minimize/deminiaturize, app
+      hide/unhide, and restoring the previously frontmost application.
+
+    Prerequisites:
+      - macOS 14+ on Apple silicon with a Metal device (AppKit-only fallback if Metal
+        is unavailable; drawing then cannot be checked).
+      - A foreground desktop session started from Terminal. Another application must
+        be frontmost at launch so window-check can hand focus back. Remote, headless,
+        locked or fast-user-switched sessions are not supported.
+      - Do not run full-screen apps or let the display sleep during the check.
+      - NOT tested: screen/system sleep, session switches, full-game GPU power.
+
+    Sampling: a stopped state must keep the AppKit condition, the gate and the view
+    stable for 0.42 s (a sampling window, not a guaranteed occlusion duration); a
+    running state uses 0.20 s. AppKit conditions are checked independently of the gate.
+
+    Exit codes:
+      0   every sample passed and the previous foreground app was restored
+      1   at least one sample failed (gate, view, callback or foreground mismatch)
+      77  a desktop condition was unavailable (no previous app, no display, Metal or
+          an activation/focus transition was unavailable): partial, not a pass
+      2   invalid command line
+
+    This tool is opt-in and is not part of the default `npm run check` / `mac/check.sh`.
+    Use `mac/Tools/gate-check.swift` for the always-on CPU state-machine coverage.
+    """
+
     static func main() {
+        let options = Array(CommandLine.arguments.dropFirst())
+        if options.contains("--help") || options.contains("-h") {
+            print(help)
+            exit(0)
+        }
+        guard options.isEmpty else {
+            FileHandle.standardError.write(Data(
+                ("Unknown argument: " + options.joined(separator: " ") + "\nUsage: window-check [--help]\n").utf8))
+            exit(2)
+        }
         guard let previous = NSWorkspace.shared.frontmostApplication,
               previous.processIdentifier != getpid() else {
             print("SKIP no previous foreground application to restore")

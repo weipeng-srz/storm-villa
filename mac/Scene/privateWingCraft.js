@@ -42,7 +42,8 @@ export function pendant(m,lights,x,y,z,r=.071){
   m.pipe([x,y+.051,z],[x,y+.144,z],r*.335,k.brass,r*.304,18)
   m.turn(x,y,z,[[0,-.102],[r*.57,-.095],[r*.96,-.066],[r,.01],[r*.92,.063],[r*.724,.092],[r*.345,.104],[0,.105]],k.halo,24)
   band(m,x,y+.072,z,r*.884,.003,k.brass)
-  lights.push([x,y,z,.319])
+  // Halo shade around the bulb: a fabric-style shaded source.
+  lights.push([x,y,z,.319*(y>2.82?1.72:1.58),0,.148])
 }
 export function folded(m,x,y,z,w,d,h,mat=k.linen,angle=0){
   m.group(x,y,z,angle,()=>{

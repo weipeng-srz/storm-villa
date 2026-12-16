@@ -61,7 +61,9 @@ class Margin extends Plant{
           z+along*dir.z+across*side.z+h*up.z,u,t,leaf.banana,seed,age+edge,
           .42+.32*t+.089*r-.17*edge,bend,(.008+.022*t+.009*abs(split))*r*t,layer)
       }
-      const half=.00069
+      // A rain-heavy paddle is still a thin blade; 0.62 mm total keeps the
+      // rolled rim and back face from reading as a slab at arm's length.
+      const half=.00031
       b.patch(n,m,(u,v)=>emit(u,v,half,1))
       b.patch(n,m,(u,v)=>emit(1-u,v,-half,2))
       for(const s of [0,1]){
@@ -139,10 +141,10 @@ class Margin extends Plant{
     })
   }
 
-  blossom(p,a){
+  blossom(p,a,lift=0){
     for(let j=0;j<6;j++){
       const yaw=a+2.39996*j,r=this.r(.011,.021)
-      const twig=arch(p,yaw,this.r(.011,.047),this.r(.014,.047),.006,.001)
+      const twig=arch(p,yaw,this.r(.011,.047),lift+this.r(.014,.047),.006,.001)
       stalk(this.b,twig,leaf.stem,.681,.16,t=>.00181-.0009*t,4,4)
       const [x,y,z,bend]=twig(1)
       if(j<3){
@@ -201,20 +203,23 @@ class Margin extends Plant{
     const {b,p}=this
     const trunk=curve(p,[9.054,3.358,10.284],[8.669,3.985,10.366],.017)
     stalk(b,trunk,leaf.bark,.514,.675,t=>.054-.024*t,9,18,.43)
+    // The long bough crosses the pool edge in front of the terrace. It
+    // lifts out of the trunk and then hangs under its own weight, drifting
+    // towards the water so a side step reveals real front-to-back depth.
     const limb=this.bough(trunk(1),[
-      [8.392,4.145,10.628],[8.019,4.073,10.745],[7.635,3.915,10.535],
-      [7.351,3.851,10.535],[7.076,3.954,10.716],[6.744,3.894,10.537],
-      [6.531,3.738,10.344],[6.245,3.847,10.568],[5.955,3.71,10.365],
-      [5.684,3.543,10.186],[5.443,3.561,10.293],[5.156,3.676,10.56],
-      [4.989,3.479,10.359],[4.791,3.414,10.282]
+      [8.392,4.139,10.607],[8.019,4.072,10.735],[7.635,3.904,10.528],
+      [7.351,3.808,10.512],[7.076,3.855,10.692],[6.744,3.742,10.512],
+      [6.531,3.556,10.322],[6.245,3.582,10.545],[5.955,3.412,10.338],
+      [5.684,3.196,10.164],[5.443,3.148,10.266],[5.156,3.186,10.527],
+      [4.989,2.958,10.324],[4.791,2.836,10.248]
     ],.026,.029)
     const lower=this.bough(limb(30),[
-      [6.82,3.674,10.334],[6.588,3.51,10.146],[6.412,3.492,10.213],
-      [6.299,3.318,9.976],[6.089,3.105,9.719]
+      [6.82,3.546,10.316],[6.588,3.384,10.136],[6.412,3.366,10.203],
+      [6.299,3.192,9.968],[6.089,2.982,9.712]
     ],.015,.027)
     const fork=this.bough(limb(48),[
-      [6.11,3.55,10.089],[5.867,3.36,9.927],[5.611,3.39,10.072],
-      [5.38,3.235,9.863]
+      [6.11,3.404,10.079],[5.867,3.214,9.919],[5.611,3.244,10.062],
+      [5.38,3.086,9.855]
     ],.012,.017)
     const shoots=[
       [limb(84),4.678,3.427,10.246,.096],[limb(80),4.895,3.416,10.178,.124],
@@ -225,11 +230,21 @@ class Margin extends Plant{
       [limb(63),5.345,3.205,10.03,.136],[limb(60),5.639,3.149,9.833,.183],
       [fork(12),5.862,3.129,9.71,.194],[lower(28),6.134,2.99,9.565,.171]
     ]
+    // Stagger the sprays above and below the bough so leaves and flowers no
+    // longer sit on one horizontal shelf. Positive lift turns a spray up
+    // into the rain; negative lift hangs it over the water.
+    const lifts=[.14,-.11,.05,.2,-.17,.09,-.05,.16,-.12,.07,.19,-.16,.03,-.09]
+    const depths=[.07,-.08,.05,-.06,.09,-.04,.07,-.06,.05,-.09,.06,.08,-.05,.04]
     shoots.forEach(([root,x,y,z,size],j)=>{
       const a=Math.atan2(z-root[2],x-root[0])
-      const branch=curve(root,[(root[0]+x)*.5,root[1]+.036,z+.036],[x,y,z],.012)
+      const tipY=y+lifts[j],tipZ=z+depths[j]
+      const branch=curve(root,[(root[0]+x)*.5,root[1]+.036,z+.036],[x,tipY,tipZ],.012)
       stalk(b,branch,leaf.bark,.497,.563,t=>.0072-.0054*t,6,8,.433)
-      for(let i=2;i<=8;i++){
+      const target=branch(1)
+      // Each spray keeps a different subset of nodes: the gaps between
+      // leaves let the pool and the infinity lip read through the bough.
+      const nodes=j%3===0?[2,4,6,8]:j%3===1?[2,5,8]:[3,6,8]
+      for(const i of nodes){
         const start=branch(i/8),age=.977-.095*i
         const yaw=a+i*2.4+this.r(-.17,.18)
         for(const turn of [0,PI]){
@@ -238,19 +253,24 @@ class Margin extends Plant{
           this.bladelet(start,yaw+turn,r,pitch,age)
         }
       }
-      if(j===1||j===3)this.blossom(branch(1),a)
+      const bloomLift=[0,.09,0,-.03,0,0,.14,0,0,0,.04,0,0,0][j]
+      if(j===1||j===3||j===6||j===10)this.blossom(target,a,bloomLift)
     })
     for(let i=8;i<=78;i+=2){
+      // Open a window in the mantle every few sprays rather than weaving
+      // one solid hedge across the pool.
+      if((i*7)%11<2)continue
       const scale=i>65?.081:i>49?.108:.142
-      this.sprig(limb(i),1.53+this.r(-1.86,1.86),scale*this.r(.84,1.27))
+      const hang=.30+.34*Math.sin((i-8)*.12+.4)
+      this.sprig(limb(i),1.53+this.r(-1.86,1.86),scale*this.r(.84,1.27),hang)
     }
     for(let i=2;i<28;i+=3){
-      this.sprig(lower(i),this.r(-2.04,2.69),.142)
-      if(i<22)this.sprig(fork(i),this.r(.04,2.97),.119)
+      this.sprig(lower(i),this.r(-2.04,2.69),.142,.38+.22*Math.sin(i))
+      if(i<22)this.sprig(fork(i),this.r(.04,2.97),.119,.34+.2*Math.cos(i*.9))
     }
-    for(let i=24;i<=63;i++){
-      if(i%4===2)continue
-      this.sprig(limb(i),this.r(.83,2.54),this.r(.092,.156),this.r(.41,.725))
+    for(let i=24;i<=63;i+=2){
+      if(i%5===0)continue
+      this.sprig(limb(i),this.r(.83,2.54),this.r(.092,.156),.34+.38*Math.sin(i*.37+.6))
     }
   }
 }

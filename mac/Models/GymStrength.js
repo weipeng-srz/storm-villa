@@ -1,5 +1,5 @@
 import {finish} from '../Scene/interiorModel.js'
-import t,{tube,drum,bolt,torus,seven,pi} from './GymFinishes.js'
+import t,{tube,drum,bolt,torus,seven,outwardSheet,pi} from './GymFinishes.js'
 
 const skin=finish('paper','252932',1,.48)
 const insert=finish('metal','757f84',1,.31)
@@ -139,8 +139,8 @@ function wallBars(m) {
         return [x-.071*(1-Math.cos(a))*.5+.029*Math.sin(a)+.018*Math.sin(a*.52),
           y+Math.cos(a)*len*.5-len*.5+.027+.016*Math.sin(.84*a),.039+.042*Math.sin(a)+.029*v+.004*Math.cos(a*3.79)]
       }
-      m.sheet(61,3,band,mat)
-      m.sheet(61,3,(u,v)=>{let p=band(u,v);p[0]+=.004;return p},mat)
+      outwardSheet(m,61,3,band,mat)
+      outwardSheet(m,61,3,(u,v)=>{let p=band(u,v);p[0]+=.004;return p},mat)
     }
   })
 }
@@ -155,7 +155,9 @@ function cableTrainer(m){
     for(const s of [-1,1]){
       const x=.727*s
       m.box(x,.053,.266,.348,.106,.661,t.black,.026)
-      m.box(x,.027,.523,.364,.054,.121,t.tyre,.015)
+      // Sink the rubber foot 3mm into the floor; at y=4.44 its underside
+      // would be coplanar with the weight-stack base above it.
+      m.box(x,.024,.523,.364,.054,.121,t.tyre,.015)
       m.box(x+s*.144,1.127,.13,.059,2.142,.192,lacquer,.013)
       for(const y of [.5,1.764,2.128]){
         m.box(x+s*.113,y,.004,.062,.072,.242,lacquer,.007)

@@ -26,12 +26,32 @@ func checked<T>(_ value: T?, _ desc: String) throws -> T {
 func translated(_ x: Float,_ y: Float,_ z: Float) -> Mat4 {
     var m = I4; m.columns.3 = Vec4(x,y,z,1); return m
 }
+// P2-022 metadata: a batch's indices may be grouped into draw runs that are
+// either single-sided closed solids or double-sided surfaces. `first` and
+// `count` are relative to the batch's own index range. Older manifests omit
+// the field; an absent run list means the whole batch keeps two-sided drawing.
+struct CullRun: Decodable {
+    let first, count: Int
+    let back: Bool
+}
+// P2-019 metadata: an optional compact (32-byte) wind-deformation input
+// stream over the vegetation leaf span. When absent, the original 48-byte
+// vertex stream drives the original bend kernel.
+struct WindStream: Decodable {
+    let file: String
+    let stride, first, count, version: Int
+}
 struct Batch: Decodable {
     let name: String
     let family, rig: Int
     let clear: Bool
     let first, count, base: Int
     let lo, hi: [Float]
+    let cull: Int?
+    let cullRuns: [CullRun]?
+    // 023: room index into HousePlan.rooms; nil/negative means shared
+    // structure (walls, glass, paving, foliage, water) that is always drawn.
+    let room: Int?
     var solid: Bool { !clear && family != 8 && family != 9 }
     var minP: Vec3 { Vec3(lo[0],lo[1],lo[2]) }
     var maxP: Vec3 { Vec3(hi[0],hi[1],hi[2]) }
@@ -43,6 +63,10 @@ struct Manifest: Decodable {
     let lights: [[Float]]
     let assets: [String]
     let locations: [Place]
+    let wind: WindStream?
+    // 023: room/opening table from plan.js housePlan(); absent in older scene
+    // files, in which case Visibility draws every batch.
+    let house: HousePlan?
 }
 struct Rig {
     var matrix=I4
@@ -63,6 +87,10 @@ final class World {
     static let vegetation=5
     let wind:MTLBuffer
     let leafSpan:Range<Int>
+    // 019 compact deformation stream over leafSpan; nil uses the 48-byte
+    // MeshVertex stream. `usesPackedWind` and `windKernelName` follow it.
+    private let windInput:MTLBuffer?
+    private let windBase:UInt32
     let forest:Forest
     private var canopy=[MTLPrimitiveAccelerationStructureDescriptor]()
     private var refitOffsets=[Int]()
@@ -71,6 +99,11 @@ final class World {
     private let descriptor=MTLInstanceAccelerationStructureDescriptor()
     private var pose = [Mat4]()
     var revision=0
+    // Renderer chooses the bend kernel through this name. The compact stream
+    // (P2-019) is enabled from the manifest and memory guard in init; absent
+    // manifests or CAPE_WIND_LEGACY=1 keep the original 48-byte kernel.
+    private(set) var usesPackedWind=false
+    var windKernelName:String { usesPackedWind ? "bendLeavesPacked":"bendLeaves" }
 
     init(_ gpu:MTLDevice,path:URL) throws {
         device=gpu; self.path=path
@@ -135,6 +168,27 @@ final class World {
         leafSpan=min(first,last)..<last
         wind=try checked(gpu.makeBuffer(length:max(last,1)*16,options:.storageModeShared),"Bending leaves")
         wind.label="Wind-deformed foliage"
+        // Optional compact deformation stream (019). It is used only when the
+        // manifest describes a valid file that matches the foliage range and
+        // the machine has headroom; otherwise the original 48-byte path runs.
+        // CAPE_WIND_LEGACY=1 forces the legacy path, CAPE_WIND_COMPACT=0 keeps
+        // it off, and the physical-memory guard keeps machines below 8 GB on
+        // legacy (8 GB and above may use the compact stream).
+        let windEnv=ProcessInfo.processInfo.environment
+        var packedInput:MTLBuffer?=nil
+        var packedBase:UInt32=0
+        if windEnv["CAPE_WIND_LEGACY"] != "1", windEnv["CAPE_WIND_COMPACT"] != "0",
+           let w=manifest.wind, w.version==1, w.stride==32, w.file=="deform.dat",
+           w.first==leafSpan.lowerBound, w.count==leafSpan.count, w.count>0,
+           w.count<=24_000_000, ProcessInfo.processInfo.physicalMemory>=8<<30,
+           let buffer=try? load(w.file,w.count*w.stride) {
+            buffer.label="Wind deform stream"
+            packedInput=buffer
+            packedBase=UInt32(w.first)
+        }
+        windInput=packedInput
+        windBase=packedBase
+        usesPackedWind=packedInput != nil
         forest=try Forest(gpu,manifest,vertices,indices,wind)
         // The first build uses the rest pose. Positions and packed normals are
         // addressed by the same absolute index as the immutable vertex stream.
@@ -229,7 +283,13 @@ final class World {
         deform.label="Wind · leaf poses"
         deform.setComputePipelineState(kernel)
         deform.setBuffer(frames,offset:offset,index:0)
-        deform.setBuffer(vertices,offset:0,index:1)
+        if let packed=windInput {
+            deform.setBuffer(packed,offset:0,index:1)
+            var base=UVec(windBase,0,0,0)
+            deform.setBytes(&base,length:MemoryLayout<UVec>.stride,index:4)
+        }else{
+            deform.setBuffer(vertices,offset:0,index:1)
+        }
         deform.setBuffer(wind,offset:0,index:2)
         for i in canopy.indices where forest.dirty[i] {
             let runs=forest.sectors[i].lanes
@@ -292,7 +352,9 @@ final class World {
                 let p=forest.sectors[i-Self.vegetation].shift
                 m=translated(p.x,p.y,p.z)
             }
-            entries.append(Rig(matrix:m,index:UVec(rigOffsets[i],i>=Self.vegetation ? 1:0,0,0)))
+            // index.z carries the rig id for the motion-vector pass (031):
+            // 1/2 terrace doors, 3/4 entry doors, otherwise 0. Rig stays 80 B.
+            entries.append(Rig(matrix:m,index:UVec(rigOffsets[i],i>=Self.vegetation ? 1:0,UInt32(i),0)))
         }
         return entries
     }

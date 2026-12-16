@@ -4,7 +4,7 @@
 import * as T from 'three'
 import {Joinery, finish} from '../Scene/interiorModel.js'
 import {floorY} from '../Scene/plan.js'
-import t,{drum,torus,pi,tau} from './GymFinishes.js'
+import t,{drum,torus,outwardTurn,pi,tau} from './GymFinishes.js'
 import {cardio} from './GymCardio.js'
 import {strength} from './GymStrength.js'
 import {recovery} from './GymRecovery.js'
@@ -49,6 +49,10 @@ function room(scene,name,build){
     ix[tail++]=ix[k];ix[tail++]=ix[k+1];ix[tail++]=ix[k+2]
   }
   if(tail<ix.length)geometry.setIndex(new T.BufferAttribute(ix.subarray(0,tail),1))
+  // Collapsed leaf bases leave a few unreferenced vertices with a zero
+  // normal. Give them the same neutral fallback the baker uses.
+  const n=geometry.attributes.normal
+  for(let k=0;k<n.count;k++)if(n.getX(k)**2+n.getY(k)**2+n.getZ(k)**2<1e-6)n.setXYZ(k,0,1,0)
   const mesh=new T.Mesh(geometry,new T.Material())
   mesh.userData.fittings=lights
   mesh.name=name;mesh.position.y=deck
@@ -66,12 +70,18 @@ function opening(m){
   const width=b-a,x=(a+b)/2
   m.box((l+21.73)*.5,h*.5,n-.055,21.73-l,h,.11,t.plaster)
   for(const [lo,hi] of [[21.73,a],[b,r]]){
-    m.box((lo+hi)*.5,h*.5,n-.155,hi-lo,h,.09,t.ash)
-    m.box((lo+hi)*.5,h*.5,n-.055,hi-lo,h,.11,t.ash)
+    // The jamb sinks 3mm below the floor and runs 5mm into the roof slab:
+    // at the left reveal a flush ash top/bottom would otherwise sit in the
+    // same planes as the studio wall top (7.45) and base (4.44).
+    m.box((lo+hi)*.5,(h+.002)*.5,n-.155,hi-lo,h+.008,.09,t.ash)
+    m.box((lo+hi)*.5,(h+.002)*.5,n-.055,hi-lo,h+.008,.11,t.ash)
   }
   m.box(x,(h+2.55)*.5,n-.1,width,h-2.55,.2,t.ash)
   for(const [j,sign] of [[a,-1],[b,1]]){
-    m.box(j+.014*sign,1.279,n-.104,.028,2.558,.274,t.smoked,.0032)
+    // Smoked casing wraps the ash jamb and both wall faces. Its reveal face
+    // sits 1mm behind the ash plane at x=j; flush would leave the two woods
+    // coincident over the full reveal height (1.02 m² z-fight).
+    m.box(j+.015*sign,1.279,n-.104,.028,2.558,.274,t.smoked,.0032)
     m.box(j+.011*sign,1.257,n+.036,.008,2.51,.004,t.bronze)
     m.box(j+.011*sign,1.257,n-.243,.008,2.51,.004,t.bronze)
   }
@@ -102,10 +112,15 @@ function envelope(m,lights){
   opening(m)
   // Full-depth masonry plinth and shadow line beneath the cantilever.
   m.box(centre,-2.278,depth,r-l+.115,3.94,s-n,t.slate)
-  m.box(centre,-.211,depth,r-l+.21,.196,s-n+.093,t.smoked)
+  // The smoked band overlaps the slate plinth by 5mm so the two layers do
+  // not merely meet at a single plane (the joint is hidden behind the plinth).
+  m.box(centre,-.213,depth,r-l+.21,.2,s-n+.093,t.smoked)
   m.box(centre,-.061,depth,r-l,.122,s-n,t.floor)
   m.box(r+.105,1.49,depth,.21,3.1,s-n+.004,t.plaster)
-  m.box(r-.008,.051,depth,.016,.102,s-n,t.trim)
+  // The east skirting stops 6.5mm short of the south glazing corner post;
+  // running it to z=26.02 puts its back face in the wall plane beside the
+  // black frame's end faces (both face +x at x=23.51).
+  m.box(r-.008,.051,depth-.04,.016,.102,s-n-.08,t.trim)
   wallClock(m)
   // Textured rubber inset for the strength area. Narrow metal thresholds
   // define a neat boundary where the mat meets the limestone.
@@ -113,12 +128,18 @@ function envelope(m,lights){
   for(let row=0;row<6;row++)for(let k=0;k<5;k++){
     const grey=.202+.021*m.random()
     const tile=finish('rug',[grey,grey*1.038,grey*1.083],2.64+m.random()*.13,.09)
-    m.box(x0+(k+.5)*w/5,.007,z0+(row+.5)*d/6,w/5-.0012,.014,d/6-.0012,tile,.0011)
+    // Sink the rubber 1mm into the oak floor: the mat base must not share
+    // the floor's top plane, or the exposed edges can depth-fight.
+    m.box(x0+(k+.5)*w/5,.006,z0+(row+.5)*d/6,w/5-.0012,.014,d/6-.0012,tile,.0011)
   }
-  m.box(x0+w+.009,.0066,z0+d/2,.018,.0132,d,t.raw,.002)
-  m.box(x0+w/2,.0066,z0+d+.009,w+.037,.0132,.018,t.raw,.002)
+  m.box(x0+w+.009,.0056,z0+d/2,.018,.0132,d,t.raw,.002)
+  m.box(x0+w/2,.0056,z0+d+.009,w+.037,.0132,.018,t.raw,.002)
   // A structural ceiling, a set-back lighting slot and matte oak planks.
   m.box(centre,h+.188,depth,r-l+.398,.376,s-n+.29,t.plaster)
+  // West eave: x 14.9335..15.665, i.e. 0.7315m past the glazing plane at
+  // x=15.665; the trim beam below reaches x=14.905 (0.76m). The main roof
+  // only reaches x=15.466. Sound/Droplets/Rain/hydro share the 0.785m
+  // (x=14.88) weather line; keep them in sync if the eave moves.
   m.box(l-.366,h+.207,depth-.023,.731,.279,s-n+.10,t.slate)
   m.box(l-.38,h+.038,depth,.76,.056,s-n+.05,t.trim)
   const cx=centre-.023
@@ -133,9 +154,13 @@ function envelope(m,lights){
     [17.23,22.44,.965],[19.56,22.44,.839],[21.827,22.44,.913],
     [17.23,24.86,.614],[19.56,24.86,.818],[21.827,24.86,.389]
   ]){
-    m.turn(x,2.884,z,[[.048,.065],[.049,.009],[.046,.002],[.041,.002],[.036,.004],[.032,.016]],t.black,24)
+    // The trim is a hollow cup; its outer wall and lip must face away from
+    // the fitting, toward the ceiling void and the room below.
+    outwardTurn(m,x,2.884,z,[[.048,.065],[.049,.009],[.046,.002],[.041,.002],[.036,.004],[.032,.016]],t.black,24)
     m.turn(x,2.884,z,[[0,.001],[.028,.002],[.037,.005]],t.diode,24)
-    lights.push([x,2.864,z,intensity*1.29])
+    // Explicit fitting: [x, y, z, final power, profile, radius]. Recessed
+    // ceiling downlight: downward cone, 6.6cm effective source.
+    lights.push([x,2.864,z,intensity*1.29*1.72,1,.066])
   }
   // Two offset banks of low-iron glass with anodized frames.
   for(const x of [l,l+2.53,l+5.091,r-.036]){
@@ -150,12 +175,13 @@ function envelope(m,lights){
     m.box(centre,y,s,r-l,.087,.147,t.black,.003)
     m.box(l,y,depth,.147,.087,s-n+.041,t.black,.003)
   }
-  // Concealed linear luminaires in the two window sills provide grazing
-  // light on the runners, the flywheel and the underside of the bench.
+  // Three concealed linear luminaires between the west sill mullions give
+  // grazing light on the runners, the flywheel and the underside of the bench.
   for(const [z,length] of [[20.177,1.437],[22.254,2.21],[24.765,1.737]]){
     m.box(l+.082,.077,z,.026,.036,length+.046,t.bronze,.004)
     m.box(l+.096,.081,z,.005,.013,length,t.diode,.002)
-    lights.push([l+.169,.136,z,.231])
+    // Concealed linear strip: omni, but never the .148 fabric-shade stop.
+    lights.push([l+.169,.136,z,.231*1.58,0,.12])
   }
   for(let i=0;i<7;i++){
     m.box(l-.181,1.503,n+.042+i*.105,.163,2.975,.035,t.trim,.003,.261)
@@ -171,14 +197,14 @@ function envelope(m,lights){
   }
   m.box(mc,2.574,n+.057,3*mw+.108,.031,.047,t.bronze,.005)
   m.box(mc,2.56,n+.089,3*mw-.015,.014,.021,t.diode,.003)
-  for(const x of [16.812,18.998])lights.push([x,2.494,n+.223,.337])
+  for(const x of [16.812,18.998])lights.push([x,2.494,n+.223,.337*1.58,0,.12])
   for(let k=0;k<17;k++)m.box(19.988+k*.109,h*.5,n+.024,.070,h-.03,.048,t.ash,.0028)
   // Just enough timber on the east wall to settle the pulley columns.
   m.box(r-.044,1.46,22.475,.087,2.71,2.085,t.smoked,.012)
   for(let i=0;i<22;i++)m.box(r-.105,1.455,21.497+i*.093,.043,2.632,.067,i%7===3?t.trim:t.ash,.003)
   m.box(r-.157,2.754,22.467,.076,.032,1.915,t.bronze,.005)
   m.box(r-.174,2.737,22.467,.024,.006,1.854,t.diode,.002)
-  for(const z of [21.977,22.962])lights.push([r-.221,2.68,z,.247])
+  for(const z of [21.977,22.962])lights.push([r-.221,2.68,z,.247*1.58,0,.12])
 }
 export function gym(scene,U){
   openGallery(scene)

@@ -3,6 +3,10 @@
 
 Run from storm-villa with Python 3.9+, Pillow and NumPy. No build or capture is
 performed. See visual-check.md for evidence limits, thresholds and invocation.
+`--self-test` runs the synthetic-fixture regression suite in a temp directory.
+Optional walk-video decoding prefers FFmpeg >= 5.1 (-fps_mode passthrough) and
+falls back to -vsync 0 for older releases; a missing or incompatible decoder is
+reported as a coverage gap, not a data error.
 """
 import argparse
 import csv
@@ -12,9 +16,12 @@ import json
 import math
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -27,9 +34,14 @@ except ImportError:
     sys.exit("visual-check needs Python 3.9+, NumPy and Pillow")
 
 ROOT = Path(__file__).resolve().parents[2]
-ORIGINAL = ROOT / "mac/Proof/cr-fcfcacb63d56e646"
-DAY = "1 2 3 4 6 9 courtGlass stone dew insideSea poolRake poolDown 19 20 approach".split()
+PROOF = ROOT / "mac/Proof"
+# Canonical views from docs/VALIDATION.md. A complete `lenses` capture has all
+# 26. Without --views every captured view is checked and views that are absent
+# are reported as uncovered gaps; nothing is silently dropped.
+DAY = ("1 2 3 4 6 9 20 19 approach courtGlass poolRake poolDown insideSea entrySea "
+       "wood pillow stone stairs dew orchid border palm fig 5 16 bluff").split()
 NIGHT = ["1", "4"]
+FFMPEG_MIN = (5, 1)
 # The previous renderer's fixed wind vector was (0.902, -0.431).
 WEATHER = {"rain": ("RAIN", 1), "wind": ("WIND", .92), "windAngle": ("ANGLE", -25.53973),
            "clouds": ("CLOUDS", .87), "swell": ("SWELL", 1), "mist": ("MIST", 1),
@@ -79,15 +91,45 @@ def load(path):
     return obj
 
 
+def infer_role(folder, meta=None):
+    """Role of a single capture directory from its name, then from recorded daylight."""
+    if folder.name in ("lenses", "night", "frozen"):
+        return folder.name
+    if folder.name == "baseline":
+        return "lenses"
+    if isinstance(meta, dict):
+        weather = meta.get("weather") if isinstance(meta.get("weather"), dict) else {}
+        options = meta.get("options") if isinstance(meta.get("options"), dict) else {}
+        daylight = weather.get("daylight", options.get("DAYLIGHT"))
+        try:
+            if daylight is not None and float(daylight) < .5:
+                return "night"
+        except (TypeError, ValueError):
+            pass
+    return "lenses"
+
+
 def previous_build(candidate):
-    """Select one older verified build, never one predecessor per view or by directory mtime."""
+    """Select one older verified build, never one predecessor per view or by directory mtime.
+
+    Corrupt, unmarked or ambiguous older builds are skipped with a note instead of
+    aborting the automatic baseline; pass --baseline to choose explicitly.
+    """
+    notes = []
     direct = (candidate/"capture.json").is_file()
     root = candidate.parent if direct and re.fullmatch(r"cr-[a-f0-9]{16}", candidate.parent.name) else candidate
-    anchor = root/"lenses/capture.json"
-    if not anchor.exists():
-        anchor = candidate/"capture.json" if direct else root/"night/capture.json"
-    if not anchor.is_file():
-        return None
+    if direct:
+        anchor = candidate/"capture.json"
+        try:
+            anchor_group = infer_role(candidate, load(anchor))
+        except ISSUES:
+            anchor_group = "lenses"
+    else:
+        anchor_group, anchor = next(
+            ((g, root/g/"capture.json") for g in ("lenses", "night", "frozen")
+             if (root/g/"capture.json").is_file()), ("lenses", root/"lenses/capture.json"))
+        if not anchor.is_file():
+            return None, notes
 
     def created(meta):
         instant = datetime.fromisoformat(meta["created"].replace("Z", "+00:00"))
@@ -96,27 +138,45 @@ def previous_build(candidate):
 
     current = load(anchor)
     cutoff = created(current)
+    current_build = current.get("build")
     # A standalone development capture may live outside mac/Proof.
     pool = root.parent
-    if not any(pool.glob("cr-*/lenses/capture.json")):
-        pool = ORIGINAL.parent
+    if pool != PROOF and not any(pool.glob("cr-*")):
+        if PROOF.is_dir():
+            notes.append(f"同级目录没有其他构建，改在 {PROOF} 中查找旧构建")
+            pool = PROOF
+        else:
+            return None, notes
     eligible = []
-    for path in pool.glob("cr-*/lenses/capture.json"):
-        folder = path.parent.parent
-        if folder == root or folder.name == current["build"] or not re.fullmatch(r"cr-[a-f0-9]{16}", folder.name):
+    for folder in sorted(pool.glob("cr-*")):
+        if not folder.is_dir() or folder == root or folder.name == current_build:
             continue
-        stamp = path.parent/"verified-build.txt"
-        if not stamp.is_file():
+        if not re.fullmatch(r"cr-[a-f0-9]{16}", folder.name):
             continue
-        meta = load(path)
-        instant = created(meta)
-        if instant < cutoff:
-            require(stamp.read_text().strip() == meta["build"] == folder.name, f"历史构建标记不一致 {folder}")
+        path = folder/anchor_group/"capture.json"
+        if not path.is_file():
+            continue
+        try:
+            meta = load(path)
+            instant = created(meta)
+            if instant >= cutoff:
+                continue
+            stamp = path.parent/"verified-build.txt"
+            if not stamp.is_file():
+                notes.append(f"跳过旧构建 {folder.name}: 缺少 verified-build.txt")
+                continue
+            if stamp.read_text(encoding="utf-8").strip() != meta.get("build") or meta.get("build") != folder.name:
+                notes.append(f"跳过旧构建 {folder.name}: 构建标记与目录或记录不一致")
+                continue
             eligible.append((instant, folder))
+        except ISSUES as exc:
+            notes.append(f"跳过旧构建 {folder.name}: {type(exc).__name__} {exc}")
     eligible.sort(reverse=True)
     if len(eligible) > 1:
-        require(eligible[0][0] != eligible[1][0], "前两组拍摄时间相同，请用 --baseline 指定")
-    return eligible[0][1] if eligible else None
+        if eligible[0][0] == eligible[1][0]:
+            notes.append("最近两组旧构建拍摄时间相同，无法自动选择，请用 --baseline 指定")
+            return None, notes
+    return (eligible[0][1] if eligible else None), notes
 
 
 def local(folder, filename):
@@ -350,9 +410,9 @@ class Review:
     def add(self, level, stage, message):
         self.findings.append(dict(level=level, stage=stage, message=str(message)))
 
-    def guarded(self, stage, fn, *args):
+    def guarded(self, stage, fn, *args, **kwargs):
         try:
-            return fn(*args)
+            return fn(*args, **kwargs)
         except ISSUES as exc:
             self.add("error", stage, f"{type(exc).__name__} {exc}")
 
@@ -362,7 +422,7 @@ class Review:
             self.inputs[name] = digest(path)
         return self.inputs[name]
 
-    def register(self, root, path, m, *, capture=False, adapter=False):
+    def register(self, root, path, m, *, adapter=False):
         build = m["build"]
         require(isinstance(build, str) and build, f"缺构建编号 {path}")
         note = "开发记录" if build == "development" else "记录中的构建号"
@@ -373,24 +433,44 @@ class Review:
         if package.is_file():
             self.track(package)
             require(load(package)["id"] == build, f"{package} 与记录的构建标识不同")
-        stamp = path.parent / "verified-build.txt"
-        if capture or stamp.exists():
-            if stamp.exists():
-                require(stamp.read_text().strip() == build, f"{stamp} 构建号不符")
-                self.track(stamp)
-                note = "已核对 verified-build.txt"
-            elif build != "development":
-                raise ValueError(f"缺少构建标记 {stamp}")
+        # Every non-development record (captures, walk, performance) must carry
+        # the build stamp written by review.sh / benchmark.sh. A `baseline/`
+        # supplement may inherit the build root's stamp because it shares the
+        # same build directory.
+        candidates = [path.parent / "verified-build.txt"]
+        if path.parent.name == "baseline":
+            candidates.append(root / "verified-build.txt")
+        stamp = next((s for s in candidates if s.is_file()), None)
+        if stamp is not None:
+            require(stamp.read_text(encoding="utf-8").strip() == build, f"{stamp} 构建号不符")
+            self.track(stamp)
+            note = "已核对 verified-build.txt"
+        elif build != "development":
+            raise ValueError(f"缺少构建标记 {candidates[0]}；请通过 review.sh / benchmark.sh 采集或重新生成标记")
         if adapter:
             note = "补拍相机适配器 · " + note
         self.track(path)
         self.sources[str(path)] = dict(build=build, evidence=note, created=m.get("created"))
 
-    def captures(self, root, group):
+    def role_of(self, folder, meta):
+        """--group only overrides the candidate's own single capture directory."""
+        if folder == self.args.candidate and self.args.group:
+            return self.args.group
+        return infer_role(folder, meta)
+
+    def captures(self, root, group, *, direct_role=None):
+        """Read one group of captures.
+
+        A direct capture directory is matched by its own role (directory name,
+        recorded daylight or --group for the candidate). Passing direct_role=None
+        accepts any direct directory, which is used for --sequence captures.
+        """
         if root is None:
             return {}
-        if (root/"capture.json").is_file():
-            folders = [root] if group == self.args.group else []
+        direct = (root/"capture.json").is_file()
+        if direct:
+            role = self.role_of(root, load(root/"capture.json"))
+            folders = [root] if direct_role is None or role == direct_role else []
         else:
             folders = [root/group]
             if group == "lenses" and (root/"baseline/capture.json").is_file():
@@ -401,8 +481,9 @@ class Review:
             if not path.exists():
                 continue
             m = load(path)
-            adapter = p.name == "baseline" and root.name == ORIGINAL.name
-            self.register(root, path, m, capture=True, adapter=adapter)
+            # Any build may carry a `baseline/` supplement; mark it by role.
+            adapter = p.name == "baseline"
+            self.register(root, path, m, adapter=adapter)
             config = settings(m)
             self.sources[str(path)].update(settings=config, driver=m.get("captureDriver"),
                                            weather=m.get("weather"), poses=m.get("poses"))
@@ -420,7 +501,7 @@ class Review:
                     result[v] = dict(path=p/(v+".png"), meta=m, config=config, pose=pose)
         return result
 
-    def image(self, label, entry, ref, mismatches, pose_status):
+    def image(self, label, entry, ref, mismatches, pose_status, *, expect_baseline=True):
         path, meta = entry["path"], entry["meta"]
         self.track(path)
         rgb = read_png(path, meta)
@@ -431,7 +512,7 @@ class Review:
                     comparison="unavailable", mismatches=mismatches)
         self.images.append(item)
         if not ref:
-            if self.args.baseline is not None:
+            if expect_baseline and self.args.baseline is not None:
                 self.add("gap", label, "无同机位基线，仅检查当前截图")
             return
         old = ref["path"]
@@ -456,12 +537,32 @@ class Review:
             self.add("warn", label, text)
 
     def fixed(self, group, subset):
-        current = self.captures(self.args.candidate, group)
+        current = self.captures(self.args.candidate, group, direct_role=group)
         if not current:
             self.add("gap", group, "未提供该组截图")
             return
-        before = self.captures(self.args.baseline, group)
-        requested = subset if subset else (NIGHT if group == "night" else DAY)
+        before = self.captures(self.args.baseline, group, direct_role=group)
+        canonical = NIGHT if group == "night" else DAY
+        if subset:
+            requested = list(subset)
+            skipped = [v for v in current if v not in requested]
+            if skipped:
+                self.add("note", group, "已拍摄但未检查（--views 子集）: " + " ".join(skipped))
+        else:
+            # Check every captured view, including ones outside the canonical
+            # list, and report canonical views that this capture has no image for.
+            requested = [v for v in canonical if v in current] + [v for v in current if v not in canonical]
+            uncovered = [v for v in canonical if v not in current]
+            if uncovered:
+                self.add("gap", group, f"本轮未拍摄 {len(uncovered)}/{len(canonical)} 个预期机位，"
+                                       f"未覆盖: " + " ".join(uncovered))
+        # A baseline that has no images for this group is reported once instead
+        # of producing one gap per view. A direct baseline with another role
+        # (for example an explicit .../night directory) lands here too.
+        expect_baseline = True
+        if self.args.baseline is not None and not before:
+            self.add("gap", group, "基线无该组截图，仅检查当前截图")
+            expect_baseline = False
         names_only = []
         for v in requested:
             key = group + "/" + v
@@ -479,7 +580,7 @@ class Review:
                 else:
                     state = "mismatch" if diff else "verified"
                     differences += ["pose."+k for k in diff]
-            self.guarded(key, self.image, key, now, old, differences, state)
+            self.guarded(key, self.image, key, now, old, differences, state, expect_baseline=expect_baseline)
             if str(now["meta"]["options"].get("STEPS", 0)) == "1":
                 self.guarded(key, self.sequence, key, now)
         if names_only:
@@ -509,17 +610,24 @@ class Review:
             self.add("warn", label, "动态测试帧完全相同，核对时间推进与天气开关")
 
     def extra_sequence(self, folder):
-        group = self.args.group
-        shots = self.captures(folder, group)
+        stage = "frozen" if folder.name == "frozen" else str(folder)
+        if not (folder/"capture.json").is_file():
+            self.add("gap", stage, f"{folder} 缺少 capture.json，未检查冻结序列")
+            return
+        shots = self.captures(folder, None, direct_role=None)
         require(shots, f"{folder} 需要 capture.json")
         build = self.builds.get(str(self.args.candidate))
         if build is not None:
-            require(self.builds[str(folder)] == build, f"额外序列与当前构建不同 {folder}")
+            require(self.builds.get(str(folder)) == build, f"额外序列与当前构建不同 {folder}")
+        skipped = []
         for v, item in shots.items():
             if self.args.views and v not in self.args.views:
+                skipped.append(v)
                 continue
             label = f"{folder.name}/{v}"
             self.guarded(label, self.sequence, label, item)
+        if skipped:
+            self.add("note", folder.name, "已拍摄但未检查（--views 子集）: " + " ".join(skipped))
 
     def read_walk(self, root):
         if root is None:
@@ -558,6 +666,9 @@ class Review:
             return
         m, route, points = current
         before = self.read_walk(self.args.baseline)
+        baseline_has_walk = before is not None
+        if self.args.baseline is not None and not baseline_has_walk:
+            self.add("gap", "walk", "基线无漫游数据，仅核对本轮轨迹与检查点")
         distances = np.linalg.norm(np.diff(route[:, :3], axis=0), axis=1)
         angles = abs(np.diff(np.unwrap(route[:, 3:6], axis=0), axis=0))
         self.walk.update(frames=len(route), checkpoints=len(points), peak_step_m=float(distances.max()),
@@ -585,18 +696,22 @@ class Review:
                 diff.extend(k for k, x in zip((*CAMERA, "simulation_s"), abs(route[i]-initial[i])) if x > .001)
             label = "walk/"+point["path"].stem
             state = "unknown" if i not in previous else "mismatch" if diff else "verified"
-            self.guarded(label, self.image, label, point, previous.get(i), diff, state)
+            self.guarded(label, self.image, label, point, previous.get(i), diff, state,
+                         expect_baseline=baseline_has_walk)
         movie = local(self.args.candidate/"walk", m["movie"])
         if not movie.exists():
             self.add("gap", "walk", "缺少漫游视频，仅核对轨迹和检查点")
-        elif self.args.ffmpeg:
-            self.track(movie)
-            self.walk["video"] = video_check(movie, len(route), self.args.ffmpeg)
-            v = self.walk["video"]
-            if v["black_frames"] or v["peak_mean_jump"] > 18 or v["peak_flash_pct"] > 18:
-                self.add("warn", "walk", "视频存在黑帧或大面积单帧突变，检查记录帧号")
+        elif not self.args.ffmpeg:
+            self.add("gap", "walk", "未找到可用的 FFmpeg，未解码视频逐帧检查")
         else:
-            self.add("gap", "walk", "未指定可用的 FFmpeg，未解码视频逐帧检查")
+            self.track(movie)
+            try:
+                self.walk["video"] = video_check(movie, len(route), self.args.ffmpeg)
+                v = self.walk["video"]
+                if v["black_frames"] or v["peak_mean_jump"] > 18 or v["peak_flash_pct"] > 18:
+                    self.add("warn", "walk", "视频存在黑帧或大面积单帧突变，检查记录帧号")
+            except VideoUnavailable as exc:
+                self.add("gap", "walk", f"未完成视频逐帧检查: {exc}")
 
     def read_perf(self, root):
         if root is None:
@@ -678,30 +793,65 @@ class Review:
                          f" · P95 {delta['p95_ms']:+.1f}% · GPU {delta['gpu_ms']:+.1f}%{low}")
 
     def logs(self):
-        logs = sorted(self.args.candidate.glob("*.log")) + self.args.log
+        logs, seen = [], set()
+        for path in sorted(self.args.candidate.glob("*.log")) + self.args.log:
+            if str(path) not in seen:
+                seen.add(str(path))
+                logs.append(path)
         pattern = re.compile(r"fatal error|\b(?:shader|metal|pipeline|resource|texture|asset)\b.{0,70}"
                              r"(?:failure|error|failed|not found|missing)|(?:failed to (?:load|compile|open))|"
                              r"\berror:|\b(?:not found|missing) (?:asset|resource|texture)|"
                              r"(?:纹理|资源|着色器).{0,24}(?:失败|缺失|报错|不存在)", re.I)
+        checked, unreadable = 0, 0
         for path in logs:
-            self.track(path)
-            for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            # One missing or unreadable log must not hide the remaining logs.
+            try:
+                if not path.is_file():
+                    raise FileNotFoundError(f"日志不存在 {path}")
+                self.track(path)
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except ISSUES as exc:
+                unreadable += 1
+                self.add("gap", "log", f"无法读取日志 {path.name}: {type(exc).__name__} {exc}")
+                continue
+            checked += 1
+            for i, line in enumerate(text.splitlines(), 1):
                 if pattern.search(line):
                     self.add("warn", "log", f"{path.name} 第 {i} 行 {line[:180]}")
-        self.add("note", "log", f"检查了 {len(logs)} 个日志文件。未收集的控制台或编译错误无法核对")
+        summary = f"检查了 {checked} 个日志文件" + (f"，{unreadable} 个不可读" if unreadable else "")
+        self.add("note", "log", summary + "。未收集的控制台或编译错误无法核对")
 
     def run(self):
+        for note in self.args.baseline_notes:
+            self.add("warn", "baseline", note)
         direct = (self.args.candidate/"capture.json").is_file()
         if self.args.baseline is None:
             self.add("gap", "baseline", "无更早的已核对构建，仅检查本轮输入")
         elif self.args.baseline == self.args.candidate:
             self.add("note", "baseline", "同一目录自检，仅确认数据与检查流程")
-        groups = [self.args.group] if direct else self.args.sections
+        if direct:
+            try:
+                role = self.role_of(self.args.candidate, load(self.args.candidate/"capture.json"))
+            except ISSUES:
+                role = self.args.group or "lenses"
+            groups = [role] if role in ("lenses", "night", "walk", "performance") else []
+            frozen_selected, frozen_folder = role == "frozen", self.args.candidate
+        else:
+            sections = self.args.sections if self.args.sections is not None else ["lenses", "night", "walk", "performance"]
+            groups = [g for g in sections if g != "frozen"]
+            frozen_folder = self.args.candidate/"frozen"
+            frozen_selected = "frozen" in sections or (self.args.sections is None and frozen_folder.is_dir())
+            if self.args.group:
+                self.add("note", "group", "--group 仅用于单个采集目录；构建目录按 lenses/night/frozen 子目录识别")
         for group in groups:
             if group in ("lenses", "night"):
                 self.guarded(group, self.fixed, group, self.args.views if direct or group == "lenses" else None)
-            else:
-                self.guarded(group, self.walk_checks if group == "walk" else self.performance)
+            elif group == "walk":
+                self.guarded(group, self.walk_checks)
+            elif group == "performance":
+                self.guarded(group, self.performance)
+        if frozen_selected:
+            self.guarded("frozen", self.extra_sequence, frozen_folder)
         for p in self.args.sequence:
             self.guarded(str(p), self.extra_sequence, p)
         self.guarded("log", self.logs)
@@ -753,35 +903,133 @@ def perf_settings(m):
     return spec
 
 
-def video_check(movie, frame_count, ffmpeg):
-    """Optional software-only decode. No video frames are exported."""
-    command = [str(ffmpeg), "-v", "error", "-nostdin", "-hwaccel", "none", "-threads", "2",
+class VideoUnavailable(Exception):
+    """The optional decoder is missing, incompatible or timed out (coverage gap, not bad data)."""
+
+
+class _UnsupportedOption(Exception):
+    """FFmpeg rejected the frame-timestamp option; retry with the older flag."""
+
+
+def ffmpeg_version(path):
+    """Return (major, minor) from `ffmpeg -version`, or None when unknown."""
+    try:
+        proc = subprocess.run([str(path), "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=10, text=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    match = re.search(r"ffmpeg version\s+n?(\d+)\.(\d+)", proc.stdout or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def _decode_video(movie, frame_count, ffmpeg, mode):
+    """Decode to 320x180 gray frames using `mode`, e.g. ('-fps_mode', 'passthrough').
+
+    -fps_mode was added in FFmpeg 5.1; older releases use -vsync 0. A hung
+    decoder is killed after a deadline instead of blocking the whole review.
+    """
+    command = [ffmpeg, "-v", "error", "-nostdin", "-hwaccel", "none", "-threads", "2",
                "-i", str(movie), "-map", "0:v:0", "-an", "-sn", "-dn",
-               "-vf", "scale=320:180:flags=area", "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "-"]
+               "-vf", "scale=320:180:flags=area", *mode, "-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    size = 320*180
     black, peak, flash = [], (0., 0), (0., 0)
     prev = diff = None
     n = 0
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
-        while True:
-            raw = proc.stdout.read(320*180)
-            if not raw:
-                break
-            require(len(raw) == 320*180, "漫游视频帧被截断")
-            y = np.frombuffer(raw, dtype=np.uint8).astype(np.int16)
-            if y.mean() < 5:
-                black.append(n)
-            if prev is not None:
-                d = y-prev
-                peak = max(peak, (abs(float(d.mean())), n))
-                if diff is not None:
-                    mask = ((d > 28) & (diff < -28)) | ((d < -28) & (diff > 28))
-                    flash = max(flash, (float(100*mask.mean()), n-1))
-                diff = d
-            n += 1
-            prev = y
-        require(proc.wait() == 0 and n == frame_count, f"漫游视频解码失败或帧数不符 {n}/{frame_count}")
+    err = None
+    with tempfile.TemporaryFile() as errfile:
+        try:
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errfile, stdin=subprocess.DEVNULL)
+        except OSError as exc:
+            raise VideoUnavailable(f"无法启动 FFmpeg: {exc}") from exc
+        stream = proc.stdout
+        fd = stream.fileno()
+        deadline = time.monotonic() + 30 + frame_count * .5
+        buf = b""
+        try:
+            while True:
+                while len(buf) < size:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        proc.kill()
+                        proc.wait()
+                        raise VideoUnavailable(f"FFmpeg 解码超时（{frame_count} 帧，已处理 {n} 帧）")
+                    ready, _, _ = select.select([fd], [], [], min(remaining, 1.0))
+                    if not ready:
+                        continue
+                    chunk = os.read(fd, size - len(buf))
+                    if not chunk:
+                        break
+                    buf += chunk
+                if len(buf) < size:
+                    break
+                raw, buf = buf[:size], buf[size:]
+                y = np.frombuffer(raw, dtype=np.uint8).astype(np.int16)
+                if y.mean() < 5:
+                    black.append(n)
+                if prev is not None:
+                    d = y-prev
+                    peak = max(peak, (abs(float(d.mean())), n))
+                    if diff is not None:
+                        mask = ((d > 28) & (diff < -28)) | ((d < -28) & (diff > 28))
+                        flash = max(flash, (float(100*mask.mean()), n-1))
+                    diff = d
+                n += 1
+                prev = y
+            try:
+                code = proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise VideoUnavailable(f"FFmpeg 解码器未退出（已处理 {n} 帧）")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            if stream is not None:
+                stream.close()
+        errfile.seek(0)
+        err = errfile.read().decode("utf-8", errors="replace").strip()
+    if buf:
+        raise ValueError("漫游视频帧被截断")
+    tail = re.sub(r"\s+", " ", err)[-240:]
+    if mode[0] == "-fps_mode" and re.search(r"fps_mode|unrecognized option|option .* not found|invalid option", err, re.I):
+        raise _UnsupportedOption(tail)
+    if code != 0:
+        if n == 0 and re.search(r"unknown encoder|decoder .*not found|codec .*not found|not compiled|"
+                                r"unrecognized option|option .* not found|invalid option|"
+                                r"no such file|cannot open|permission denied", err, re.I):
+            raise VideoUnavailable(f"FFmpeg 无法解码该视频: {tail or 'exit ' + str(code)}")
+        raise ValueError(f"漫游视频解码失败（{n}/{frame_count} 帧，退出码 {code}）: {tail}")
+    if n != frame_count:
+        raise ValueError(f"漫游视频帧数不符 {n}/{frame_count}")
     return dict(frames=n, black_frames=black, peak_mean_jump=peak[0], jump_at=peak[1],
                 peak_flash_pct=flash[0], flash_at=flash[1])
+
+
+def video_check(movie, frame_count, ffmpeg):
+    """Optional software-only decode. No video frames are exported.
+
+    FFmpeg >= 5.1 uses -fps_mode passthrough; older or unknown versions fall
+    back to -vsync 0. Missing/incompatible decoders raise VideoUnavailable
+    (recorded as a gap); a decoder that runs but reports wrong data raises a
+    data error.
+    """
+    if not ffmpeg or not Path(ffmpeg).is_file() or not os.access(ffmpeg, os.X_OK):
+        raise VideoUnavailable(f"FFmpeg 不可用: {ffmpeg or '未找到'}")
+    version = ffmpeg_version(ffmpeg)
+    modern = version is None or version >= FFMPEG_MIN
+    mode = ["-fps_mode", "passthrough"] if modern else ["-vsync", "0"]
+    try:
+        return _decode_video(movie, frame_count, str(ffmpeg), mode)
+    except _UnsupportedOption:
+        if mode[0] == "-fps_mode":
+            try:
+                return _decode_video(movie, frame_count, str(ffmpeg), ["-vsync", "0"])
+            except _UnsupportedOption as exc:
+                raise VideoUnavailable(f"FFmpeg 不支持可用的帧时间戳选项: {exc}") from exc
+        raise VideoUnavailable("FFmpeg 不支持 -vsync 0")
 
 
 def write_report(review):
@@ -854,37 +1102,508 @@ def write_report(review):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("candidate", type=Path, help="Proof root or one directory containing capture.json")
+    parser.add_argument("candidate", nargs="?", type=Path, help="Proof root or one directory containing capture.json")
     parser.add_argument("--baseline", type=Path, help="Override the preceding verified build with a Proof or capture directory")
-    parser.add_argument("--out", type=Path, required=True, help="Report directory, e.g. Proof/BUILD/visual")
-    parser.add_argument("--sections", nargs="+", choices=("lenses", "night", "walk", "performance"),
-                        default=["lenses", "night", "walk", "performance"])
-    parser.add_argument("--group", choices=("lenses", "night"), help="Role of a single capture directory")
+    parser.add_argument("--out", type=Path, help="Report directory, e.g. Proof/BUILD/visual")
+    parser.add_argument("--sections", nargs="+", choices=("lenses", "night", "walk", "performance", "frozen"),
+                        help="Default: lenses night walk performance, plus frozen/ when that capture exists")
+    parser.add_argument("--group", choices=("lenses", "night"),
+                        help="Role of a single capture directory (candidate only; directory name and recorded daylight are inferred otherwise)")
     parser.add_argument("--views", nargs="+", help="Subset of day views or names in a single capture directory")
-    parser.add_argument("--sequence", action="append", type=Path, default=[], help="Additional STEPS=1 captures")
-    parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg"), help="Optional software FFmpeg for walk video")
+    parser.add_argument("--sequence", action="append", type=Path, default=[], help="Additional STEPS=1 capture directories")
+    parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg"),
+                        help="Optional software FFmpeg (>= 5.1 preferred; older versions fall back to -vsync 0) for walk video")
     parser.add_argument("--log", type=Path, action="append", default=[], help="Additional build or console log")
     parser.add_argument("--strict", action="store_true", help="Also exit 2 on warnings or missing coverage")
+    parser.add_argument("--self-test", action="store_true", help="Run synthetic-fixture regression tests in a temporary directory")
     args = parser.parse_args()
+    if args.self_test:
+        return selftest()
+    if args.candidate is None or args.out is None:
+        parser.error("需要 candidate 和 --out；或使用 --self-test")
     for key in ("candidate", "out"):
         setattr(args, key, getattr(args, key).expanduser().resolve())
     args.selection = "explicit" if args.baseline else "previous-verified"
+    args.baseline_notes = []
     try:
-        args.baseline = args.baseline.expanduser().resolve() if args.baseline else previous_build(args.candidate)
+        if args.baseline:
+            args.baseline = args.baseline.expanduser().resolve()
+        else:
+            args.baseline, args.baseline_notes = previous_build(args.candidate)
     except ISSUES as exc:
-        parser.error(f"选择上一轮构建失败，可显式指定 --baseline。{exc}")
+        # A broken candidate record is reported by the section loader; never
+        # abort the whole review just because automatic baseline selection failed.
+        args.baseline = None
+        args.baseline_notes = [f"自动基线选择失败，可显式指定 --baseline: {type(exc).__name__} {exc}"]
     args.sequence = [p.expanduser().resolve() for p in args.sequence]
     args.log = [p.expanduser().resolve() for p in args.log]
-    if args.group is None:
-        args.group = "night" if args.candidate.name == "night" else "lenses"
     for folder in (args.candidate, args.baseline, *args.sequence):
         if folder is None:
             continue
         if not folder.is_dir():
             parser.error(f"目录不存在 {folder}")
-        if args.out == folder or (folder in args.out.parents and args.out != args.candidate/"visual"):
+        inside = args.out == folder or folder in args.out.parents or args.out in folder.parents
+        if inside and not (folder == args.candidate and args.out == args.candidate/"visual"):
             parser.error("请将报告写入本轮 visual 子目录或输入目录之外")
+    if args.out.exists():
+        if not args.out.is_dir():
+            parser.error(f"--out 不是目录: {args.out}")
+        if any(args.out.iterdir()):
+            # Re-running into a previous report directory is fine; overwriting
+            # an unrelated non-empty directory is not.
+            previous = args.out/"report.json"
+            reusable = False
+            if previous.is_file():
+                try:
+                    obj = json.loads(previous.read_text(encoding="utf-8"))
+                    reusable = isinstance(obj, dict) and obj.get("schema") == 2 and "checker_sha256" in obj
+                except ISSUES:
+                    reusable = False
+            if not reusable:
+                parser.error(f"--out 目录非空且不是既有 visual-check 报告，拒绝覆盖: {args.out}")
     return Review(args).run()
+
+
+# ---------------------------------------------------------------------------
+# Synthetic-fixture regression tests: python3 mac/Tools/visual-check.py --self-test
+# Everything is written to a temporary directory; no repository file is touched.
+# ---------------------------------------------------------------------------
+
+_SELFTEST_IMAGES = {}
+
+
+def _selftest_image(name, delta=0):
+    key = (name, delta)
+    if key not in _SELFTEST_IMAGES:
+        h, w = 180, 320
+        seed = sum((i + 1) * ord(c) for i, c in enumerate(name)) % 9973
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        base = np.stack([
+            55 + 80*xx/w + 25*np.sin(yy/23 + seed*.01),
+            75 + 85*yy/h + 18*np.sin(xx/31 + seed*.013),
+            95 + 70*xx/w + 14*np.cos((xx+yy)/41 + seed*.017)], axis=2)
+        base += np.random.default_rng(seed).normal(0, 5, (h, w, 3))
+        _SELFTEST_IMAGES[key] = np.clip(base + delta, 8, 235).astype(np.uint8)
+    return _SELFTEST_IMAGES[key]
+
+
+def _selftest_png(path, image):
+    from PIL import Image as PILImage
+    path.parent.mkdir(parents=True, exist_ok=True)
+    PILImage.fromarray(image, "RGB").save(path)
+
+
+def _selftest_capture(folder, build, views, created, *, night=False, steps=False, samples=1,
+                      width=320, height=180):
+    folder.mkdir(parents=True, exist_ok=True)
+    options = {"W": str(width), "H": str(height), "LEVEL": "2", "N": str(samples),
+               "TIME": "4.735", "DT": "0.016", "SCALE": "1"}
+    weather = {"rain": 1, "wind": .92, "windAngle": -25.53973, "clouds": .87, "swell": 1,
+               "mist": 1, "hour": 18.5, "daylight": .085 if night else 1, "lamplight": 1}
+    if night:
+        options["DAYLIGHT"] = ".085"
+    if steps:
+        options.update({"STEPS": "1", "FREEZE": "1"})
+    poses = {}
+    for view in views:
+        poses[view] = {"position": [1.0, 1.65, -.09], "yaw": .1, "pitch": -.05, "roll": 0.,
+                       "zoom": 1., "verticalFovDegrees": 55.2,
+                       "viewProjection": [1., 0, 0, 0, 0, 1., 0, 0, 0, 0, 1., 0, 0, 0, 0, 1.]}
+        image = _selftest_image(view)
+        if steps:
+            for i in range(1, samples + 1):
+                _selftest_png(folder / f"{view}-{i:03d}.png", image)
+        _selftest_png(folder / f"{view}.png", image)
+    meta = {"build": build, "gpu": "Selftest GPU", "width": width, "height": height,
+            "inputWidth": width, "inputHeight": height, "scale": 1, "quality": 2,
+            "samples": samples, "angles": list(views), "options": options, "weather": weather,
+            "poses": poses, "created": created}
+    (folder / "capture.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _selftest_perf(root, build, created="2026-12-16T02:00:00Z", frames=100):
+    folder = root / "performance"
+    folder.mkdir(parents=True, exist_ok=True)
+    rows, total = [], 0
+    for i in range(1, frames + 1):
+        wall = 300_000_000 + (i % 7) * 1_000_000
+        total += wall
+        rows.append(dict(frame=i, segment=1, view=1, simulation_s=round(4.735 + i * .016, 6),
+                         elapsed_ns=total, wall_ns=wall, draw_ns=wall - 1000,
+                         gpu_ms=round(wall / 1e6 * .8, 6), process_cpu_ns=50_000,
+                         draw_calls=200, triangles=1_000_000))
+    walls = sorted(r["wall_ns"] / 1e6 for r in rows)
+    n = len(walls)
+    seconds = sum(walls) / 1000
+    p95, p99 = walls[(n * 95 - 1) // 100], walls[(n * 99 - 1) // 100]
+    slow = walls[-math.ceil(n * .01):]
+    summary = {
+        "frames": n, "wallSeconds": seconds, "fps": n / seconds,
+        "onePercentLowFps": 1000 * len(slow) / sum(slow), "onePercentLowFrames": len(slow),
+        "wallMs": {"p95": p95, "p99": p99},
+        "gpuMs": {"mean": sum(r["gpu_ms"] for r in rows) / n},
+        "cpuMs": {"mean": sum(r["process_cpu_ns"] for r in rows) / n / 1e6},
+        "drawCalls": {"mean": sum(r["draw_calls"] for r in rows) / n},
+        "triangles": {"mean": sum(r["triangles"] for r in rows) / n},
+    }
+    fields = ["frame", "segment", "view", "simulation_s", "elapsed_ns", "wall_ns", "draw_ns",
+              "gpu_ms", "process_cpu_ns", "draw_calls", "triangles"]
+    with (folder / "frames.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    pose = {"position": [5.2, 1.65, -.1], "yaw": .3, "pitch": -.05, "roll": 0., "zoom": 1.,
+            "verticalFovDegrees": 55.2}
+    report = {
+        "created": created, "build": build, "source": "selftest", "rendererVariant": "test",
+        "resources": str(folder), "shaderSHA256": "0" * 64, "routeSHA256": "1" * 64,
+        "startup": {"timeToFirstFrameMs": 1.0}, "telemetry": {"worstSampledThermal": "nominal"},
+        "profileEnabled": False, "sceneTriangles": 1000, "markdown": "perf.md",
+        "device": {"gpu": "Selftest GPU", "model": "Selftest", "cpu": "Selftest CPU",
+                   "gpuCores": 10, "lowPowerMode": False, "thermalStateAtEnd": 0},
+        "width": 320, "height": 180, "quality": 2, "inputWidth": 320, "inputHeight": 180,
+        "scale": 1, "views": [1],
+        "segments": [dict(view=1, firstFrame=1, name="Terrace", summary=summary, **pose)],
+        "warmupFrames": 4, "warmupSeconds": 1.0, "requestedWarmupSeconds": 1.0,
+        "mode": "fixedFrames", "requestedFrames": frames, "requestedSeconds": 0,
+        "durationAtLeast30s": True,
+        "settings": {"dt": .016, "initialTime": 4.735, "freeze": False, "rain": 1, "wind": .92,
+                     "daylight": 1, "lamplight": 1, "exposure": 1, "lightning": False},
+        "summary": summary, "raw": "frames.csv", "method": [],
+    }
+    (folder / "perf.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _selftest_walk(root, build, created="2026-12-16T02:00:00Z", frames=3, hz=30, movie=False):
+    folder = root / "walk"
+    folder.mkdir(parents=True, exist_ok=True)
+    marks = {0: "00000-terrace.png", frames - 1: f"{frames - 1:05d}-inside.png"}
+    fields = ["frame", "pts_s", "walk_s", "simulation_s", "wind_phase", "x_m", "y_m", "z_m",
+              "yaw_rad", "pitch_rad", "roll_rad", "zoom", "vfov_rad", "door", "interior",
+              "cover", "wetness", "place", "events", "png"]
+    rows = []
+    for i in range(frames):
+        rows.append({"frame": i, "pts_s": f"{i / hz:.6f}", "walk_s": f"{i / hz:.6f}",
+                     "simulation_s": f"{4.735 + i * .016:.6f}", "wind_phase": "0.0",
+                     "x_m": f"{1.0 + i * .1:.6f}", "y_m": "1.65", "z_m": f"{-0.09 - i * .02:.6f}",
+                     "yaw_rad": ".1", "pitch_rad": "-.05", "roll_rad": "0", "zoom": "1",
+                     "vfov_rad": ".96", "door": "0", "interior": "0", "cover": "0",
+                     "wetness": ".1", "place": "1", "events": "0", "png": marks.get(i, "")})
+    with (folder / "camera.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    for index, name in marks.items():
+        _selftest_png(folder / name, _selftest_image(name))
+    if movie:
+        (folder / "CapeRain-walk.mp4").write_bytes(b"selftest movie placeholder")
+    info = {
+        "build": build, "gpu": "Selftest GPU", "movie": "CapeRain-walk.mp4",
+        "width": 320, "height": 180, "quality": 2, "ui": False, "renderScale": 1,
+        "headBob": True, "mode": "selftest", "frames": frames,
+        "durationSeconds": frames / hz, "outputFramesPerSecond": hz,
+        "simulationStepSeconds": .016, "route": "movie", "routeFrames": frames,
+        "routeFromSeconds": 0.0, "routeToSeconds": frames / hz,
+        "weather": {"rain": 1, "wind": .92, "daylight": 1, "lamplight": 1},
+        "exposure": 1, "lightning": False, "camera": "camera.csv",
+        "checkpoints": [dict(index=i, seconds=i / hz, png=name) for i, name in sorted(marks.items())],
+    }
+    (folder / "walk.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _selftest_build(root, build, created, *, day_views=DAY, night_views=NIGHT,
+                    frozen_views=("1", "4"), walk=True, perf=True, movie=False):
+    _selftest_capture(root / "lenses", build, day_views, created)
+    if night_views:
+        _selftest_capture(root / "night", build, night_views, created, night=True)
+    if frozen_views:
+        _selftest_capture(root / "frozen", build, frozen_views, created, steps=True, samples=3)
+    if perf:
+        _selftest_perf(root, build, created)
+    if walk:
+        _selftest_walk(root, build, created, movie=movie)
+    for name in ("lenses", "night", "frozen", "performance", "walk"):
+        if (root / name).is_dir():
+            (root / name / "verified-build.txt").write_text(build + "\n", encoding="utf-8")
+
+
+def _selftest_ffmpeg(path, version, log, raw, mode):
+    path.write_text(f"""#!/bin/bash
+if [[ "${{1:-}}" == "-version" ]]; then printf 'ffmpeg version {version} Copyright\\n'; exit 0; fi
+printf '%s\\n' "$*" >> "{log}"
+case "{mode}" in
+  modern)
+    [[ "$*" == *"-fps_mode passthrough"* && "$*" != *"-vsync"* ]] || {{ echo "modern: unexpected args $*" >&2; exit 9; }} ;;
+  legacy)
+    [[ "$*" != *"-fps_mode"* ]] || {{ echo "legacy: unexpected -fps_mode" >&2; exit 9; }}
+    [[ "$*" == *"-vsync 0"* ]] || {{ echo "legacy: missing -vsync 0" >&2; exit 9; }} ;;
+  fallback)
+    if [[ "$*" == *"-fps_mode"* ]]; then echo "Unrecognized option 'fps_mode'." >&2; exit 1; fi
+    [[ "$*" == *"-vsync 0"* ]] || {{ echo "fallback: missing -vsync 0" >&2; exit 9; }} ;;
+  reject-both)
+    echo "Unrecognized option 'vsync'." >&2; exit 1 ;;
+  corrupt)
+    echo "Invalid data found when processing input" >&2; exit 1 ;;
+esac
+cat "{raw}"
+""", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _selftest_run(args, timeout=180):
+    return subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), *map(str, args)],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+
+
+def _selftest_expect(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def _selftest_report(out):
+    path = out / "report.json"
+    _selftest_expect(path.is_file(), f"missing report {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _selftest_find(report, stage=None, level=None, text=None):
+    found = []
+    for item in report["issues"]:
+        if stage is not None and item["stage"] != stage:
+            continue
+        if level is not None and item["level"] != level:
+            continue
+        if text is not None and text not in item["message"]:
+            continue
+        found.append(item)
+    return found
+
+
+def selftest():
+    checks = 0
+
+    def check(condition, message):
+        nonlocal checks
+        checks += 1
+        _selftest_expect(condition, message)
+
+    with tempfile.TemporaryDirectory(prefix="visual-check-selftest-") as temp:
+        root = Path(temp).resolve()
+        proof = root / "Proof"
+        old = proof / "cr-00000000000000aa"
+        current = proof / "cr-00000000000000bb"
+        _selftest_build(old, old.name, "2026-12-16T02:00:00Z")
+        _selftest_build(current, current.name, "2026-12-16T03:00:00Z", movie=True)
+        raw = root / "raw-video.bin"
+        raw.write_bytes(b"".join(np.full(320 * 180, value, dtype=np.uint8).tobytes() for value in (100, 104, 108)))
+        logs = root / "fflogs"
+        logs.mkdir()
+        ff_modern = root / "ffmpeg-modern"
+        _selftest_ffmpeg(ff_modern, "6.1.1", logs / "main.log", raw, "modern")
+
+        # 1. Default run: all 26 day views, both night views, auto-discovered
+        #    frozen/ sequences, walk checkpoints/video and performance.
+        out = root / "out-main"
+        proc = _selftest_run([current, "--out", out, "--ffmpeg", ff_modern])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"default run exit {proc.returncode}: {proc.stdout}\n{proc.stderr}")
+        check(report["status"] == "checked", f"default status {report['status']} {report['issues']}")
+        check(report["baseline"] == str(old), f"auto baseline {report['baseline']}")
+        check(report["comparisons"].get("matched") == 30, f"matched {report['comparisons']}")
+        check(report["comparisons"].get("unavailable", 0) == 0, f"unavailable {report['comparisons']}")
+        check(len(report["temporal"]) == 2 and all(s["frozen"] for s in report["temporal"]),
+              f"frozen sequences {report['temporal']}")
+        check(report["temporal"][0]["view"] == "frozen/1", f"frozen label {report['temporal'][0]['view']}")
+        check(report["walk"].get("video", {}).get("frames") == 3, f"walk video {report['walk'].get('video')}")
+        check(abs(report["performance"]["current"]["all"]["fps"] - 100 / 30.3) < .01,
+              f"performance fps {report['performance']['current']['all']['fps']}")
+        check(not _selftest_find(report, text="未覆盖"), "default run should cover all 26 views")
+        check(not _selftest_find(report, level="gap") and not _selftest_find(report, level="warn"),
+              f"unexpected findings {[i for i in report['issues'] if i['level'] != 'note']}")
+        modern_log = (logs / "main.log").read_text(encoding="utf-8")
+        check("-fps_mode passthrough" in modern_log and "-vsync" not in modern_log,
+              f"modern ffmpeg args {modern_log!r}")
+
+        # 2. Explicit single-directory night baseline is matched by its own role,
+        #    not silently ignored under the default lenses group.
+        out = root / "out-nightbase"
+        proc = _selftest_run([current, "--baseline", old / "night", "--sections", "lenses", "night",
+                              "--out", out, "--ffmpeg", ff_modern])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"night baseline exit {proc.returncode}: {proc.stderr}")
+        check(report["baseline"] == str(old / "night"), f"night baseline {report['baseline']}")
+        by_view = {item["view"]: item for item in report["images"]}
+        check(by_view["night/1"]["comparison"] == "matched", f"night/1 {by_view['night/1']['comparison']}")
+        check(by_view["night/4"]["comparison"] == "matched", f"night/4 {by_view['night/4']['comparison']}")
+        check(by_view["lenses/1"]["comparison"] == "unavailable", "lenses must not use the night baseline")
+        check(len(_selftest_find(report, stage="lenses", level="gap")) == 1,
+              f"lenses baseline gap {_selftest_find(report, stage='lenses', level='gap')}")
+        check(_selftest_find(report, stage="lenses", level="gap", text="基线无该组截图"), "lenses gap text")
+        check(not _selftest_find(report, text="无同机位基线"), "no per-view baseline gaps when group has none")
+
+        # 3. Corrupt and unmarked older builds are skipped with warnings; a tie
+        #    is reported instead of aborting baseline selection.
+        bad_corrupt = proof / "cr-00000000000000cc"
+        (bad_corrupt / "lenses").mkdir(parents=True)
+        (bad_corrupt / "lenses" / "capture.json").write_text("{broken", encoding="utf-8")
+        bad_nostamp = proof / "cr-00000000000000dd"
+        _selftest_capture(bad_nostamp / "lenses", bad_nostamp.name, ["1"], "2026-12-16T02:45:00Z")
+        out = root / "out-skip"
+        proc = _selftest_run([current, "--sections", "lenses", "--views", "1", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"skipped old builds exit {proc.returncode}: {proc.stderr}")
+        check(report["baseline"] == str(old), f"skipped old baseline {report['baseline']}")
+        check(_selftest_find(report, level="warn", text="跳过旧构建 cr-00000000000000cc"), "corrupt old warning")
+        check(_selftest_find(report, level="warn", text="跳过旧构建 cr-00000000000000dd"), "unmarked old warning")
+        check(report["comparisons"].get("matched") == 1, f"skip matched {report['comparisons']}")
+        proc = _selftest_run([current, "--sections", "lenses", "--views", "1", "--strict", "--out", root / "out-skip-strict"])
+        check(proc.returncode == 2, f"strict skipped-old exit {proc.returncode}")
+        tie = proof / "cr-00000000000000ee"
+        _selftest_capture(tie / "lenses", tie.name, ["1"], "2026-12-16T02:00:00Z")
+        (tie / "lenses" / "verified-build.txt").write_text(tie.name + "\n", encoding="utf-8")
+        shutil.rmtree(bad_corrupt)
+        shutil.rmtree(bad_nostamp)
+        out = root / "out-tie"
+        proc = _selftest_run([current, "--sections", "lenses", "--views", "1", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"tie exit {proc.returncode}: {proc.stderr}")
+        check(report["baseline"] is None, f"tie baseline {report['baseline']}")
+        check(_selftest_find(report, level="warn", text="拍摄时间相同"), "tie warning")
+        check(_selftest_find(report, stage="baseline", level="gap", text="无更早的已核对构建"), "tie gap")
+        shutil.rmtree(tie)
+
+        # 4. walk and performance records require verified-build.txt unless the
+        #    record explicitly belongs to a development build.
+        for name in ("performance", "walk"):
+            stamp = current / name / "verified-build.txt"
+            saved = stamp.read_text(encoding="utf-8")
+            stamp.unlink()
+            out = root / f"out-nostamp-{name}"
+            proc = _selftest_run([current, "--sections", name, "--out", out, "--ffmpeg", ff_modern])
+            report = _selftest_report(out)
+            check(proc.returncode == 1, f"{name} missing stamp exit {proc.returncode}")
+            check(_selftest_find(report, level="error", text="缺少构建标记"), f"{name} missing stamp error")
+            stamp.write_text(saved, encoding="utf-8")
+        dev = root / "dev"
+        _selftest_perf(dev, "development")
+        out = root / "out-dev"
+        proc = _selftest_run([dev, "--sections", "performance", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"development perf exit {proc.returncode}: {proc.stderr}")
+        checks_evidence = [s.get("evidence", "") for s in report["sources"].values()]
+        check(any("开发记录" in text for text in checks_evidence), f"development evidence {checks_evidence}")
+        check(not _selftest_find(report, level="error"), "development perf error")
+
+        # 5. Coverage: a partial capture lists every missing canonical view as a
+        #    gap; --views reports the captured-but-unchecked and missing views.
+        short_old = proof / "cr-00000000000000f1"
+        short = proof / "cr-00000000000000f2"
+        _selftest_build(short_old, short_old.name, "2026-12-16T01:00:00Z", day_views=("1", "2", "3"),
+                        night_views=(), frozen_views=(), walk=False, perf=False)
+        _selftest_build(short, short.name, "2026-12-16T01:30:00Z", day_views=("1", "2", "3"),
+                        night_views=(), frozen_views=(), walk=False, perf=False)
+        (short / "frozen").mkdir()
+        out = root / "out-coverage"
+        proc = _selftest_run([short, "--sections", "lenses", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"coverage exit {proc.returncode}: {proc.stderr}")
+        gap = _selftest_find(report, stage="lenses", level="gap", text="未覆盖")
+        check(gap and "23/26" in gap[0]["message"] and "entrySea" in gap[0]["message"], f"coverage gap {gap}")
+        check(report["comparisons"].get("matched") == 3, f"coverage matched {report['comparisons']}")
+        proc = _selftest_run([short, "--sections", "lenses", "frozen", "--out", root / "out-frozen-gap"])
+        report = _selftest_report(root / "out-frozen-gap")
+        check(_selftest_find(report, stage="frozen", level="gap", text="缺少 capture.json"),
+              "frozen directory without capture.json")
+        out = root / "out-views"
+        proc = _selftest_run([current, "--baseline", old, "--sections", "lenses", "--views", "1", "2", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"views exit {proc.returncode}: {proc.stderr}")
+        check(report["comparisons"].get("matched") == 2, f"views matched {report['comparisons']}")
+        skipped_note = _selftest_find(report, stage="lenses", level="note", text="已拍摄但未检查")
+        check(skipped_note and "approach" in skipped_note[0]["message"], "views skipped note")
+        check(not _selftest_find(report, stage="lenses", level="gap"), "views subset has no gap")
+        out = root / "out-views-unknown"
+        proc = _selftest_run([current, "--baseline", old, "--sections", "lenses", "--views", "1", "nope", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"unknown view exit {proc.returncode}: {proc.stderr}")
+        check(_selftest_find(report, stage="lenses/nope", level="gap", text="当前组未拍摄"), "unknown view gap")
+
+        # 6. --out safety: no writes into inputs, ancestors, or unrelated non-empty directories.
+        base = [current, "--baseline", old, "--sections", "lenses", "--views", "1", "--ffmpeg", ff_modern]
+        for target, label in ((current, "candidate"), (old / "lenses", "baseline capture"),
+                              (proof, "input ancestor"), (root, "temp root")):
+            proc = _selftest_run([*base, "--out", target])
+            check(proc.returncode == 2 and "请将报告写入" in proc.stderr,
+                  f"out={label} should be rejected: {proc.returncode} {proc.stderr}")
+        unrelated = root / "unrelated"
+        unrelated.mkdir()
+        (unrelated / "keep.txt").write_text("keep", encoding="utf-8")
+        proc = _selftest_run([*base, "--out", unrelated])
+        check(proc.returncode == 2 and (unrelated / "keep.txt").read_text(encoding="utf-8") == "keep",
+              f"unrelated non-empty out should be rejected: {proc.returncode}")
+        visual = current / "visual"
+        proc = _selftest_run([*base, "--out", visual])
+        check(proc.returncode == 0 and (visual / "report.json").is_file(),
+              f"candidate/visual allowed: {proc.returncode} {proc.stderr}")
+        proc = _selftest_run([*base, "--out", visual])
+        check(proc.returncode == 0, f"rerun into previous report should be allowed: {proc.returncode} {proc.stderr}")
+
+        # 7. One unreadable --log must not hide the remaining logs.
+        good_log = root / "build-console.log"
+        good_log.write_text("normal line\nshader compilation failed for probe\n", encoding="utf-8")
+        out = root / "out-log"
+        proc = _selftest_run([*base, "--out", out, "--log", root / "missing.log", "--log", good_log])
+        report = _selftest_report(out)
+        check(proc.returncode == 0, f"log exit {proc.returncode}: {proc.stderr}")
+        check(_selftest_find(report, stage="log", level="gap", text="missing.log"), "missing log gap")
+        check(_selftest_find(report, stage="log", level="warn", text="shader compilation failed"), "good log scanned")
+        check(_selftest_find(report, stage="log", level="note", text="检查了 1 个日志文件，1 个不可读"), "log count note")
+
+        # 8. FFmpeg: >= 5.1 uses -fps_mode, old versions use -vsync 0, unknown
+        #    versions fall back, incompatible tools are gaps and bad streams are errors.
+        walk_only = proof / "cr-00000000000000a1"
+        _selftest_build(walk_only, walk_only.name, "2026-12-16T04:00:00Z", day_views=(), night_views=(),
+                        frozen_views=(), walk=True, perf=False, movie=True)
+        cases = [
+            ("modern", "6.1.1", 0, "checked", None, "modern"),
+            ("legacy", "4.4.2", 0, "checked", None, "legacy"),
+            ("fallback", "custom-build", 0, "checked", None, "fallback"),
+            ("reject-both", "custom-build", 0, "partial", "gap", None),
+            ("corrupt", "6.1.1", 1, "error", "error", None),
+        ]
+        for mode, version, code, status, level, logname in cases:
+            tool = root / f"ffmpeg-case-{mode}"
+            log = logs / f"{mode}.log"
+            _selftest_ffmpeg(tool, version, log, raw, mode)
+            out = root / f"out-ff-{mode}"
+            proc = _selftest_run([walk_only, "--sections", "walk", "--ffmpeg", tool, "--out", out])
+            report = _selftest_report(out)
+            check(proc.returncode == code, f"ffmpeg {mode} exit {proc.returncode}: {proc.stdout}\n{proc.stderr}")
+            check(report["status"] == status, f"ffmpeg {mode} status {report['status']} {report['issues']}")
+            if logname:
+                calls = [line for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                check(report["walk"].get("video", {}).get("frames") == 3, f"ffmpeg {mode} video {report['walk']}")
+                if logname == "fallback":
+                    check(len(calls) == 2 and "-fps_mode" in calls[0] and "-vsync 0" in calls[1],
+                          f"fallback calls {calls}")
+                else:
+                    check(len(calls) == 1, f"ffmpeg {mode} calls {calls}")
+            else:
+                check(_selftest_find(report, stage="walk", level=level), f"ffmpeg {mode} finding {report['issues']}")
+                if mode == "reject-both":
+                    check(_selftest_find(report, stage="walk", level="gap", text="未完成视频逐帧检查"),
+                          "incompatible ffmpeg should be a gap")
+                else:
+                    check(_selftest_find(report, stage="walk", level="error", text="漫游视频解码失败"),
+                          "corrupt stream should be an error")
+        out = root / "out-ff-missing"
+        proc = _selftest_run([walk_only, "--sections", "walk", "--ffmpeg", root / "no-such-ffmpeg", "--out", out])
+        report = _selftest_report(out)
+        check(proc.returncode == 0 and _selftest_find(report, stage="walk", level="gap", text="未完成视频逐帧检查"),
+              f"missing ffmpeg should be a gap: {proc.returncode} {proc.stderr}")
+
+    print(f"visual-check self-test OK: {checks} checks")
+    return 0
 
 
 if __name__ == "__main__":

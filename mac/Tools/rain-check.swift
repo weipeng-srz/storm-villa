@@ -137,8 +137,9 @@ import simd
             return coverage/Float(pixels)
         }
         let dryPane=try windows(0,4.73),bay=try windows(1,4.73),later=try windows(1,6.04)
-        print("Glass film mean coverage (windward, soffit, leeward, distant)",bay)
-        guard dryPane == .zero,bay.x>0.0001,bay.x<0.05,bay.x>bay.y,bay.x>bay.z,bay.w==0,
+        print("Glass film mean coverage (windward, soffit, leeward, far film)",bay)
+        guard dryPane == .zero,bay.x>0.0001,bay.x<0.05,bay.x>bay.y,bay.x>bay.z,
+              bay.w>0.01,bay.w>bay.y*4,
               later.x != bay.x else {throw Failure("Glass exposure, filtering or timing mismatch")}
         let w=1024,h=576
         func target(_ format:MTLPixelFormat) throws -> MTLTexture {
@@ -164,6 +165,7 @@ import simd
             f.viewProj=view.matrix(w,h,.zero)
             f.invViewProj=f.viewProj.inverse
             f.eye=Vec4(eye,time)
+            f.optics.x=time // wake clock; independent of frozen eye.w
             f.gaze=Vec4(view.forward,1/60)
             f.climate=Vec4(rate,0.92,1,1)
             f.weather=Vec4(0.902,-0.431,min(1,rate),0.52)

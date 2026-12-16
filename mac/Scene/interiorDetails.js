@@ -36,16 +36,52 @@ function editions(m,k,x,y,z,count){
 }
 function vessel(m,x,y,z,mat,scale=1,narrow=false){
   const r=.116*scale
+  // Denser profile samples remove the kinks that read as vertical facets in
+  // the highlight; tall bottles also get 48 radial segments for close views.
   const profile=narrow
-    ? [[0,0],[.63,0],[.703,.17],[.75,1.13],[.68,1.57],[.43,1.83],[.26,1.94],[.24,2.66],[.17,2.66],[.18,2.09],[0,.41]]
-    : [[0,0],[.7,0],[.93,.38],[1,.66],[.97,.89],[.75,1.33],[.51,1.78],[.49,2.02],[.41,2.02],[.43,1.45],[0,.57]]
-  m.turn(x,y,z,profile.map(([w,h])=>[r*w,r*h]),mat,32)
+    ? [[0,0],[.63,0],[.702,.11],[.74,.34],[.75,.72],[.75,1.13],[.722,1.38],[.657,1.6],
+       [.53,1.79],[.39,1.89],[.26,1.94],[.245,2.24],[.24,2.66],[.17,2.66],[.18,2.09],[0,.41]]
+    : [[0,0],[.7,0],[.835,.1],[.905,.28],[.96,.48],[1,.66],[.992,.79],[.96,.95],
+       [.89,1.13],[.8,1.28],[.69,1.45],[.6,1.63],[.535,1.82],[.49,2.02],[.41,2.02],
+       [.43,1.45],[.43,1.08],[0,.57]]
+  m.turn(x,y,z,profile.map(([w,h])=>[r*w,r*h]),mat,scale>=1.3?48:32)
 }
-function plant(m,x,y,z,size,count,species=3){
+function plant(m,x,y,z,size,count,species=3,clearance=null){
   const stem=finish('metal','506239',1,.15)
+  // Optional horizontal keep-out for the frond canopy: a box in plant-local
+  // X/Z or a circle radius. Leaves whose natural arch would leave it are
+  // bent upright (and shortened only if the blade width still escapes), so
+  // the canopy stays inside the pot's non-walkable footprint and off walls.
+  const fits=(angle,len,up)=>{
+    if(!clearance)return true
+    const arc=(1.44-up)*len,w=(.21+up*.071)*len,lat=w*.5+.041*len
+    const sa=Math.sin(angle),ca=Math.cos(angle)
+    for(const f of [0,.23*arc,.78*arc,1.01*arc])for(const l of [-lat,lat]){
+      const dx=sa*f+ca*l,dz=ca*f-sa*l
+      if(clearance.r!=null){
+        if(dx*dx+dz*dz>clearance.r*clearance.r)return false
+      }else if(dx<clearance.x[0]||dx>clearance.x[1]||dz<clearance.z[0]||dz>clearance.z[1])return false
+    }
+    return true
+  }
   for(let i=0;i<count;i++){
-    const angle=i*2.37+.23*m.random(),len=size*(.57+.51*m.random())
-    const up=.5+.493*m.random()
+    const angle=i*2.37+.23*m.random()
+    let len=size*(.57+.51*m.random())
+    let up=.5+.493*m.random()
+    if(clearance&&!fits(angle,len,up)){
+      if(fits(angle,len,1.44)){
+        let lo=up,hi=1.44
+        for(let k=0;k<24;k++){const mid=(lo+hi)*.5;if(fits(angle,len,mid))hi=mid;else lo=mid}
+        up=hi
+      }else{
+        let lo=0,hi=1
+        for(let k=0;k<24;k++){
+          const s=(lo+hi)*.5
+          if(fits(angle,len*s,1.44))lo=s;else hi=s
+        }
+        len*=lo;up=1.44
+      }
+    }
     const arc=(1.44-up)*len
     const w=(.21+up*.071)*len
     const leaf=finish('leaf',[.495+m.random()*.284,.634+m.random()*.32,.49],1,.32)
@@ -162,18 +198,29 @@ function beverageBar(m,k){
   books(m,k,1.176,2.865,25.174,4)
 }
 
+// Lounge lanterns: [x, z, base, height, power]. The emissive centre is
+// base + height; loungeLights derives its entries from this same list.
+export const loungeLanterns=[
+  [1.12,23.28,.021,1.47,.95],
+  [4.62,25.28,.877,.433,.67]
+]
 export function dress(m,k){
-  lantern(m,k,1.12,23.28,.021,1.47)
-  lantern(m,k,4.62,25.28,.877,.433)
+  for(const [x,z,base,height] of loungeLanterns)lantern(m,k,x,z,base,height)
   books(m,k,4.162,.437,21.729,3)
   books(m,k,2.456,.879,25.32,2)
   cup(m,k,3.725,.438,21.61,1.16)
   vessel(m,3.399,.437,21.85,k.clay,1.44)
   plant(m,3.399,.745,21.85,.327,9)
   blossoms(m,3.399,.745,21.85)
-  for(const [x,z] of [[1.02,24.714],[11.805,20.301]]){
+  // The corner pots keep their collision footprints; each canopy is fitted
+  // inside its non-walkable footprint (left: solid rectangle, right: the pot
+  // walk circle) so no leaf enters the aisle, the walls or eye height.
+  for(const [x,z,clearance] of [
+    [1.02,24.714,{x:[-.625,.495],z:[-.659,.501]}],
+    [11.805,20.301,{r:.405}]
+  ]){
     m.turn(x,0,z,[[0,0],[.194,0],[.234,.13],[.267,.502],[.246,.539],[.214,.539],[.213,.47],[0,.469]],k.clay)
-    plant(m,x,.462,z,x>6?1.053:1.25,17,1)
+    plant(m,x,.462,z,x>6?1.053:1.25,17,1,clearance)
   }
   m.turn(9.75,.787,21.94,[[0,0],[.12,0],[.245,.086],[.248,.098],[.22,.092],[.09,.025],[0,.025]],k.black,36)
   // Six tangerines nestled in a hand-thrown bowl, one resting above them.
@@ -188,7 +235,7 @@ export function dress(m,k){
       m.pipe([0,size*.87,0],[.004,size,0],.005,foliage,.003,6)
       if(i===1||i===3||i===6)m.sheet(4,6,(s,t)=>[
         .003+.067*t,size+.013*Math.sin(t*4.17)-.015*t,
-        (s-.5)*.042*Math.sin(Math.PI*t)
+        (s-.5)*.042*Math.max(.04,Math.sin(Math.PI*t))
       ],foliage)
     })
   }

@@ -13,7 +13,7 @@ struct MeshVertex {
     float2 uv;    // in metres or surface coordinates
     uchar4 dye;   // sRGB for painted objects, normalized skin / habit for plants
     uchar4 aux;   // normalized incident for plants
-    half4 fx;     // intensity or flex / motion
+    half4 fx;     // per-code finish (code 6 emitter, 21 flour, paving flags) / plant flex & motion
 };
 struct Frame {
     float4x4 viewProj, invViewProj, prevViewProj;
@@ -21,12 +21,12 @@ struct Frame {
     float4 gaze;      // look vector, animation delta
     float4 viewport;  // width, height, 1/w, 1/h
     float4 climate;   // rain, wind, daylight, lamplight
-    float4 air;       // flash, indoors, shelter, diffuse reuse (-1 off, 0 fill, 1 reuse)
+    float4 air;       // flash, indoors (Swift), shelter (Swift), diffuse reuse (-1 off, 0 fill, 1 reuse)
     float4 lens;      // exposure, quality, temporal history valid, wind drift
     float4 door;      // terrace, main entrance, integrated XZ wind drift
     float4 weather;   // unit wind XZ, retained surface wetness, gust at the estate
     uint4 stats;      // frame, lightCount, history age, history pixel offset (half2)
-    float4 optics;    // exposure, gain, direct reuse, fixed-tripod mode
+    float4 optics;    // wake clock (real time), exposure gain (unused), direct reuse, fixed-tripod mode
     float4 environment; // cloud cover, swell energy, sea mist, solar hour
     float4 skyTint;     // spectral daylight balance, flash pulse
     float4 wakes[12]; // x,z,t,amplitude
@@ -39,18 +39,146 @@ inline float weatherPulse(float seconds,float phase) {
     float swell=.49f+.31f*sin(travel*.61f)+.20f*cos(travel*1.71f+2.1f);
     return .14f+.73f*swell+.136f*sin(travel*3.05f);
 }
+// d(weatherPulse)/d(seconds). Phase only enters through travel, so
+// d(weatherPulse)/d(phase) = -weatherPulseSlope/1.13. Shaders that
+// differentiate the gust field (short-wave normals, foam thresholds) should
+// use this and weatherGustSlope/weatherGustGrad below instead of
+// re-deriving the terms.
+inline float weatherPulseSlope(float seconds,float phase) {
+    float travel=seconds*1.13f-phase;
+    return 1.13f*(.73f*(.31f*.61f*cos(travel*.61f)-.20f*1.71f*sin(travel*1.71f+2.1f))
+                 +.136f*3.05f*cos(travel*3.05f));
+}
+// Mean of weatherPulse over one period, used as the pivot for the terrain
+// swing. Bounds mirror weatherGust's output clamp.
+constant float weatherGustMean=.4977f;
+constant float weatherGustFloor=-.06f;
+constant float weatherGustCeil=1.12f;
 inline float2 weatherPhaseAxis(float2 wind) {
     return wind*.8382573f-float2(-wind.y,wind.x)*.03737373f;
 }
+// Relief of the rear and east woods above the smooth inland ramp in
+// forest.js's hills(). Only the ridge bands, their environmental taper and
+// the massif modulation are kept: the ramp, creek and coast runoff are broad
+// enough to hide the ridge-and-valley signal a gust actually feels. The bands
+// share the same r = inland distance + warped radius as the terrain mesh, so the
+// sheltered valleys and exposed crests line up with the planted forest.
+inline float weatherRelief(float2 p) {
+    float2 q=max(float2(p.x-24.22f,-20.9f-p.y),0.f);
+    float d=length(q);
+    float r=d+2.67f*sin(.112f*p.x+.086f*p.y)+2.1f*cos(.087f*p.x-.117f*p.y);
+    float fold=3.13f*exp(-((r-13.f)/5.2f)*((r-13.f)/5.2f))
+              +6.38f*exp(-((r-31.f)/8.6f)*((r-31.f)/8.6f))
+              +10.37f*exp(-((r-57.f)/10.7f)*((r-57.f)/10.7f))
+              +15.49f*exp(-((r-91.f)/14.5f)*((r-91.f)/14.5f));
+    float massif=1.f+.246f*sin(.068f*p.x-.041f*p.y)+.17f*cos(.064f*p.x+.059f*p.y);
+    float west=-3.36f+.072f*max(0.f,-20.9f-p.y)+1.33f*cos(.165f*p.y);
+    float shoulder=smoothstep(0.f,1.f,(p.x-west)/49.8f);
+    float end=smoothstep(0.f,1.f,(54.f-p.y)/24.f);
+    float growth=smoothstep(0.f,1.f,d*.14f);
+    return fold*massif*growth*(.195f+.805f*shoulder)*end;
+}
+// Terrain exposure along the wind, in [-1.3, 1.3]. Positive is an exposed
+// crest or windward face; negative is a valley or lee slope. Curvature along
+// the wind finds ridges and valleys (a linear ramp cancels), the gradient
+// separates the windward face from the lee, and the upwind 11 m sample keeps
+// the two consistent. The result is a pure function of world position and
+// wind heading: camera motion, view rotation and forest partition updates
+// never re-seed or restart the travelling front. A calm or malformed wind
+// degrades to zero exposure, and the estate, pool, cliff and open sea (where
+// no relief is grown) fade to zero instead of jumping.
+inline float weatherGustExposure(float2 p,float2 wind) {
+    float2 dir=wind*rsqrt(max(dot(wind,wind),1e-8f));
+    const float span=11.f;
+    float h0=weatherRelief(p);
+    float up=weatherRelief(p-dir*span);
+    float down=weatherRelief(p+dir*span);
+    float e=.55f*(2.f*h0-up-down)+.5f*(down-up);
+    float s=clamp(e*.34f,-1.3f,1.3f);
+    float2 q=max(float2(p.x-24.22f,-20.9f-p.y),0.f);
+    s*=smoothstep(-4.f,2.f,p.x);
+    s*=smoothstep(0.f,3.f,length(q));
+    return s;
+}
+// Central difference of weatherGustExposure, used only by the optional
+// gradient helpers below. The open sea and estate never call this: they take
+// the analytic fast path in weatherGustGrad.
+inline float2 weatherGustExposureGrad(float2 p,float2 wind) {
+    const float h=.5f;
+    float2 d=float2(weatherGustExposure(p+float2(h,0.f),wind)-weatherGustExposure(p-float2(h,0.f),wind),
+                    weatherGustExposure(p+float2(0.f,h),wind)-weatherGustExposure(p-float2(0.f,h),wind));
+    return d/(2.f*h);
+}
 inline float weatherGust(float seconds,float3 world,float2 wind) {
-    return weatherPulse(seconds,dot(world.xz,weatherPhaseAxis(wind)));
+    float phase=dot(world.xz,weatherPhaseAxis(wind));
+    // The estate (including the pool and the cliff), the open sea and the
+    // far side of the hills keep the original world-locked gust unchanged.
+    // Only the planted rear and east forest has relief to shelter it, so
+    // those views pay nothing for the terrain samples.
+    if(world.x<-4.f||world.z>55.f||(world.z>-20.9f&&world.x<24.22f))
+        return weatherPulse(seconds,phase);
+    float s=weatherGustExposure(world.xz,wind);
+    // Ridges meet the front first; valleys and lee slopes meet it later and
+    // gentler. Shifting time by ~0.7 s and the swing by +-30% keeps the mean
+    // gust, the travelling axis and each plant's own root phase untouched:
+    // weatherPulse/weatherPhaseAxis above stay bit-identical for Botany,
+    // Forest and wind-check, which carry the individual phases.
+    float pulse=weatherPulse(seconds+.72f*s,phase);
+    return clamp(weatherGustMean+(1.f+.30f*s)*(pulse-weatherGustMean),weatherGustFloor,weatherGustCeil);
+}
+// Terrain-adjusted gust for a caller that carries its own gust phase: the
+// plant root phase + turn in Botany.metal / Rain.metal rainLeaf, and the
+// exactPosition mirror in wind-check.swift. Outside the planted rear/east
+// forest this is exactly weatherPulse (garden, pool, estate, cliff, open
+// sea). In the forest a ridge crest or windward face meets the pulse earlier
+// (lead .72*s) and a valley or lee slope meets it later and with a smaller
+// swing (1+.30*s for s<0 only). The swing only ever shrinks, so the result
+// stays inside weatherPulse's range: the foliage swept bounds (wind<=1.5,
+// gust in [-.0106,1.006]) stay valid. weatherGust adds the ridge boost and
+// clamp for rain/cloud/water; keep the lead and the valley swing in sync.
+inline float weatherGustSway(float seconds,float phase,float2 xz,float2 wind) {
+    if(xz.x<-4.f||xz.y>55.f||(xz.y>-20.9f&&xz.x<24.22f))
+        return weatherPulse(seconds,phase);
+    float s=weatherGustExposure(xz,wind);
+    float pulse=weatherPulse(seconds+.72f*s,phase);
+    if(s>=0.f)return pulse;
+    return weatherGustMean+(1.f+.30f*s)*(pulse-weatherGustMean);
+}
+// d(weatherGust)/d(seconds). The terrain exposure is static in time, so the
+// lead, the swing and the clamp only scale the pulse derivative.
+inline float weatherGustSlope(float seconds,float3 world,float2 wind) {
+    float phase=dot(world.xz,weatherPhaseAxis(wind));
+    if(world.x<-4.f||world.z>55.f||(world.z>-20.9f&&world.x<24.22f))
+        return weatherPulseSlope(seconds,phase);
+    float s=weatherGustExposure(world.xz,wind);
+    float pulse=weatherPulse(seconds+.72f*s,phase);
+    float raw=weatherGustMean+(1.f+.30f*s)*(pulse-weatherGustMean);
+    if(raw>=weatherGustCeil||raw<=weatherGustFloor)return 0.f;
+    return (1.f+.30f*s)*weatherPulseSlope(seconds+.72f*s,phase);
+}
+// d(weatherGust)/d(world.xz), in gust units per metre. Open sea, the estate
+// and the pool take the analytic fast path (-pulseSlope*axis); the forest
+// adds the terrain lead and swing, using the central difference above.
+inline float2 weatherGustGrad(float seconds,float3 world,float2 wind) {
+    float2 axis=weatherPhaseAxis(wind);
+    float phase=dot(world.xz,axis);
+    if(world.x<-4.f||world.z>55.f||(world.z>-20.9f&&world.x<24.22f))
+        return -(weatherPulseSlope(seconds,phase)/1.13f)*axis;
+    float s=weatherGustExposure(world.xz,wind);
+    float2 ds=weatherGustExposureGrad(world.xz,wind);
+    float pulse=weatherPulse(seconds+.72f*s,phase);
+    float slope=weatherPulseSlope(seconds+.72f*s,phase);
+    float2 grad=(1.f+.30f*s)*(slope*(.72f*ds-axis/1.13f))+.30f*ds*(pulse-weatherGustMean);
+    float raw=weatherGustMean+(1.f+.30f*s)*(pulse-weatherGustMean);
+    return (raw>=weatherGustCeil||raw<=weatherGustFloor)?float2(0.f):grad;
 }
 // The build checks the complete, swept triangle stream with room-bounds.mjs.
 // A ray must remain within ONE convex room, including its launch offset.
 inline uint roomVolume(float3 p){
     if(all(p>=float3(.54f,3.60f,18.76f)) && all(p<=float3(12.10f,7.50f,26.f)))return 1u;
-    if(all(p>=float3(2.55f,.86f,-19.90f)) && all(p<=float3(15.10f,7.78f,-11.40f)))return 2u;
-    if(all(p>=float3(15.70f,.86f,-20.f)) && all(p<=float3(22.f,7.78f,26.f)))return 3u;
+    if(all(p>=float3(2.55f,.86f,-19.90f)) && all(p<=float3(15.10f,7.78f,-11.65f)))return 2u;
+    if(all(p>=float3(.54f,.96f,-19.87f)) && all(p<=float3(2.55f,3.97f,-11.55f)))return 3u;
+    if(all(p>=float3(15.70f,.86f,-20.f)) && all(p<=float3(23.45f,7.78f,26.f)))return 4u;
     return 0u;
 }
 struct Surface {

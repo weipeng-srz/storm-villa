@@ -3,7 +3,9 @@ import { PI,c,branch,cup,cabinetry,mounting,ring,vessel } from './socialWingObje
 
 function pantry(m,x,width,ovens){
   m.group(x,0,-3.268,0,()=>{
-    m.box(0,1.407,-.026,width,2.622,.625,c.matte)
+    // Carcass top meets the walnut cornice bottom at 2.7055; the old 2.622
+    // height overlapped it by 12.5 mm and made both end faces coplanar.
+    m.box(0,1.407,-.026,width,2.597,.625,c.matte)
     m.box(0,.055,-.026,width-.052,.109,.56,c.ebony)
     m.box(0,2.807,-.021,width,.203,.639,c.walnut)
     const face=(y,h)=>m.box(0,y,.305,width-.009,h,.038,c.walnut,.005)
@@ -54,7 +56,9 @@ function cookWall(m,lights){
   }
   m.box(x,1.85,-3.358,w,.036,.456,c.bronze,.004)
   m.box(x,1.829,-3.337,w-.051,.01,.04,c.light)
-  lights.push([x-.976,1.771,-3.291,.492],[x,1.771,-3.291,.487],[x+.976,1.771,-3.291,.501])
+  // Sources on the under-cabinet LED line, aimed down at the worktop.
+  lights.push([x-.976,1.771,-3.291,.492*1.58,1,.06],
+    [x,1.771,-3.291,.487*1.58,1,.06],[x+.976,1.771,-3.291,.501*1.58,1,.06])
   induction(m,x,.916,-3.235)
   for(const [u,s,w,h] of [[-.972,.026,.331,.44],[-1.224,.068,.216,.316]]){
     m.box(x+u,.919+h/2,-3.428+s,w,h,.043,c.elm,.021,[-.134,0,0],2)
@@ -165,7 +169,8 @@ function island(m,lights){
     m.turn(u,2.064,v,[[.231,.003],[.231,.016],[.16,.043],[.079,.108],[.053,.162],[.033,.192],[.029,.239],[0,.239]],c.ebony,42)
     m.turn(u,2.052,v,[[0,0],[.227,.006],[.237,.014],[.234,.025]],c.brass,38)
     m.ball(u,2.051,v,.167,.026,.167,c.pearl,0,24)
-    lights.push([u,2.017,v,.469])
+    // Ebony hood over an opal diffuser: a pendant downlight like the lounge trio.
+    lights.push([u,2.017,v,.469*1.58,1,.18])
   }
 }
 function coffeeBar(m,lights){
@@ -202,7 +207,8 @@ function coffeeBar(m,lights){
     vessel(m,.896,.902,.067,.138,.247,c.ink)
     branch(m,.896,1.138,.067,.369,8)
   })
-  lights.push([21.087,1.549,2.34,.769],[21.138,2.574,2.348,.62])
+  // Seated just below the lowest and highest shelf strips (mesh x=21.12).
+  lights.push([21.12,1.6,2.39,.769*1.58,1,.06],[21.12,2.677,2.39,.62*1.58,1,.06])
 }
 
 export function kitchen(m,lights){
@@ -233,5 +239,6 @@ function alcovePrint(m,lights){
     m.box(0,.881,.056,3.096,.029,.106,c.bronze,.003)
     m.box(0,.865,.081,2.936,.006,.019,c.strip)
   })
-  lights.push([17.522,2.327,3.19,.47],[19.08,2.327,3.19,.47])
+  // Wash from the reliefs' top strip, one per panel.
+  lights.push([17.522,2.39,3.5,.47*1.58,1,.06],[19.08,2.39,3.5,.47*1.58,1,.06])
 }

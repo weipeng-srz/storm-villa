@@ -8,7 +8,10 @@ final class StillView {
     // R3 waveSwell, maximum wind 1.5 and sea amplitude 1.386.
     // Summing eleven independent wave bands gives (5.16,12.03,4.70) m,
     // plus spray below (1.01,1.03,1.01) m. Recheck if the shader changes.
-    static let seaSweep = Vec3(7,14,6.5)
+    // room-bounds.mjs certifies swell displacement < 15 m at SWELL=2, WIND=1.5
+    // (Ocean.metal source-derived vertical bound 14.72 m); keep the frozen-photo
+    // cull sweep at that certified allowance so extreme swell is never clipped.
+    static let seaSweep = Vec3(7,15,6.5)
     static let settleTime: Float = 0.4
     private let enabled: Bool
 

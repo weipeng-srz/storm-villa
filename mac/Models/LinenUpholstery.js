@@ -4,6 +4,140 @@ import { kind } from '../Scene/interiorModel.js'
 const {abs,sin,cos,exp,min,max}=Math
 const smooth=x=>{const u=max(0,min(1,x));return u*u*(3-2*u)}
 const bell=x=>exp(-x*x)
+const clamp=(x,lo=0,hi=1)=>max(lo,min(hi,x))
+
+// Cloth vertices carry the material id, gloss and one spare channel (the
+// third detail component, baked as fx.x). The material classes are encoded as
+// agreed with House.metal:
+//   leather  -> gloss>.315 selects the hide branch; gloss in .335-.46 carries
+//               local wear (contact patches and convex edges), fx stays 0
+//   linen    -> gloss .08-.20, fx is weave fineness 0..1 (the channel
+//               LinenBed already uses for sheets)
+//   velvet   -> gloss .27 and the VELVET sentinel in fx; House.metal gives it
+//               a soft backlit rim instead of a woven crosshatch
+export const VELVET=1.62
+const shades=(tint,i,...rgb)=>{
+  for(let k=0;k<3;k++)if(abs(tint.getComponent(i,k)-rgb[k]/255)>.004)return false
+  return true
+}
+
+// Contact patches for leather upholstery. The anchors follow Rest.swift's
+// sitting and writing positions, so the polish gathers where hands and backs
+// actually touch instead of ageing every hide in the house evenly. Each row
+// is [x,y,z, rx,ry,rz, use]: the ellipsoid is the contact patch and `use`
+// how often that spot is taken. The pulled-back dining chair is the one in
+// use; the far chairs against the table are barely worked in.
+const leatherUse={
+  'Rain lounge':[
+    [1.287,.46,20.845,.58,.10,.58,1],[1.085,.68,20.61,.44,.40,.34,.9],
+    [8.728,.48,22.785,.40,.10,.38,1],[8.728,.70,22.90,.36,.34,.28,.8],
+    [9.75,.48,22.733,.40,.10,.38,.55],[9.75,.70,22.90,.36,.34,.28,.45],
+    [10.763,.48,22.733,.40,.10,.38,.42],[10.763,.70,22.90,.36,.34,.28,.34],
+    [8.737,.48,21.147,.40,.10,.38,.58],[8.737,.70,20.98,.36,.34,.28,.46],
+    [9.75,.48,21.147,.40,.10,.38,.66],[9.75,.70,20.98,.36,.34,.28,.53],
+    [10.763,.48,21.147,.40,.10,.38,.46],[10.763,.70,20.98,.36,.34,.28,.37]
+  ],
+  'Court lounge':[
+    [14.73,.47,-12.58,.36,.10,.36,1],[15.09,.70,-12.32,.32,.32,.30,.85],
+    [9.00,.47,-17.97,.36,.10,.36,1],[8.54,.70,-18.10,.32,.32,.30,.85]
+  ],
+  'Sea suite':[
+    [13.612,.50,-13.002,.34,.10,.32,.7],[13.626,.78,-13.18,.34,.28,.22,.6],
+    [13.64,.79,-12.38,.60,.08,.36,.72]
+  ]
+}
+
+// Convex edges (the rounded box bevels, piped rims and cushions' corners)
+// catch the first wear. Curvature is measured from the surrounding ring;
+// creases and flat panels score zero.
+function convexity(g,leather){
+  const {position:p,normal:n}=g.attributes,ix=g.index?.array
+  if(!ix)return null
+  const adj=new Map()
+  const link=(u,v)=>{
+    if(!leather[u])return
+    const list=adj.get(u)
+    if(list)list.push(v)
+    else adj.set(u,[v])
+  }
+  for(let t=0;t<ix.length;t+=3){
+    const u=ix[t],v=ix[t+1],w=ix[t+2]
+    link(u,v);link(v,u);link(v,w);link(w,v);link(w,u);link(u,w)
+  }
+  const edge=new Float32Array(p.count)
+  for(const [i,nb] of adj){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    let sx=0,sy=0,sz=0,ds=0
+    for(const j of nb){
+      const dx=p.getX(j)-x,dy=p.getY(j)-y,dz=p.getZ(j)-z
+      sx+=dx;sy+=dy;sz+=dz;ds+=Math.hypot(dx,dy,dz)
+    }
+    const m=nb.length;ds/=m
+    if(ds<1e-7)continue
+    const curv=-2*(sx/m*n.getX(i)+sy/m*n.getY(i)+sz/m*n.getZ(i))/(ds*ds)
+    edge[i]=smooth((curv-5)/16)
+  }
+  return edge
+}
+
+function wear(x,y,z,edge,anchors){
+  let touch=0,use=0
+  for(const [ax,ay,az,rx,ry,rz,w] of anchors){
+    const d=((x-ax)/rx)**2+((y-ay)/ry)**2+((z-az)/rz)**2
+    if(d>8)continue
+    touch=max(touch,exp(-d))
+    use=max(use,w*exp(-.55*d))
+  }
+  // A touched panel still shows a soft hand-polish; convex edges and the
+  // contact patch itself take the brightest wear. The back and underside
+  // of the same piece stay near the small base value.
+  return clamp(use*(.22+.55*edge+.55*touch))
+}
+
+// Velvet: the screening-room recliners (not the wall panels, books or
+// thermal curtains) and the moss/chestnut library chairs. The throw and the
+// linen piping on the cinema seats stay woven, so both fabrics appear in the
+// same room under one lamp.
+function velvet(room,x,y,z,tint,i){
+  if(room==='影音室'){
+    if(!(x>16.8&&x<19.95&&z>-1.55&&z<.97&&y>.10&&y<1.25))return false
+    return !shades(tint,i,0xe6,0xdb,0xc7)&&!shades(tint,i,0x88,0x69,0x52)&&
+      !shades(tint,i,0x98,0x77,0x62)
+  }
+  if(room==='藏书室')return shades(tint,i,0x63,0x69,0x51)||shades(tint,i,0xa4,0x65,0x41)
+  return false
+}
+
+// Classify the cloth on the room mesh before baking. Must run after the
+// displacement pass so it sees the final vertices and their material data.
+function finishCloth(g,folded,name){
+  const {position:p,detail,tint}=g.attributes
+  const leather=new Uint8Array(p.count)
+  let hides=0
+  for(let i=0;i<p.count;i++){
+    if(detail.getX(i)===kind.cloth&&detail.getY(i)>.315){leather[i]=1;hides++}
+  }
+  const edge=hides?convexity(g,leather):null
+  const use=leatherUse[name]||[]
+  for(let i=0;i<p.count;i++){
+    if(detail.getX(i)!==kind.cloth)continue
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    if(leather[i]){
+      // Gloss itself is the wear amount: the hide branch maps .33-.46 to a
+      // polish that brightens contact patches and convex edges. fx stays 0
+      // so the spare channel cannot be read as weave or velvet.
+      const w=use.length?wear(x,y,z,edge?edge[i]:0,use):.22
+      detail.setY(i,.335+.115*w)
+      detail.setZ(i,0)
+    }else if(velvet(name,x,y,z,tint,i)){
+      detail.setY(i,.27)
+      detail.setZ(i,VELVET)
+    }else{
+      // Curtains hang finer than heavy upholstery; both are woven linen.
+      detail.setZ(i,folded[i]?.66:.46)
+    }
+  }
+}
 
 // One continuous displacement for the fabric, sewn-in edging and piping.
 // Move their normals by the inverse transpose of the local deformation,
@@ -79,9 +213,17 @@ function clearPalm(a,rootZ){
   }
 }
 
-// A few cushions have settled more than their neighbours. Pressure on
-// the upper centre displaces stuffing towards the flanks. Seat surfaces
-// and the approach to each RestSeat remain exactly where they were.
+// The throw pillows are what settles. Rest.swift's sofa seat is the anchor:
+// the pillow behind that spot takes most of the weight, the others only sag
+// in proportion to how near their seat is to it, so no sofa reads as uniformly
+// aged. Pressure on the upper centre displaces stuffing towards the flanks;
+// seat surfaces (y<.537) and the approach to every RestSeat stay where they
+// were.
+const restOnSofa={'Rain lounge':4.56,'Court lounge':12.58,'Sea suite':8.877}
+const settled=(x,rest)=>{
+  const d=x-rest
+  return .3+.7*exp(-1.6*d*d)
+}
 function cushion(centre,front,direction,used){
   const bias=sin(4.17*centre)
   return (x,y,z)=>{
@@ -107,10 +249,13 @@ function cushion(centre,front,direction,used){
 
 export function upholstery(scene){
   for(const [name,top,panels,phase,sofa] of [
-    ['Rain lounge',3.344,121*21,.41,[23.06,1,[1.981,.72],[2.382,1.04],[3.943,.46],[4.557,1.1]]],
+    // The four throw pillows; the sag weights come from RestSeat 5 at x=4.56.
+    ['Rain lounge',3.344,121*21,.41,[23.06,1,[1.981],[2.382],[3.943],[4.557]]],
     ['Tea room',2.957,75*16,2.17],
-    ['Court lounge',2.957,75*16,3.74,[-14,-1,[11.503,.75],[11.887,1],[13.22,.49],[13.698,.92]]],
-    ['Sea suite',2.977,75*16,5.8,[-13.72,-1,[8.339,.58],[9.617,.92]]],
+    // RestSeat 6 sits in the middle of the court sofa (x=12.58).
+    ['Court lounge',2.957,75*16,3.74,[-14,-1,[11.503],[11.887],[13.22],[13.698]]],
+    // RestSeat 8 perches beside the left pillow of the sea-suite daybed.
+    ['Sea suite',2.977,75*16,5.8,[-13.72,-1,[8.339],[9.617]]],
     ['海景餐厅',2.878,73*19,1.51],
     ['藏书室',2.878,73*19,3.52],
     ['花园客卧',2.878,73*19,5.04],
@@ -118,10 +263,11 @@ export function upholstery(scene){
     ['影音室',2.91,95*11,4.93]
   ]){
     const g=scene.getObjectByName(name).geometry,a=g.attributes
-    const {position:p,detail,uv}=a
+    const {position:p,detail,tint,uv}=a
     const wing=top<2.95,lounge=top>3
     const drape=curtain(wing,top,phase)
-    const forms=sofa?.slice(2).map(([x,w])=>[x,cushion(x,sofa[0],sofa[1],w)])
+    const forms=sofa?.slice(2).map(([x])=>[x,cushion(x,sofa[0],sofa[1],settled(x,restOnSofa[name]))])
+    const folded=new Uint8Array(p.count)
     let count=0
     for(let i=0;i<p.count;i++){
       const id=detail.getX(i)
@@ -132,12 +278,14 @@ export function upholstery(scene){
       if(fabric){
         displace(a,i,drape)
         if(!wing)uv.setXY(i,uv.getX(i)*(lounge?.485:2.13),uv.getY(i)*(lounge?.91:4.97))
+        folded[i]=1
         count++
       }else if(forms&&id===kind.cloth&&p.getY(i)>.537&&abs(z-sofa[0])<.72){
         for(const [cx,shift] of forms)if(abs(x-cx)<.344)displace(a,i,shift)
       }
     }
     if(count!==panels*2)throw Error(name+' · unexpected curtain mesh ('+count+' vertices)')
+    finishCloth(g,folded,name)
     if(name==='Tea room')clearPalm(a,-12.266)
     if(name==='Sea suite')clearPalm(a,-12.252)
     g.computeBoundingBox()

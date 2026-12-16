@@ -2,10 +2,43 @@
 //   mac/Sources/PresentationGate.swift mac/Tools/gate-check.swift -o .mac-build/gate-check
 // Uses private notification centers and plain NSObject senders. No window,
 // NSApplication, MTKView, display query, audio device, or pointer access.
+//
+// This is a CPU-only state-machine test. It proves that PresentationGate maps
+// recorded states and notification subsets to the expected running/stopped
+// transitions; it cannot prove how AppKit actually occludes, focuses, hides or
+// miniaturizes a real NSWindow. Real-window behaviour is checked separately by
+// the opt-in mac/Tools/window-check.swift on a foreground desktop session.
+// Exit codes: 0 all checks passed, 1 a precondition failed (crash/trap),
+// 2 invalid command line. `--help` prints this scope and usage.
 import AppKit
 
 @main @MainActor enum GateCheck {
     private typealias Snapshot = PresentationGate.Snapshot
+
+    private static let help = """
+    gate-check — CPU-only PresentationGate state-machine check
+
+    Usage: gate-check [--help]
+
+    Compile and run from storm-villa:
+      swiftc -O -swift-version 5 -target arm64-apple-macos14.0 \\
+        mac/Sources/PresentationGate.swift mac/Tools/gate-check.swift -o .mac-build/gate-check
+      .mac-build/gate-check
+
+    What it covers: 64 pending-event subsets x ready/not-ready x 128 state masks,
+    lifecycle ordering, key/focus/screen/Space transitions, teardown and shutdown
+    idempotence. It posts notifications through private NotificationCenters to
+    plain NSObject senders and never creates an NSApplication, window, MTKView,
+    display query, audio device or pointer access.
+
+    What it does NOT cover: real NSWindow occlusion, key-window changes, Dock
+    minimize/deminiaturize, NSApp hide/unhide, activation hand-off or foreground
+    restoration. Those are verified by the opt-in mac/Tools/window-check.swift
+    on a real foreground desktop session; do not read a gate-check pass as
+    evidence of real-window timing.
+
+    Exit codes: 0 success, 1 precondition failure (trap), 2 invalid arguments.
+    """
 
     private static func snapshot(_ mask: Int) -> Snapshot {
         Snapshot(active: mask & 1 == 0, hidden: mask & 2 != 0, key: mask & 4 == 0,
@@ -187,6 +220,16 @@ import AppKit
     }
 
     static func main() {
+        let options = Array(CommandLine.arguments.dropFirst())
+        if options.contains("--help") || options.contains("-h") {
+            print(help)
+            exit(0)
+        }
+        guard options.isEmpty else {
+            FileHandle.standardError.write(Data(
+                ("Unknown argument: " + options.joined(separator: " ") + "\nUsage: gate-check [--help]\n").utf8))
+            exit(2)
+        }
         precondition(NSApp == nil)
         let count = combinations()
         lifecycle()

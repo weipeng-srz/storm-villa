@@ -20,6 +20,9 @@ struct Response{
     float3 reflectance;
     float3 outgoing;
 };
+// Lightweight diffuse material for non-room hits (masonry, paving, plants,
+// posts). Family 2 room finishes use reflectedInterior instead, so indirect
+// bounce and reflection evaluate the same finishes, panels and emitters.
 inline Response estimateDiffuse(MeshVertex a,float3 pos,float3 n,constant Frame &f){
     uint group=a.family,code=a.code;
     float3 albedo=0;
@@ -32,63 +35,32 @@ inline Response estimateDiffuse(MeshVertex a,float3 pos,float3 n,constant Frame 
             bool opal=a.fx.x>1.5h;
             emission=(opal?float3(1,.372,.078)*3.95f:warmLED*3.21f)*f.climate.w;
         }
-    }else if(group==2){
-        // Approximate the large-scale finish before decoding, as in House.
-        // These are the means of the four finishes.png tiles after the
-        // corresponding material gains. Code 7 already holds the mean
-        // linear reflectance of this specific panel encoded by Gallery.js.
-        bool lounge=pos.z>18.58f&&pos.x<12.56f;
-        bool court=pos.z< -11.352f&&pos.x<15.665f;
-        float3 dye=float3(a.dye.rgb)/255.f;
-        if(code==0 || code==16){
-           bool natural=lounge||(court&&dye.b>=max(dye.r,dye.g));
-           dye*=natural?float3(.289,.183,.128):float3(.623,.497,.437);
-           if(code==16 && abs(n.y)<.6f){
-              float base=lounge?3.7f:(pos.y>4.3f?4.44f:.96f);
-              emission=warmLED*f.climate.w*(2.94f*exp(-abs(pos.y-base-float(a.fx.x))*84.f));
-           }
-        }else if(code==1)dye*=lounge?float3(.28,.27,.259):float3(.745,.725,.702);
-        else if(code==3||code==9)dye*=lounge?float3(.622,.574,.523):float3(.811,.819,.813);
-        else if(code==2||code==10||code==13){
-            float3 cloth=lounge||court?float3(.752,.678,.588):float3(.952,.936,.896);
-            dye*=code==2&&a.norm.w>.315h?mix(cloth,float3(.91f),.67f):cloth;
-        }
-        albedo=linearize(dye);
-        if(code==4 || code==19)albedo*=.04f;
-        if(code==6 || code==14 || code==15){
-            float fx=float(a.fx.x);
-            float power=code==6?(fx>0.f?2.45f*fx*fx:1.18f):1.1f;
-            emission=albedo*power*f.climate.w;
-            albedo*=code==6?.086f:.18f;
-        }
-        if(code==18){
-            emission=(.47f+.146f*sin(f.eye.w*.68f+pos.z))*float3(.71,.633,.548)*f.climate.w;
-            albedo=float3(.037,.038,.04);
-        }
     }else if(group==3)albedo=float3(.084,.091,.115);
     else if(group==4||group==5)albedo=float3(.026,.097,.036);
-    else if(group==10){albedo=float3(.028);if(code==1)emission=warmLED*f.climate.w*4.37f;}
+    else if(group==10){
+        // Match Pipeline's path post so the diffuser emits the same energy
+        // in the bounce as in the direct view.
+        albedo=code==1?float3(.836f,.472f,.152f):float3(.028f);
+        if(code==1)emission=warmLED*f.climate.w*5.73f;
+    }
     return {clamp(albedo,.005f,.836f),emission};
 }
-// Only a ray which actually reached a room finish can return light through
-// a window. The instance tree already tested the walls, mullions and leaves.
-// The clear panes themselves are excluded from that tree. Resolve a sliding
-// opening at the pane plane, and retain the two-interface loss elsewhere.
-inline float3 roomTransmission(float3 from,float3 p,float3 d,constant Frame &f){
-    float ci=abs(d.x);
-    if(p.z< -11.352f || (p.z>18.6f && p.x<12.56f)){
-        bool court=p.z< -11.352f;
-        float plane=court?-11.316f:18.636f;
-        if((from.z-plane)*(p.z-plane)>=0.f)return 1.f;
-        float t=(plane-from.z)/(p.z-from.z);
-        float2 q=mix(from.xy,p.xy,t);
-        float gap=court?1.025f*f.door.y:1.25f*f.door.x;
-        if((!court||q.y<3.963f)&&abs(q.x-(court?9.075f:6.2f))<gap)return 1.f;
-        ci=abs(d.z);
-    }else if(from.z>26.02f && p.z<26.02f)ci=abs(d.z);
-    else if(from.x>=15.665f || p.x<15.665f)return 1.f;
-    // Match Glazing's laminate. Individual drops are below this footprint.
-    return paneOptics(ci,0.f,true).transmission;
+// Every clear pane or open door gap the segment passes. A path that leaves
+// one room, crosses the terrace or court and enters another crosses two
+// banks; the old single-crossing test attenuated neither from an interior
+// origin and missed the second pane entirely. Panes are resolved by the
+// same estate banks as temporal history (Surfaces.glassPath).
+inline float3 glassTransmission(GlassPath panes,float3 d,constant Frame &f){
+    float3 t=1.f;
+    if(panes.z>0u){
+        float3 loss=paneOptics(abs(d.z),0.f,true).transmission;
+        for(uint i=0u;i<panes.z;i++)t*=loss;
+    }
+    if(panes.x>0u){
+        float3 loss=paneOptics(abs(d.x),0.f,true).transmission;
+        for(uint i=0u;i<panes.x;i++)t*=loss;
+    }
+    return t;
 }
 // Float32 throughout, including the hit distance and post-shadow lamp sum.
 // Lighting is evaluated in the original order before the per-ray HDR clamp.
@@ -106,7 +78,9 @@ inline float bounceAccess(float t){
 }
 inline float4 boundedBounce(float3 flux,float freeSpace){
     float peak=max(flux.x,max(flux.y,flux.z));
-    return float4(max(.0f,flux)*min(1.f,1.384f/max(.01f,peak)),freeSpace);
+    // Full daylight and lightning push the blue sky above the old 1.384
+    // ceiling (zenith ~1.6); keep the HDR bounce intact. Storage is float32.
+    return float4(max(.0f,flux)*min(1.f,1.90f/max(.01f,peak)),freeSpace);
 }
 inline float4 relightBounce(float3 origin,float3 dir,StaticBounce sample,constant Frame &f){
     float t=sample.normalDistance.w;
@@ -116,8 +90,8 @@ inline float4 relightBounce(float3 origin,float3 dir,StaticBounce sample,constan
     return boundedBounce(sample.reflectanceLamp.xyz*bounced,bounceAccess(t));
 }
 inline float4 indirectRay(float3 origin,float3 dir,float2 sequence,instance_acceleration_structure tree,
-                           thread const Geometry &scene,constant Frame &f,bool deep,
-                           uint volume,thread StaticBounce &save){
+                           thread const Geometry &scene,constant Frame &f,thread const Horizon &env,
+                           bool deep,uint volume,thread StaticBounce &save){
     save.normalDistance.w=0.f;
     float3 flux=0.f,weight=1.f;
     float freeSpace=1.f;
@@ -126,29 +100,79 @@ inline float4 indirectRay(float3 origin,float3 dir,float2 sequence,instance_acce
         intersector<triangle_data,instancing> test;
         test.assume_geometry_type(geometry_type::triangle);
         auto hit=test.intersect(r,tree,0xffu);
-        if(hit.type==intersection_type::none){
-            flux+=weight*skyIrradiance(dir,f);
+        // A genuine leaf hole lets the same ray continue to what is behind
+        // it, through the same opening test as the reflection and the direct
+        // shadow. Stems, walls and a second solid leaf stay opaque, so an
+        // indirect shadow now has the same holes as the lamp shadow.
+        bool escaped=false;
+        if(hit.type!=intersection_type::none){
+            for(uint layer=0u;layer<5u;layer++){
+                uint p0=hit.instance_id;
+                uint i0=scene.rigs[p0].index.x+3u*hit.primitive_id;
+                MeshVertex a0=scene.v[scene.ix[i0]],b0=scene.v[scene.ix[i0+1]],c0=scene.v[scene.ix[i0+2]];
+                float2 bc0=hit.triangle_barycentric_coord;
+                float2 st0=(1.f-bc0.x-bc0.y)*a0.uv+bc0.x*b0.uv+bc0.y*c0.uv;
+                float3 bary0=float3(1.f-bc0.x-bc0.y,bc0.x,bc0.y);
+                // One shared opening test with the reflection and direct
+                // shadow: split holes, age tears, dormant alpha sheets and
+                // family-5 canopy mottling. reflectedHitGap lives in Light.
+                if(layer==4u || !reflectedHitGap(a0,b0,c0,bary0,st0,origin+dir*hit.distance,
+                                                  p0,i0,-dir,scene,env))break;
+                r.min_distance=hit.distance+.00043f;
+                hit=test.intersect(r,tree,0xffu);
+                if(hit.type==intersection_type::none){escaped=true;break;}
+            }
+        }
+        if(hit.type==intersection_type::none || escaped){
+            // A sky path can leave a room through glass; account for every
+            // pane or open door gap along the full segment.
+            float3 beyond=origin+dir*r.max_distance;
+            flux+=weight*skyIrradiance(dir,f)*
+                glassTransmission(glassPath(origin,beyond,f),dir,f);
             break;
         }
         float3 p=origin+dir*hit.distance;
         if(bounce==0)freeSpace=bounceAccess(hit.distance);
         uint part=hit.instance_id;
         uint index=scene.rigs[part].index.x+3*hit.primitive_id;
-        MeshVertex a=scene.v[scene.ix[index]];
-        float3 normal=float3(a.norm.xyz);
-        if(a.family==2 && f.lens.y>1.5f && (a.code==2||a.code==5||a.code==10||a.code==14||a.code==15)){
-            float2 uv=hit.triangle_barycentric_coord;
-            float3 b=float3(scene.v[scene.ix[index+1]].norm.xyz);
-            float3 c=float3(scene.v[scene.ix[index+2]].norm.xyz);
-            normal+=uv.x*(b-normal)+uv.y*(c-normal);
+        MeshVertex a=scene.v[scene.ix[index]],b=scene.v[scene.ix[index+1]],c=scene.v[scene.ix[index+2]];
+        float2 bc=hit.triangle_barycentric_coord;
+        float2 st=(1.f-bc.x-bc.y)*a.uv+bc.x*b.uv+bc.y*c.uv;
+        // Interpolate the shading normal over the triangle, as secondary
+        // does. Dynamic vegetation uses the wind normals on all vertices.
+        float3 normal=(1.f-bc.x-bc.y)*float3(a.norm.xyz)+bc.x*float3(b.norm.xyz)+bc.y*float3(c.norm.xyz);
+        float3 n=safeUnit((scene.rigs[part].matrix*float4(normal,0.f)).xyz);
+        if(scene.rigs[part].index.y!=0){
+            n=(1.f-bc.x-bc.y)*branchNormal(scene.wind[scene.ix[index]].normal)+
+              bc.x*branchNormal(scene.wind[scene.ix[index+1]].normal)+
+              bc.y*branchNormal(scene.wind[scene.ix[index+2]].normal);
+            n=safeUnit(n);
         }
-        float3 n=faceViewer(safeUnit((scene.rigs[part].matrix*float4(normal,0.f)).xyz),-dir);
-        if(scene.rigs[part].index.y!=0)n=faceViewer(branchNormal(scene.wind[scene.ix[index]].normal),-dir);
-        Response surface=estimateDiffuse(a,p,n,f);
+        n=faceViewer(n,-dir);
+        // Interior finishes use the same material function as reflection, so
+        // the indirect colour and brightness agree with the reflected room.
+        Response surface;
+        if(a.family==2u){
+            float fx=float(a.fx.x),gloss=float(a.norm.w);
+            float lod=clamp(log2(max(1.f,(distance(f.eye.xyz,origin)+hit.distance)*963.f*f.viewport.w)),0.f,5.f);
+            float3 add=0.f;
+            float3 albedo=reflectedInterior(linearize(float3(a.dye.rgb)/255.f),a.code,st,p,n,
+                                            fx,gloss,lod,add,f,env,origin,dir,false,false);
+            // Kitchen code 21's spare channel is flour coverage, not an
+            // emitter; lift the painted dye toward the floured crust.
+            if(a.code==21u)albedo=mix(albedo,linearize(float3(.944f,.863f,.714f)),.5f*saturate(fx));
+            surface={clamp(albedo,.005f,.836f),add};
+        }else surface=estimateDiffuse(a,p,n,f);
         float inside=indoorAt(p);
+        GlassPath panes=glassPath(origin,p,f);
+        // Interior-crossing paths count as window paths only from q2 so the
+        // low tier keeps its old lamp/shadow budget while still attenuating
+        // the panes it crosses below.
         bool window=bounce==0 && a.family==2 && inside>.5f &&
-            (indoorAt(origin)<.5f || origin.z>26.02f);
-        if(window)weight*=roomTransmission(origin,p,dir,f);
+            (indoorAt(origin)<.5f || origin.z>26.02f || ((panes.z+panes.x)>0u && f.lens.y>1.5f));
+        // Attenuate by every pane crossed on the segment, in either
+        // direction and across any number of rooms.
+        weight*=glassTransmission(panes,dir,f);
         float3 throughput=weight*surface.reflectance;
         float energy=max(throughput.r,max(throughput.g,throughput.b));
         // Spend a second ray on visible, reflective room finishes behind
@@ -217,6 +241,32 @@ inline float4 indirectRay(float3 origin,float3 dir,float2 sequence,instance_acce
     }
     return boundedBounce(flux,freeSpace);
 }
+// Local change in the light transport around a pixel. A stable wall or
+// floor keeps one sample; silhouettes, normal creases, material boundaries,
+// wind-driven foliage and the two sliding doors keep the full count. The
+// decision only reads the static G-buffer and door state, so it is constant
+// across the cache fill and reuse frames of a still camera.
+inline float indirectChange(uint2 id,float3 p,float3 n,uint family,float distance,
+    texture2d<half,access::read> normals,texture2d<half,access::read> properties,
+    depth2d<float,access::read> depth,constant Frame &f){
+    float change=(family==4u||family==5u)?.62f:0.f;
+    int2 lim=int2(f.viewport.xy)-1;
+    for(uint k=0u;k<4u;k++){
+        int2 o=k==0u?int2(2,0):k==1u?int2(-2,0):k==2u?int2(0,2):int2(0,-2);
+        uint2 q=uint2(clamp(int2(id)+o,int2(0),lim));
+        float z2=depth.read(q);
+        if(z2<=0.f){change=1.f;continue;}
+        float3 p2=reconstruct((float2(q)+.5f)*f.viewport.zw,z2,f.invViewProj);
+        change=max(change,smoothstep(.03f,.11f,length(p2-p)/max(.08f,distance)));
+        float3 n2=safeUnit(float3(normals.read(q).xyz));
+        change=max(change,1.f-smoothstep(.72f,.985f,dot(n,n2)));
+        if(abs(float(properties.read(q).z)-float(family)/255.f)>.002f)change=1.f;
+    }
+    float2 opening=doorCrossing(f.eye.xyz,p,f);
+    float transit=max(opening.x*doorTransit(f.door.x),opening.y*doorTransit(f.door.y));
+    if(opening.x+opening.y>0.f)change=max(change,.48f+.34f*transit);
+    return saturate(change);
+}
 // buffer(8) is an array of viewport-sized uint4 planes. Plane zero holds
 // the exact depth and G-buffer normal bits plus a valid bit per direction.
 // Each direction owns two more planes. Q1 = 3 planes, Q2 = 5 planes.
@@ -230,6 +280,10 @@ kernel void gatherLight(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buf
    texture2d<half,access::read> properties [[texture(3)]],
    depth2d<float,access::read> depth [[texture(4)]],
    texture2d<half,access::write> result [[texture(5)]],
+   texture2d<float> pano [[texture(6)]],texture2d<float> shore [[texture(7)]],texture2d<float> sea [[texture(8)]],
+   texture3d<float> sky [[texture(11)]],
+   texture2d<float> boards [[texture(13)]],texture2d<float> slate [[texture(14)]],
+   texture2d<float> foliage [[texture(15)]],texture2d<float> gallery [[texture(16)]],
    uint2 id [[thread_position_in_grid]]) {
     bool caching=f.air.w>=0.f && f.optics.w<.5f && (f.lens.y==1.f || f.lens.y==2.f);
     uint pixel=id.y*uint(f.viewport.x)+id.x;
@@ -250,9 +304,20 @@ kernel void gatherLight(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buf
     if(distance>71.f){
         result.write(half4(0,0,0,-1),id);return;
     }
+    Horizon env={pano,shore,sea,sky,boards,slate,foliage,gallery};
     Geometry scene={pts,indices,rigs,bulbs,cells,wind};
     bool deep=f.lens.y>2.5f&&distance<32.f;
-    int count=deep?4:((f.lens.y>1.5f && distance<29.f)?2:1);
+    uint base=deep?4u:((f.lens.y>1.5f && distance<29.f)?2u:1u);
+    uint count=base;
+    // Allocate the ray budget by local variance: stable walls fall to one
+    // sample, edges, foliage and moving doors keep the high count. Only the
+    // indirect tiers (q>=2; q1 stays one sample) pay for the extra probes,
+    // and the cache layout still owns at most two directions at q2.
+    if(f.lens.y>1.5f){
+        float change=indirectChange(id,p,n,family,distance,normals,properties,depth,f);
+        if(deep)count=change>.55f?4u:(change>.16f?3u:2u);
+        else if(base==2u)count=caching?(change>.16f?2u:1u):(change>.55f?3u:(change>.16f?2u:1u));
+    }
     // Interleave radius and azimuth across the diffuse filter footprint.
     // Slight jitter keeps thin mullions from lining up with the pattern.
     float2 px=float2(id);
@@ -276,7 +341,7 @@ kernel void gatherLight(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buf
         if(all(saved.xyz==key.xyz))key.w=saved.w;
     }
     uint previous=key.w;
-    for(int j=0;j<count;j++){
+    for(uint j=0u;j<count;j++){
         float2 xi=fract(sample+float2(1.f/float(count),.61803399f)*float(j));
         float3 dir=hemiDirection(n,xi);
         uint bit=1u<<uint(j);
@@ -287,7 +352,7 @@ kernel void gatherLight(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buf
             record.reflectanceLamp=as_type<float4>(bounceCache[index+plane]);
             total+=relightBounce(origin,dir,record,f);
         }else{
-            total+=indirectRay(origin,dir,xi,tree,scene,f,deep,volume,record);
+            total+=indirectRay(origin,dir,xi,tree,scene,f,env,deep,volume,record);
             if(record.normalDistance.w>0.f){
                 bounceCache[index]=as_type<uint4>(record.normalDistance);
                 bounceCache[index+plane]=as_type<uint4>(record.reflectanceLamp);

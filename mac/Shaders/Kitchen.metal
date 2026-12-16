@@ -1,5 +1,10 @@
 // Finish codes 21–25 are used only by the two breakfast scenes. Scales
 // below are cycles per metre. Drop the smallest detail at distance.
+// None of these finishes emits. Family 2 has one spare finish channel
+// (VertexOut::fx.x, from detail.z / finish()'s fifth argument): emitter
+// code 6 keeps reading it as intensity in House/Transport, while code 21
+// reads the same slot as flour coverage in 0..1 and codes 22–25 ignore it.
+// Kitchen.js writes that coverage; for code 21 it is never emission.
 inline float kitchenPores(float2 st,float density){
     // Domain warp and two rotated fields keep pores from falling into rows.
     float2 q=st*density;
@@ -25,10 +30,14 @@ inline void finishKitchen(thread Surface &s,VertexOut i){
     float height=0.f;
     if(i.code==21u){
         // Freshly opened scores carry less flour than the raised skin.
+        // fx.x is the per-vertex coverage written by Kitchen.js: the raised
+        // top crust is floured, the bottom that sat on the stone is bare,
+        // and the torn edge of each cut keeps a reduced amount.
+        float coverage=saturate(i.fx.x);
         float toast=roomCrumb(uv,29.f)+.52f*roomCrumb(uv,71.f);
         float blister=roomCrumb(uv,151.f),dust=roomCrumb(uv,471.f);
-        float flour=smoothstep(-.135f,.372f,toast+.43f*blister+.61f*dust)*saturate(i.fx.x);
         float crack=1.f-smoothstep(.017f,.088f+fwidth(blister),abs(blister+.45f*toast));
+        float flour=smoothstep(-.135f,.372f,toast+.43f*blister+.61f*dust)*coverage*(1.f-.55f*crack);
         dye*=1.f+.31f*toast+.24f*blister+.27f*dust-.143f*crack;
         dye=mix(dye,float3(.944f,.863f,.714f),.66f*flour);
         height=.00154f*toast+.00079f*blister+.00033f*dust-.00047f*crack;

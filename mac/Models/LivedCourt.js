@@ -1,6 +1,5 @@
-import { finish } from '../Scene/interiorModel.js'
 import { c } from '../Scene/socialWingObjects.js'
-import { sin,cos,PI,tau,abs,paper,glaze,ink,rust,cream,flax,petrol,within,disk,dish,drape,trace,spectacles } from './LivedObjects.js'
+import { sin,cos,PI,tau,abs,bell,paper,glaze,ink,rust,cream,flax,petrol,within,disk,dish,drape,trace,spectacles,coaster,leather } from './LivedObjects.js'
 
 // A small print of the estuary lives on the curved paper of the open folio.
 // Every patch and text line uses the same tessellation as the page below.
@@ -8,11 +7,18 @@ function folio(m){
   m.box(0,.003,0,.51,.006,.326,petrol,.002)
   m.box(0,.007,0,.011,.008,.325,petrol,.003)
   for(const side of [-1,1]){
+    // The right-hand (text) page is the one being read: it lies flat under
+    // the reader's hand and only the far corner lifts. The left-hand plate
+    // was turned earlier and keeps a longer fore-edge curl plus a soft
+    // dog-ear near the reader (t=0 is the sofa side).
     const page=(s,t,dh=0)=>{
       const x=.003+.243*s
       const crease=.017*(1-Math.exp(-9*s))*(1-.65*s)
-      const curl=.009*(s**6)*(t**4)+.002*sin(3.47*s+t)
-      return [side*x,.015+crease+curl+(side===1?.005*s:0)+dh,.156-.312*t]
+      const curl=side===1
+        ? .0075*(s**6)*(t**4)+.0014*sin(3.47*s+t)
+        : .017*(s**5)*(.42+.58*t*t)+.0019*sin(3.47*s+t)+
+          .007*bell((s-.93)/.09)*bell((t-.11)/.15)
+      return [side*x,.015+crease+curl+(side===1?.003*s:0)+dh,.156-.312*t]
     }
     m.sheet(32,12,(s,t)=>page(s,t),cream)
     for(const end of [0,1]){
@@ -66,7 +72,7 @@ function citrus(m){
   }
   // Spiral of hand-torn peel on the side of the timber table.
   m.group(9.299,.785,22.013,.45,()=>{
-    for(const [dy,mat] of [[.001,pith],[.0032,glaze('ba5c1d')]])m.sheet(39,5,(s,t)=>{
+    for(const [dy,mat] of [[.0002,pith],[.0024,glaze('ba5c1d')]])m.sheet(39,5,(s,t)=>{
       const a=s*6.921,r=.017+s*.055+.017*(t-.5)+.0019*sin(26*s)
       return [r*cos(a),dy+.018*s**5+.004*(1+sin(13*s+t))+.009*(t-.5)**2,r*sin(a)]
     },mat)
@@ -76,15 +82,16 @@ function citrus(m){
 export function lounge(m,move){
   const top=.4365
   move([4.162,.437,21.729],[4.202,top,21.612],.263,within(.201,.105,.161))
-  move([3.725,.438,21.61],[3.783,top,22.019],-.757,within(.105,.087,.1))
+  // The cup was set down on bare stone once (the ring at 3.726,21.581), then
+  // moved onto a coaster; it rides 3 mm up on the cork.
+  move([3.725,.438,21.61],[3.783,top+.003,22.019],-.757,within(.105,.087,.1))
+  coaster(m,3.783,top,22.019,.104,'a97d53',true)
   m.group(4.252,top,22.021,-.196,()=>folio(m))
   spectacles(m,4.196,top+.09945,21.615,.063)
   trace(m,3.726,top,21.581,.061,'927b62')
-  for(const [x,z,a] of [[3.486,22.067,.36],[3.545,22.042,2.211],[3.207,21.858,-.35]]){
-    m.group(x,top,z,a,()=>{
-      m.sheet(6,7,(s,t)=>[(s-.5)*(.006+.014*sin(PI*t)),.0004+.006*(s-.5)**2+.005*t*t,.033*t],cream)
-    })
-  }
+  // A second coaster waits on the reading side, where the armchair guest
+  // sets a cup; it stays clear of the vase foot and the old ring.
+  coaster(m,3.10,top,21.66,.104,'b08a5e',false)
   // One chair was turned as the diner left the table.
   move([8.737,-.01,22.733],[8.728,-.01,22.785],-.192,within(.323,.922,.304))
   citrus(m)
@@ -93,7 +100,8 @@ export function lounge(m,move){
 // The unstructured leather sides taper to an uneven, open mouth. Handle
 // anchors follow the edge, as do the seams along the two side gussets.
 function carryall(m){
-  const hide=finish('cloth','415b58',1.42,.39),tan=finish('cloth','a76338',1.47,.382)
+  const hide=leather('415b58',1.42,.35),tan=leather('a76338',1.47,.36)
+  const grip=leather('8b532f',1.47,.45),scuff=leather('4a5f5b',1.42,.34)
   const side=(s,t)=>{
     const a=tau*s,u=Math.sign(cos(a))*abs(cos(a))**.47,v=Math.sign(sin(a))*abs(sin(a))**.61
     const crease=.007*sin(3*a+5*t)+.005*sin(a*8-4*t)
@@ -101,7 +109,7 @@ function carryall(m){
     return [u*(.182+t*.024)+.016*t*t,y,v*(.08+.006*sin(PI*t)-.021*t*t+crease)+.011*t*t*u]
   }
   m.sheet(64,14,side,hide,(s,t)=>[1.07*s,.24*t])
-  m.box(0,.004,0,.331,.009,.142,hide,.004)
+  m.box(0,.004,0,.331,.009,.142,scuff,.004)
   m.path(Array.from({length:56},(_,i)=>side(i/56,1)),.0043,tan,true,64,6)
   m.path(Array.from({length:56},(_,i)=>side(i/56,.021)),.004,tan,true,64,5)
   for(const q of [0,.5]){
@@ -113,8 +121,13 @@ function carryall(m){
       m.box(pt[0],pt[1]-.023,pt[2],.021,.088,.013,tan,.005)
       m.ball(...pt,.007,.007,.009,c.brass,0,10)
     }
-    m.path([a,[a[0]+.008,.321,sign*.069],[.044,.409,sign*.052],
-      [b[0]+.012,.336,sign*.054],b],.009,tan,false,26,8)
+    const path=[a,[a[0]+.008,.321,sign*.069],[.044,.409,sign*.052],
+      [b[0]+.012,.336,sign*.054],b]
+    m.path(path,.009,tan,false,26,8)
+    // Hands close around the crown of the handle: only that run takes the
+    // patina; the legs, anchors and the rest of the hide stay matte.
+    const mid=(u,v)=>[(u[0]+v[0])*.5,(u[1]+v[1])*.5,(u[2]+v[2])*.5]
+    m.path([mid(path[0],path[1]),path[2],mid(path[3],path[4])],.0096,grip,false,16,8)
   }
   m.box(.068,.192,.006,.17,.111,.028,c.pulp,.003,[0,.022,-.15])
   m.box(.069,.193,.006,.174,.114,.021,rust,.003,[0,.022,-.15])
@@ -127,6 +140,14 @@ function correspondence(m){
       m.box(-.078,.00236,-.038,.029,.00072,.024,rust)
       for(let i=0;i<4;i++)m.box(.016,.00237,-.009+i*.008,.082-i*.011,.00074,.0019,ink)
       m.box(.088,.00235,.037,.016,.0007,.005,ink)
+      if(tone===cream){
+        // The reader lifted the near corner of the top sheet; the address
+        // and stamp stay flat where they were written.
+        m.sheet(6,6,(s,t)=>{
+          const ex=(1-s)*.042,ez=(1-t)*.036
+          return [.106-ex,.00212+.0034*s*s*t*t,-.061+ez]
+        },cream)
+      }
     })
   }
   m.group(.212,0,.031,-.67,()=>{
@@ -168,7 +189,9 @@ export function teaRoom(m,move,{position,detail,tint}){
       tint.setXYZ(i,.526,.635,.569)
   }
   const x=3.192+.239*cos(.08)-.083*sin(.08),z=-18.055-.239*sin(.08)-.083*cos(.08)
-  move([x,.717,z],[3.718,.67,-17.907],0,within(.08,.074,.08))
+  // The cup taken off the tray now rests on its coaster on the table.
+  coaster(m,3.724,.67,-17.893,.094,'a97d53',true)
+  move([x,.717,z],[3.724,.673,-17.893],0,within(.08,.074,.08))
   trace(m,3.732,.67,-18.071,.048,'764724')
   drape(m,2.615,.67,-17.628,.305,.361,.209,.043,petrol,flax,-.088)
   // Open, lacquered tea caddy. The inner lip and loose curls remain visible

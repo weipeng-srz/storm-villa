@@ -95,7 +95,7 @@ private struct Options {
         level = try integer("LEVEL", 2, 0...3)
         scale = Float(try number("SCALE", 1, 0.5...1))
         warmupSeconds = try number("WARMUP", 2, 0...600)
-        rain = Float(try number("RAIN", 1, 0...4))
+        rain = Float(try number("RAIN", 1, 0...2))
         wind = Float(try number("WIND", 0.92, 0...4))
         daylight = Float(try number("DAYLIGHT", 1, 0...4))
         light = Float(try number("LIGHT", 1, 0...4))
@@ -106,24 +106,28 @@ private struct Options {
         headBob = try integer("HEADBOB", 1, 0...1) == 1
         expected = env["EXPECTED_BUILD"]
 
+        // Walk durations are Float; allow a millisecond of textual rounding
+        // so env values such as TO=90.2 match the 90.199997 s route end.
         let routeTotal = Double(Walk.duration(for: route))
-        let fromValue = try number("FROM", 0, 0...routeTotal)
+        let epsilon = 0.001
+        let fromRaw = try number("FROM", 0, 0...(routeTotal + epsilon))
+        let fromValue = min(fromRaw, routeTotal)
         var toValue: Double
         if let raw = env["TO"], !raw.isEmpty {
-            toValue = try number("TO", routeTotal, 0...routeTotal)
+            toValue = try number("TO", routeTotal, 0...(routeTotal + epsilon))
         } else if let raw = env["DURATION"], !raw.isEmpty {
-            let duration = try number("DURATION", routeTotal, 0.001...routeTotal)
+            let duration = try number("DURATION", routeTotal, 0.001...(routeTotal + epsilon))
             toValue = fromValue + duration
         } else {
             toValue = routeTotal
         }
-        guard toValue > fromValue + 1e-6, toValue <= routeTotal + 1e-6 else {
+        guard toValue > fromValue + 1e-6, toValue <= routeTotal + epsilon else {
             throw Failure("Invalid route window FROM=\(fromValue) TO=\(toValue) (route is \(routeTotal) s)")
         }
         from = fromValue
         to = min(toValue, routeTotal)
         let first = Int((from * Double(fps)).rounded())
-        let last = Int((to * Double(fps)).rounded())
+        let last = min(Int((to * Double(fps)).rounded()), Int((routeTotal * Double(fps)).rounded()))
         guard last > first else { throw Failure("Route window is shorter than one frame") }
         firstFrame = first
         lastFrame = last
@@ -713,7 +717,7 @@ private struct SegmentRow {
         - 1% Low：最慢 `ceil(N/100)` 帧平均耗时换算 FPS，样本少于 100 帧记为未测量。分位数采用最近秩。
         - GPU：该帧命令缓冲区 `gpuEndTime - gpuStartTime`，含全部阶段；绘制列为 `draw` 调用开始至返回。
         - 离线同步测量不含窗口呈现、垂直同步、界面与音频。目标 FPS 同时决定模拟步长与帧预算。
-        - 预热在首个测量位姿重复同步绘制（不计入统计）；`FROM>0` 时先无渲染模拟前置路线。
+        - 预热在首个测量位姿重复同步绘制（不计入统计）；`FROM>0` 时先无渲染模拟前置路线，渲染历史从首测量帧重新累积，跨段对照建议整段或全路线运行。
 
         """
 

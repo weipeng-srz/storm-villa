@@ -7,8 +7,16 @@ import { suites } from '../Scene/plan.js'
 
 const tau=2*PI, {sin,cos,abs,sqrt,pow}=Math
 const island=.933, board=.977, table=.758, cx=18.232
-const food=(id,rgb,gloss=.2)=>({...finish('porcelain',rgb,1,gloss),id})
-const crust=food(21,'b36a32'),crumb=food(22,'efd6a2')
+// Family-2 finishes carry one spare parameter, detail.z -> fx.x. Emitter
+// code 6 reads it as intensity, and other finishes use the same slot for
+// their own material value (e.g. cloth weave fineness). The two breakfast
+// scenes have no emitters, so code 21 (bread crust) reads it as flour
+// coverage in 0..1. `food`'s fourth argument names that value and stores it
+// in finish()'s intensity slot; the emitter meaning is left untouched.
+const crustFlour=1, cutFlour=.28, crumbFlour=.16
+const food=(id,rgb,gloss=.2,flour=0)=>({...finish('porcelain',rgb,1,gloss,flour),id})
+const crust=food(21,'b36a32',.2,crustFlour),crumb=food(22,'efd6a2')
+const crustCrumb=food(21,'b36a32',.2,crumbFlour)
 const clay=food(25,'ddd5bd',.52),mist=food(25,'97aca5',.59),teal=food(25,'446867',.63)
 const flax=finish('cloth','d7c8aa',1.56,.14),indigo=finish('cloth','486464',1.64,.12)
 const jam=finish('tea','7a2630',1,.48)
@@ -128,7 +136,9 @@ function loaf(m){
     const {y,split,lip}=dough(a,z)
     const bake=.77+.19*bell((y-.084)*24)+.06*sin(a*5+34*z)-.27*lip
     for(let k=0;k<3;k++)m.tint[i*3+k]=crust.rgb[k]*bake+split*[.29,.34,.26][k]
-    m.detail[i*3+2]=Math.max(0,cos(a))*(1-.94*split)
+    // Flour settles on the raised top crust, is scraped away in the opened
+    // scores, and the bottom that sat on the hot stone stays bare.
+    m.detail[i*3+2]=crustFlour*Math.max(0,cos(a))*(1-.94*split)
   }
   cutFace(m,cut,1)
 }
@@ -145,10 +155,16 @@ function cutFace(m,z,seed){
     const width=t*(.9+.13*cos(117*v.x)+.23*sin(373*v.y+93*v.x))
     return [v.x*(1-.033*width),v.y*(1-.051*width)+.0032*width,z]
   }
-  const band=m.xyz.length
-  m.sheet(72,2,(u,t)=>edge(Math.round(u*72),t),food(21,'ac632c'),(u,t)=>[u*.64,z+t*.003])
-  for(let j=band+2*73*3;j<m.xyz.length;j+=3){
-    m.tint[j]=.859;m.tint[j+1]=.618;m.tint[j+2]=.347
+  const band=m.xyz.length/3
+  m.sheet(72,2,(u,t)=>edge(Math.round(u*72),t),food(21,'ac632c',.2,cutFlour),(u,t)=>[u*.64,z+t*.003])
+  for(let i=band;i<m.xyz.length/3;i++){
+    const q=i-band,a=((q%73)/72-.5)*tau,t=Math.floor(q/73)/2
+    // The outer rim is the floured skin; the torn lip just inside the cut
+    // only carries what the knife dragged through.
+    m.detail[i*3+2]=Math.max(0,cos(a))*((1-t)*crustFlour+t*cutFlour)
+    if(t===1){
+      m.tint[i*3]=.859;m.tint[i*3+1]=.618;m.tint[i*3+2]=.347
+    }
   }
   const rim=outline.map((_,j)=>new T.Vector2(...edge(j,1)))
   const cavities=[],centres=[]
@@ -193,7 +209,13 @@ function cutFace(m,z,seed){
 function slice(m,x,y,z,yaw,seed){
   const end=.061+.021*seed,h=.019
   m.group(x,y-end+h,z,[-PI/2,yaw,0],()=>{
+    const start=m.xyz.length/3
     m.sheet(72,2,(u,v)=>profile((u-.5)*tau,end-h+h*v),crust,(u,v)=>[u*.64,h*v])
+    for(let i=start;i<m.xyz.length/3;i++){
+      const a=((i-start)%73/72-.5)*tau
+      // A slice keeps the top-weighted flour of the loaf it came from.
+      m.detail[i*3+2]=crustFlour*Math.max(0,cos(a))
+    }
     cutFace(m,end,seed+1)
     m.sheet(72,1,(u,t)=>{
       const [x,y]=profile((.5-u)*tau,end-h)
@@ -205,7 +227,7 @@ function crumbs(m,x,y,z,w,d,n){
   for(let j=0;j<n;j++){
     const r=.00081+.0031*m.random()**2
     const a=x+(m.random()-.5)*w,b=z+(m.random()-.5)*d
-    m.ball(a,y+r*.4,b,r,r*.66,r*1.27,j%3?crumb:crust,[.12,m.random()*PI,.17],6)
+    m.ball(a,y+r*.4,b,r,r*.66,r*1.27,j%3?crumb:crustCrumb,[.12,m.random()*PI,.17],6)
   }
 }
 function breadBoard(m){
@@ -320,18 +342,23 @@ function fruitBowl(m){
 // The tea towel runs over the radiused lip of the island. The two yarn
 // stripes and rolled side hems use the same fold profile as the linen.
 function towel(m){
+  // The island top slab is .933 high with a .012 radius on its east edge,
+  // centred at (19.053, .921). The cloth wraps that corner 3 mm outside,
+  // rests on the top, and only folds upward from there.
+  const lipX=19.053, lipY=island-.012
   const at=(u,v)=>{
     const ripple=.011*(sin(u*18+.62*v)+.37*cos(43*u+v*5)+.16*sin(89*u))
+    const fold=Math.max(0,ripple)
     const drop=.246+.064*(u-.5)
-    const top=19.046
+    const top=lipX
     const z=-.788+(u-.5)*.292+.018*sin(v*3.7)+.01*v
-    if(v<.5)return [top+(v-.5)*(.534+.091*u),island+.014+ripple*.68,z]
+    if(v<.5)return [top+(v-.5)*(.534+.091*u),island+.003+fold*.68,z]
     if(v<.58){
-      const a=(v-.5)/.08*PI/2,r=.033+ripple*.68
-      return [top+r*sin(a),island-.019+r*cos(a),z]
+      const a=(v-.5)/.08*PI/2,r=.015+fold*.68
+      return [top+r*sin(a),lipY+r*cos(a),z]
     }
     const t=(v-.58)/.42
-    return [top+.033+ripple*(.68+t)+.025*t,island-.019-t*drop,z+.021*t*t*sin(6*u)]
+    return [top+.015+fold*(.68+t*.4)+.025*t,lipY-t*drop,z+.021*t*t*sin(6*u)]
   }
   for(const [a,b,n,mat] of [[0,.047,3,flax],[.047,.075,2,indigo],[.075,.092,2,flax],[.092,.18,4,indigo],[.18,1,35,flax]]){
     m.sheet(n,50,(u,v)=>at(a+(b-a)*u,v),mat,(u,v)=>[(a+(b-a)*u)*.302,v*.591])

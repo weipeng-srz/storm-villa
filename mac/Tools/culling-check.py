@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Compare two existing StillView captures without loading an app or a GPU.
+"""Compare two settled stop-filter captures without loading an app or a GPU.
 
-    python3 -B mac/Tools/culling-check.py mac/Proof/cr-<build>
+    bash mac/Tools/culling-capture.sh                 # 24 default views
+    bash mac/Tools/culling-capture.sh --lenses        # 26 lenses views
+    python3 -B mac/Tools/culling-check.py mac/Proof/cr-<build> [--views lenses]
+
 Requires Python 3.9+, NumPy and Pillow. Reads build.json, allObjects/ and
-filtered/ plus their sibling .log files. Only writes to <build>/culling/.
+filtered/ plus their sibling .log files, both generated with PROFILE=1 by a
+signed build. `--no-still` is not needed: the A group sets CAPE_NO_STILL=1 and
+the B group sets CAPE_NO_STILL=0 (a missing value means the default 0). Every
+view needs at least 0.4 s of settled time ((N-1)*min(0.1,DT) >= 0.4) so
+StillView's settleTime is reached. Only writes to <build>/culling/.
 Exit 2 means invalid evidence. --strict also exits 1 on any report warning.
 """
 import argparse
@@ -29,6 +36,13 @@ except ImportError:
 PAIR = ("allObjects", "filtered")
 FIELDS = ("draw", "triangles", "particles", "refit")
 DEFAULT_VIEWS = [str(i) for i in range(1, 21)] + "poolRake insideSea approach entrySea".split()
+# The 26 standard daylight lenses (20 places + 6 extra sets) used by
+# `review.sh lenses`; `--views lenses` selects this set. The default capture
+# set above is 24 views, so a 26-view capture must pass --views lenses (or the
+# explicit names) or the exact-set check fails with a clear message.
+LENSES_VIEWS = ("1 2 3 4 6 9 20 19 approach courtGlass poolRake poolDown insideSea "
+                "entrySea wood pillow stone stairs dew orchid border palm fig 5 16 bluff").split()
+VIEW_SETS = {"default": DEFAULT_VIEWS, "lenses": LENSES_VIEWS}
 RANKS = {"p50": 500000, "p95": 950000, "p99": 990000, "p99.9": 999000,
          "p99.99": 999900, "p99.999": 999990, "p99.9999": 999999}
 WEATHER = {"rain": "RAIN", "wind": "WIND", "windAngle": "ANGLE", "clouds": "CLOUDS",
@@ -40,6 +54,7 @@ LIMITS = [
     "提交量仅统计末帧。粒子数是绘制前压实的雨丝和水花实例数，无法由此反推出雨滴发射计算量。",
     "GPU 日志只有前两帧和末帧，精度 0.1 ms。两组顺序采集，未控制温度或后台负载，未做交替重复试验。",
     "未测可持续 FPS、1% Low、P95 帧时间、CPU 时间、内存、功耗和实际 GPU 利用率。提交量差异不代表耗时变化。",
+    "只覆盖静态停稳末帧；移动/转向中的遮挡复用、离屏恢复、首帧不空白与单通道独立收益（StillView/ForestStill）请用 still-check、wind-check、CAPE_OCC_STATS 日志与漫游录像复核。",
     "已核对构建清单内的哈希关系及记录标记。未重验应用签名、二进制、全部资源或截图的采集时签名。",
 ]
 
@@ -125,8 +140,13 @@ class Evidence:
                 f"{name} 时间戳缺少时区")
         options = data["options"]
         require(all(isinstance(v, str) for v in options.values()), f"{name} 的环境变量必须是字符串")
-        require(options.pop("CAPE_NO_STILL") == ("1" if name == PAIR[0] else "0"),
-                f"{name} 的 CAPE_NO_STILL 未明确设为预期值")
+        # The A group must explicitly disable the stop filter. The B group is
+        # the default (enabled) state, so an unset CAPE_NO_STILL is equivalent
+        # to the documented "0" and must not fail an otherwise valid capture.
+        expected_flag = "1" if name == PAIR[0] else "0"
+        require(options.pop("CAPE_NO_STILL", "0") == expected_flag,
+                f"{name} 的 CAPE_NO_STILL 应为 {expected_flag}"
+                + ("（A 组须显式设 1）" if name == PAIR[0] else "（B 组设 0，未设即默认 0）"))
         for key in ("JPG", "STEPS", "FREEZE"):
             require(options.get(key, "0") == "0", f"{name} 必须为动态天气下的单张末帧 PNG，检查 {key}")
         for key, option in (("width", "W"), ("height", "H"), ("samples", "N"), ("quality", "LEVEL")):
@@ -141,6 +161,15 @@ class Evidence:
                     for axis, size in (("Width", w), ("Height", h))), f"{name} 内部分辨率不匹配")
         dt = float(options["DT"])
         require(0 < dt < math.inf and math.isfinite(float(options["TIME"])), f"{name} 时间设置无效")
+        # StillView only starts culling water/contact tiles after settleTime
+        # (0.4 s) of unchanged camera. A shorter capture compares the full
+        # draw in both groups and cannot attribute anything to the stop
+        # filter; reject it before decoding any PNG.
+        dwell = (data["samples"] - 1) * min(.1, dt)
+        minimum = 1 + math.ceil((.4 - 1e-9) / min(.1, dt))
+        require(dwell >= .4 - 1e-9,
+                f"{name} 名义停留 {dwell:.4f} s < 0.4 s：StillView 需停稳 0.4 s 才筛选，"
+                f"请增大 N（DT={dt:g} 时至少 N={minimum}；生成脚本默认 N=48）")
         for field, option in WEATHER.items():
             value = data["weather"][field]
             require(number(value) and (option not in options or value == float(np.float32(options[option]))),
@@ -166,14 +195,16 @@ class Evidence:
         build = data["build"]
         require(len(rows) == 2+2*len(data["angles"]) and
                 Path(rows[0]).parts[-2:] == (build, name) and rows[1] == f'Build {build} · {data["gpu"]}',
-                f"{name}.log 路径、构建、设备或记录数量不符")
+                f"{name}.log 路径、构建、设备或记录数量不符（需要 PROFILE=1 生成的逐机位 "
+                "Final submitted 与 GPU 行；请用 mac/Tools/culling-capture.sh）")
         result = {}
         for i, view in enumerate(data["angles"]):
             row, timing = rows[2+2*i:4+2*i]
             key = re.escape(view)
             counts = re.fullmatch(rf"Final submitted {key} (\d+) (\d+) (\d+) (\d+)", row)
             gpu = re.fullmatch(rf'GPU {key} {data["width"]} {data["height"]} ms (\[.*\]) last (\S+)', timing)
-            require(counts and gpu, f"{name}.log 机位 {view} 的标签、顺序、尺寸或数据格式不符")
+            require(counts and gpu, f"{name}.log 机位 {view} 的标签、顺序、尺寸或数据格式不符"
+                    "（日志须由 PROFILE=1 生成：Final submitted 与 GPU 行）")
             ms = [float(x) for x in json.loads(gpu[1])] + [float(gpu[2])]
             require(len(ms) == 3 and all(t >= 0 and math.isfinite(t) for t in ms),
                     f"{name}.log 机位 {view} GPU 计时无效")
@@ -271,8 +302,6 @@ def compare(evidence, expected):
         if affected:
             warnings.append({"issue": title, "views": affected})
     elapsed = (a["samples"]-1)*float(a["options"]["DT"])
-    if (a["samples"]-1)*min(.1, float(a["options"]["DT"])) < .4:
-        warnings.append({"issue": "名义停留时间不足 0.4 秒，可能未触发细分筛选", "views": a["angles"]})
     counts = {}
     for field in FIELDS:
         x, y = [sum(r[name][field] for r in rows) for name in PAIR]
@@ -327,13 +356,19 @@ def report_md(report):
         + (f'峰值位于机位 {"、".join(worst)}。' if worst else ""),
         f'像素完全一致的机位为 {"、".join(p["identical_views"]) or "无"}。'
         f'差值大于 1 的有 {p["over_1"]:,} 个像素，大于 4 的有 {p["over_4"]:,} 个。', "",
-        f'A 组为 `allObjects`（`CAPE_NO_STILL=1`），B 组为 `filtered`（`CAPE_NO_STILL=0`）。'
-        '仅切换 StillView，原有植被和物体可见性判断仍运行。所有差值均为 B 减 A。',
+        'A 组为 `allObjects`（`CAPE_NO_STILL=1`），B 组为 `filtered`（`CAPE_NO_STILL=0`）。'
+        '`CAPE_NO_STILL=1` 同时关闭 StillView（水体/接触点/玻璃停稳筛选）与 ForestStill'
+        '（细叶遮挡筛选）；Forest 的视锥/面板裁剪（Forest.project）、Visibility 与全部'
+        '射线树几何在两组中保持开启。所有差值均为 B 减 A，是两类停稳筛选的共同结果，'
+        '不是仅 StillView。',
         f'两组均使用 {m["gpu"]}，输出 {m["width"]} × {m["height"]}，内部 {m["inputWidth"]} × {m["inputHeight"]}，'
         f'画质 {m["quality"]}，每机位 {m["samples"]} 帧。动态天气从 {opts["TIME"]} 秒开始，'
         f'步长 {opts["DT"]} 秒，名义推进 {report["nominal_elapsed_s"]:.6f} 秒。',
         '除采集时间和指定开关外，两组拍摄清单完全相同。构建指纹、验证标记、'
-        '日志中的机位顺序、设备、图像尺寸、PNG 类型和成对色彩配置均已核对。', "",
+        '日志中的机位顺序、设备、图像尺寸、PNG 类型和成对色彩配置均已核对。'
+        f'机位集合按 {"default (24)" if len(rows)==24 else f"显式/预设 ({len(rows)})"} 校验；'
+        '如需 26 个标准日景机位，请用 `culling-capture.sh --lenses` 与 `--views lenses`。'
+        '每机位末帧前至少停稳 0.4 s。', "",
         '## 警报与复核', "",
         '像素差超过 4 或变化面积超过 0.1% 时列入人工复核。两项阈值仅用于筛查。末帧耗时仅为单次样本。', "",
     ]
@@ -396,12 +431,16 @@ def export(root, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="mac/Proof/cr-<id>")
-    parser.add_argument("--views", nargs="+", default=DEFAULT_VIEWS, help="预期机位集合，默认 24 个")
+    parser.add_argument("--views", nargs="+", default=["default"], metavar="SET|VIEW",
+                        help="预期机位集合：default（24 个默认机位，默认）、lenses（26 个标准日景机位）或显式机位名列表")
     parser.add_argument("--strict", action="store_true", help="存在复核警报时仍导出结果并返回 1")
     args = parser.parse_args()
     try:
+        views = args.views
+        if len(views) == 1 and views[0] in VIEW_SETS:
+            views = VIEW_SETS[views[0]]
         root = args.build.resolve(strict=True)
-        result = compare(Evidence(root), args.views)
+        result = compare(Evidence(root), views)
         path = export(root, result)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError,
             Image.DecompressionBombError) as exc:

@@ -1,0 +1,500 @@
+{
+  "version": 1,
+  "tool": "coplanar-check.mjs",
+  "generated": "2026-12-16T04:58:35.834Z",
+  "thresholds": {
+    "families": [
+      0,
+      1,
+      2,
+      3,
+      10
+    ],
+    "gapMm": 2,
+    "coplanarMm": 0.2,
+    "seamMm": 0.02,
+    "angleDeg": 0.75,
+    "minAreaCm2": 1,
+    "selfMajorCm2": 50
+  },
+  "totals": {
+    "critical": {
+      "n": 424,
+      "areaM2": 35.4643
+    },
+    "major-cross": {
+      "n": 1,
+      "areaM2": 0.0008
+    },
+    "major-self": {
+      "n": 606,
+      "areaM2": 7.041
+    },
+    "seam": {
+      "n": 2765,
+      "areaM2": 1.1948
+    },
+    "near-cross": {
+      "n": 226,
+      "areaM2": 15.4088
+    }
+  },
+  "pairs": {
+    "Stone piers, architectural lighting and warm cedar soffits || Wet paving": {
+      "critical": {
+        "n": 135,
+        "areaM2": 0.0505
+      },
+      "near-cross": {
+        "n": 107,
+        "areaM2": 4.5407
+      }
+    },
+    "Slate || Stone piers, architectural lighting and warm cedar soffits": {
+      "near-cross": {
+        "n": 24,
+        "areaM2": 9.6448
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || Stone piers, architectural lighting and warm cedar soffits": {
+      "major-self": {
+        "n": 4,
+        "areaM2": 0.0274
+      }
+    },
+    "Slate || Wet paving": {
+      "critical": {
+        "n": 52,
+        "areaM2": 14.7749
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || Tea room walls, coves and floor": {
+      "near-cross": {
+        "n": 6,
+        "areaM2": 0.054
+      }
+    },
+    "Tea room walls, coves and floor || Tea room walls, coves and floor": {
+      "major-self": {
+        "n": 12,
+        "areaM2": 0.1346
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 岛台厨房": {
+      "critical": {
+        "n": 10,
+        "areaM2": 0.0256
+      },
+      "near-cross": {
+        "n": 28,
+        "areaM2": 0.1296
+      }
+    },
+    "Reception walls, coves and floor || Reception walls, coves and floor": {
+      "major-self": {
+        "n": 8,
+        "areaM2": 0.0863
+      }
+    },
+    "Gallery 0 || Reception walls, coves and floor": {
+      "critical": {
+        "n": 1,
+        "areaM2": 0.0008
+      },
+      "near-cross": {
+        "n": 3,
+        "areaM2": 0.0038
+      }
+    },
+    "Gallery 0 || 岛台厨房": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "岛台厨房 || 岛台厨房": {
+      "major-self": {
+        "n": 5,
+        "areaM2": 0.0355
+      }
+    },
+    "Rain lounge || Rain lounge": {
+      "seam": {
+        "n": 24,
+        "areaM2": 0.0108
+      }
+    },
+    "Rain lounge || Stone piers, architectural lighting and warm cedar soffits": {
+      "critical": {
+        "n": 3,
+        "areaM2": 0.0039
+      },
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.072
+      }
+    },
+    "Reception walls, coves and floor || Tea room walls, coves and floor": {
+      "major-cross": {
+        "n": 1,
+        "areaM2": 0.0008
+      },
+      "near-cross": {
+        "n": 2,
+        "areaM2": 0.0023
+      }
+    },
+    "Tea room || Tea room": {
+      "major-self": {
+        "n": 83,
+        "areaM2": 0.6317
+      },
+      "seam": {
+        "n": 52,
+        "areaM2": 0.0214
+      }
+    },
+    "Court lounge || Court lounge": {
+      "major-self": {
+        "n": 150,
+        "areaM2": 1.353
+      },
+      "seam": {
+        "n": 57,
+        "areaM2": 0.024
+      }
+    },
+    "Master walls, coves and floor || Stone piers, architectural lighting and warm cedar soffits": {
+      "critical": {
+        "n": 8,
+        "areaM2": 7.1595
+      },
+      "near-cross": {
+        "n": 2,
+        "areaM2": 0.0241
+      }
+    },
+    "Master walls, coves and floor || Reception walls, coves and floor": {
+      "critical": {
+        "n": 15,
+        "areaM2": 1.5282
+      },
+      "near-cross": {
+        "n": 6,
+        "areaM2": 0.101
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 衣帽间": {
+      "critical": {
+        "n": 13,
+        "areaM2": 0.0418
+      },
+      "near-cross": {
+        "n": 4,
+        "areaM2": 0.398
+      }
+    },
+    "Gallery 1 || Stone piers, architectural lighting and warm cedar soffits": {
+      "critical": {
+        "n": 1,
+        "areaM2": 0.0128
+      }
+    },
+    "Master walls, coves and floor || Master walls, coves and floor": {
+      "major-self": {
+        "n": 8,
+        "areaM2": 0.0863
+      }
+    },
+    "Gallery 1 || Master walls, coves and floor": {
+      "critical": {
+        "n": 1,
+        "areaM2": 0.0008
+      },
+      "near-cross": {
+        "n": 3,
+        "areaM2": 0.0038
+      }
+    },
+    "Gallery 0 || Gallery 1": {
+      "critical": {
+        "n": 80,
+        "areaM2": 5.763
+      }
+    },
+    "Gallery 1 || 衣帽间": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "岛台厨房 || 衣帽间": {
+      "critical": {
+        "n": 18,
+        "areaM2": 1.4976
+      },
+      "near-cross": {
+        "n": 6,
+        "areaM2": 0.09
+      }
+    },
+    "衣帽间 || 衣帽间": {
+      "seam": {
+        "n": 423,
+        "areaM2": 0.5348
+      }
+    },
+    "Sea suite || Sea suite": {
+      "major-self": {
+        "n": 12,
+        "areaM2": 0.1253
+      },
+      "seam": {
+        "n": 25,
+        "areaM2": 0.0084
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 海景餐厅": {
+      "critical": {
+        "n": 4,
+        "areaM2": 0.0127
+      }
+    },
+    "海景餐厅 || 海景餐厅": {
+      "seam": {
+        "n": 44,
+        "areaM2": 0.02
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 藏书室": {
+      "critical": {
+        "n": 4,
+        "areaM2": 0.0127
+      }
+    },
+    "藏书室 || 藏书室": {
+      "major-self": {
+        "n": 248,
+        "areaM2": 1.4779
+      },
+      "seam": {
+        "n": 197,
+        "areaM2": 0.0965
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 雨庭浴室": {
+      "critical": {
+        "n": 3,
+        "areaM2": 0.0079
+      }
+    },
+    "雨庭浴室 || 雨庭浴室": {
+      "major-self": {
+        "n": 9,
+        "areaM2": 0.088
+      },
+      "seam": {
+        "n": 492,
+        "areaM2": 0.1923
+      }
+    },
+    "Open stair and pendant cascade || Open stair and pendant cascade": {
+      "major-self": {
+        "n": 41,
+        "areaM2": 1.3626
+      }
+    },
+    "Gallery 0 || 海景餐厅": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "Gallery 0 || 藏书室": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "Gallery 0 || 雨庭浴室": {
+      "critical": {
+        "n": 3,
+        "areaM2": 0.014
+      },
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 影音室": {
+      "critical": {
+        "n": 4,
+        "areaM2": 0.0127
+      },
+      "near-cross": {
+        "n": 2,
+        "areaM2": 0.0096
+      }
+    },
+    "影音室 || 海景餐厅": {
+      "critical": {
+        "n": 18,
+        "areaM2": 1.4974
+      },
+      "near-cross": {
+        "n": 6,
+        "areaM2": 0.09
+      }
+    },
+    "影音室 || 影音室": {
+      "seam": {
+        "n": 4,
+        "areaM2": 0.0029
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 花园客卧": {
+      "critical": {
+        "n": 4,
+        "areaM2": 0.0127
+      },
+      "near-cross": {
+        "n": 2,
+        "areaM2": 0.0096
+      }
+    },
+    "花园客卧 || 藏书室": {
+      "critical": {
+        "n": 18,
+        "areaM2": 1.4974
+      },
+      "near-cross": {
+        "n": 6,
+        "areaM2": 0.09
+      }
+    },
+    "花园客卧 || 花园客卧": {
+      "major-self": {
+        "n": 5,
+        "areaM2": 0.3265
+      },
+      "seam": {
+        "n": 30,
+        "areaM2": 0.0126
+      }
+    },
+    "Stone piers, architectural lighting and warm cedar soffits || 海风画室": {
+      "critical": {
+        "n": 3,
+        "areaM2": 0.0079
+      },
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0049
+      }
+    },
+    "海风画室 || 雨庭浴室": {
+      "critical": {
+        "n": 18,
+        "areaM2": 1.4985
+      },
+      "near-cross": {
+        "n": 6,
+        "areaM2": 0.09
+      }
+    },
+    "海风画室 || 海风画室": {
+      "major-self": {
+        "n": 2,
+        "areaM2": 0.2339
+      },
+      "seam": {
+        "n": 43,
+        "areaM2": 0.0197
+      }
+    },
+    "Gym · gallery, ceiling, smoked mirrors and rubber floor || Stone piers, architectural lighting and warm cedar soffits": {
+      "critical": {
+        "n": 3,
+        "areaM2": 0.0167
+      }
+    },
+    "Gym · gallery, ceiling, smoked mirrors and rubber floor || Gym · gallery, ceiling, smoked mirrors and rubber floor": {
+      "major-self": {
+        "n": 15,
+        "areaM2": 1.0224
+      }
+    },
+    "Gym · gallery, ceiling, smoked mirrors and rubber floor || 海风画室": {
+      "critical": {
+        "n": 4,
+        "areaM2": 0.014
+      }
+    },
+    "Sea suite · linen || Sea suite · linen": {
+      "seam": {
+        "n": 183,
+        "areaM2": 0.0364
+      }
+    },
+    "Gallery 1 || Open stair and pendant cascade": {
+      "critical": {
+        "n": 1,
+        "areaM2": 0.0001
+      }
+    },
+    "Gallery 1 || 影音室": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "Gallery 1 || 花园客卧": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "Gallery 1 || 海风画室": {
+      "near-cross": {
+        "n": 1,
+        "areaM2": 0.0018
+      }
+    },
+    "衣帽间 · linen || 衣帽间 · linen": {
+      "seam": {
+        "n": 936,
+        "areaM2": 0.1742
+      }
+    },
+    "Lived · 藏书室 || 藏书室": {
+      "near-cross": {
+        "n": 3,
+        "areaM2": 0.0361
+      }
+    },
+    "Lived · 影音室 || 影音室": {
+      "seam": {
+        "n": 74,
+        "areaM2": 0.0105
+      }
+    },
+    "花园客卧 · linen || 花园客卧 · linen": {
+      "seam": {
+        "n": 180,
+        "areaM2": 0.0304
+      }
+    },
+    "Gym · free weights, bench and cable station || Gym · free weights, bench and cable station": {
+      "major-self": {
+        "n": 4,
+        "areaM2": 0.0497
+      }
+    },
+    "Gym · mobility and recovery || Gym · mobility and recovery": {
+      "seam": {
+        "n": 1,
+        "areaM2": 0.0001
+      }
+    }
+  }
+}

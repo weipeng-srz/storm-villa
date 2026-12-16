@@ -1,5 +1,39 @@
 import { materials as k } from './salonObjects.js'
 
+// Roll a rounded welt along the four cloth edges. Every section is sampled
+// on the same grid as the faces themselves, so the piping follows the
+// rendered seam all the way around and only bulges at the corners, where the
+// two adjacent edge directions are averaged. The old spline through nine
+// points per edge cut across the folded corners by up to 8 mm.
+function welt(m,cols,rows,{fn},mat,r=.004,rowsT=4){
+  const N=2*cols+2*rows,loop=[]
+  for(let i=0;i<cols;i++)loop.push([i/cols,0])
+  for(let j=0;j<rows;j++)loop.push([1,j/rows])
+  for(let i=0;i<cols;i++)loop.push([1-i/cols,1])
+  for(let j=0;j<rows;j++)loop.push([0,1-j/rows])
+  const edge=loop.map(([s,t])=>{
+    const q=fn(s,t,0)
+    const si=s===0?1/cols:s===1?1-1/cols:s,ti=t===0?1/rows:t===1?1-1/rows:t
+    const inside=fn(si,ti,0),front=fn(si,ti,1),back=fn(si,ti,-1)
+    // Outward in the pillow plane, orthogonal to the through-thickness
+    // direction; the round section wraps from the back face around the edge
+    // to the front face so the cloth seam stays inside the pipe.
+    let dx=q[0]-inside[0],dy=q[1]-inside[1],dz=q[2]-inside[2]
+    let nx=front[0]-back[0],ny=front[1]-back[1],nz=front[2]-back[2]
+    const nl=Math.hypot(nx,ny,nz)||1
+    nx/=nl;ny/=nl;nz/=nl
+    const dot=(dx*nx+dy*ny+dz*nz)
+    dx-=nx*dot;dy-=ny*dot;dz-=nz*dot
+    const dl=Math.hypot(dx,dy,dz)||1
+    return {q,d:[dx/dl,dy/dl,dz/dl],n:[nx,ny,nz]}
+  })
+  m.sheet(N,rowsT,(s,t)=>{
+    const {q,d,n}=edge[Math.floor(s*N)%N]
+    const theta=Math.PI*(t-.5),out=Math.cos(theta)*r,lift=Math.sin(theta)*r
+    return [q[0]+d[0]*out+n[0]*lift,q[1]+d[1]*out+n[1]*lift,q[2]+d[2]*out+n[2]*lift]
+  },mat,(s,t)=>[s,t])
+}
+
 // Curved fabric panels meet at a pinched welt. Seams curl and slightly
 // compress the fill near the corners instead of stretching the box UVs.
 export function pillow(m,x,y,z,width,height,cloth,yaw=0,lean=-.24,roll=0,thickness=.116){
@@ -17,12 +51,7 @@ export function pillow(m,x,y,z,width,height,cloth,yaw=0,lean=-.24,roll=0,thickne
     for(const side of [-1,1]){
       m.sheet(16,14,(s,t)=>point(s,t,side),cloth,(s,t)=>[s*width,t*height])
     }
-    const edge=[]
-    for(let i=0;i<4;i++)for(let j=0;j<9;j++){
-      const s=j/9
-      edge.push(point([s,1,1-s,0][i],[0,s,1,1-s][i],1))
-    }
-    m.path(edge,.004,cloth,true,42,5)
+    welt(m,16,14,{fn:point},cloth)
   })
 }
 
@@ -44,7 +73,7 @@ export function readingChair(m,x,z,yaw,material=k.flax){
 }
 
 // A gently raked curved hardwood shell wraps around the upholstered seat.
-export function tubChair(m,x,z,yaw,material=k.oat,r=.443,ground=.029){
+export function tubChair(m,x,z,yaw,material=k.oat,r=.443,ground=.027){
   m.group(x,ground,z,yaw,()=>{
     const arc=(s,t,side)=>{
       const a=(s-.5)*3.89
@@ -98,7 +127,7 @@ export function sofa(m,x,z,width=3.11,daybed=false){
   const count=daybed?2:3
   const body=daybed?k.flax:k.oat
   const inside=width-.382
-  m.group(x,.029,z,0,()=>{
+  m.group(x,.027,z,0,()=>{
     m.box(0,.067,0,width-.164,.129,.795,k.dark,.029)
     m.box(0,.167,0,width-.061,.218,.943,body,.083,0,2)
     m.box(0,.514,-.378,width-.052,.711,.252,body,.112,[-.063,0,0],2)

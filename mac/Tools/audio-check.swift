@@ -144,7 +144,7 @@ private struct Measurement {
                                keep: Bool = false,
                                animate: ((Int, inout PlayerState, inout GameOptions) -> Void)? = nil)
         throws -> (whole: Measurement, segments: [Measurement], pcm: [Float]) {
-        guard !pattern.isEmpty, pattern.allSatisfy({ $0 > 0 }), pattern.contains(where: { $0 <= 800 }) else {
+        guard !pattern.isEmpty, pattern.allSatisfy({ $0 > 0 }) else {
             throw Failure("Invalid callback pattern in " + name)
         }
         let rate = SoundSource.sampleRate, tickFrames = rate/60
@@ -275,7 +275,11 @@ private struct Measurement {
         let east = try take("Wind from east",deck,wind)
         guard west.balance > 2, east.balance < -2 else { throw Failure("World wind bearing") }
         var glass = inside
-        glass.position = Vec3(16.25,6.14,22.5)
+        // Stay near the west panes and away from the south end: after the gym
+        // west overhang was corrected to 0.785 m (was 0.29 m) the pane
+        // catchment at the old position was dominated by the south end, so
+        // the windward difference needs a cleaner west-pane read.
+        glass.position = Vec3(16.25,6.14,20.5)
         glass.place = 19
         glass.floor = 1
         rain.rainVolume = 1
@@ -580,7 +584,8 @@ private struct Measurement {
                 print("Callback 800 reference: \(reference.count/2) samples")
             } else {
                 let diff = maxDifference(reference,r.pcm)
-                print(String(format:"Callback %-24s vs 800: max sample diff %.9g",name,diff))
+                let label = "Callback " + name.padding(toLength:24,withPad:" ",startingAt:0)
+                print(label + String(format:"vs 800: max sample diff %.9g",diff))
                 guard diff == 0 else { throw Failure("Callback framing changed PCM ("+name+")") }
             }
         }
@@ -807,6 +812,17 @@ private struct Measurement {
         let steps = try capture("stone",home,dry,2.7,skip:0.39) { i,p in
             p.pace = 2.18
             if i%22==0 { p.events = 1 }
+        }
+        // Output-colour regression: the whole-mix one-pole (0.584 ≈ 7.2 kHz)
+        // is intentional (see `outputSmoothing`). Removing it lifts the
+        // stone-footstep treble from about -13.1 dB to -10.4 dB; assert both
+        // the documented corner and the expected treble band at 48 kHz so a
+        // silent removal or coefficient drift fails here.
+        print(String(format:"Output one-pole: %.0f Hz (-3 dB), stone treble %.2f dB at %d Hz",
+                      SoundSource.outputCornerHz,steps.treble,rate))
+        try require((6_800.0...7_600.0).contains(SoundSource.outputCornerHz),"Output filter corner changed")
+        if rate == 48_000 {
+            try require(steps.treble > -15.5 && steps.treble < -11.5,"Output treble outside low-pass band")
         }
         court.floor = 0
         court.position.y = 2.66

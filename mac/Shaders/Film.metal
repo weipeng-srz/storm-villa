@@ -100,8 +100,8 @@ inline float3 edgeCoverage(texture2d<float> image,depth2d<float,access::read> de
     int2 delta=pos?step:-step;
     float z1=depth.read(uint2(q+delta));
     float silhouette=smoothstep(.004f,.043f,abs(z1-z0)/max(.000014f,max(z1,z0)));
-    bool plant=group==4u || group==5u;
-    bool liquid=group==8u || group==9u;
+    bool plant=!pane && (group==4u || group==5u);
+    bool liquid=!pane && (group==8u || group==9u);
     float support=0.f;
     float2 left,right;
     if(seam){
@@ -143,6 +143,24 @@ inline float3 edgeCoverage(texture2d<float> image,depth2d<float,access::read> de
     return mixed;
 }
 
+// A pixel that was hidden by a foreground object one frame ago must not
+// inherit that object's history. Camera-induced screen speed is inversely
+// proportional to view distance, so a depth step beside the pixel marks a
+// foreground velocity boundary. Together with the previous depth, the
+// material class under the reprojection and the geometric normal this
+// rejects the sky or interior just uncovered behind a palm or a door.
+inline float filmDistance(float raw){
+    // Reversed-Z depth (near .035, far 1248) -> view distance in metres.
+    return raw<=.000002f ? 1e5f : (.035f*1248.f)/(raw*1247.965f+.035f);
+}
+inline float3 filmNormalAt(depth2d<float,access::read> depth,constant Frame &f,uint2 q,uint2 limit){
+    float2 uv=(float2(q)+.5f)*f.viewport.zw;
+    float3 p=reconstruct(uv,depth.read(q),f.invViewProj);
+    float3 px=reconstruct(uv+float2(f.viewport.z,0),depth.read(uint2(min(q.x+1u,limit.x),q.y)),f.invViewProj);
+    float3 py=reconstruct(uv+float2(0,f.viewport.w),depth.read(uint2(q.x,min(q.y+1u,limit.y))),f.invViewProj);
+    return safeUnit(cross(px-p,py-p));
+}
+
 kernel void temporal(constant Frame &f [[buffer(0)]],
     texture2d<float> source [[texture(0)]],texture2d<float> history [[texture(1)]],
     depth2d<float,access::read> depth [[texture(2)]],texture2d<half,access::read> material [[texture(3)]],
@@ -152,15 +170,21 @@ kernel void temporal(constant Frame &f [[buffer(0)]],
     float rawDepth=depth.read(id);
     float4 eye=f.invViewProj*float4(uv*float2(2,-2)+float2(-1,1),rawDepth,1);
     float currentZ=1.f/max(eye.w,.001f);
+    float3 world=eye.xyz/max(eye.w,1e-7f);
     float4 sample=source.read(id);
     float3 c=sample.rgb;
     bool fixed=f.optics.w>.5f;
+    // The exposed alpha is pane distance on glass, but rain transmittance
+    // offset elsewhere, so additive ring highlights can turn it positive.
+    // Resolve glass from the pane banks instead of the alpha sign.
+    GlassPath panes=glassPath(f.eye.xyz,world,f);
+    bool glass=(panes.z+panes.x)>0u;
     uint group=uint(round(float(material.read(id).z)*255.f));
     bool useHistory=f.lens.z>.5f && (f.lens.y>.5f || fixed);
     bool interior=!fixed && all(id>0u) && all(id+1u<uint2(f.viewport.xy));
     FilmMoments box={c,c,float3(0),float3(0)};
     if(interior){
-        c=edgeCoverage(source,depth,id,uv,f.viewport.zw,c,group,sample.w>0.f,rawDepth,useHistory,box);
+        c=edgeCoverage(source,depth,id,uv,f.viewport.zw,c,group,glass,rawDepth,useHistory,box);
     }
     if(useHistory){
         float4 old=f.prevViewProj*(eye*currentZ);
@@ -170,33 +194,72 @@ kernel void temporal(constant Frame &f [[buffer(0)]],
         if(old.w>.001f && all(prev>0.f) && all(prev<1.f)){
             bool still=speed<.09f;
             float4 before=history.sample(clampFilter,still?uv:prev,level(0));
-            float confidence=1.f-smoothstep(.013f,.053f,abs(old.w-before.w)/max(.12f,old.w));
             if(fixed && still){
                 // A tripod capture with the clock stopped integrates the
                 // real coverage of leaf margins, seams and raindrops.
                 c=mix(c,before.rgb,min(.994f,count/(count+1.f)));
-            }else if(still || confidence>0.f){
-                if(!interior){
-                    // The border has no complete spatial footprint.
-                    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-                        uint2 at=uint2(clamp(int2(id)+int2(x,y),int2(0),int2(f.viewport.xy)-1));
-                        filmInclude(box,source.read(at).rgb);
-                    }
+            }else{
+                // History alpha stores depth, negated for glass pixels. A
+                // pane or reflection that appeared or vanished invalidates
+                // the stored radiance (hasGlass switches, sliding doors).
+                bool prevGlass=before.w<0.f;
+                float prevZ=abs(before.w);
+                float depthErr=abs(old.w-prevZ)/max(.12f,old.w);
+                float confidence=1.f-smoothstep(.013f,.053f,depthErr);
+                uint2 lim=uint2(f.viewport.xy)-1u;
+                int2 pp=clamp(int2(prev*float2(f.viewport.xy)),int2(0),int2(f.viewport.xy)-1);
+                // The current material under the reprojection tracks what
+                // the history most likely holds for static geometry.
+                float familyJump=abs(float(group)/255.f-float(material.read(uint2(pp)).z))>.002f ? 1.f:0.f;
+                float normalEdge=0.f;
+                if(rawDepth>.0004f && depth.read(uint2(pp))>.0004f){
+                    float3 here=filmNormalAt(depth,f,id,lim),there=filmNormalAt(depth,f,uint2(pp),lim);
+                    normalEdge=1.f-smoothstep(.34f,.74f,dot(here,there));
                 }
-                float3 mean=box.sum*(1.f/9.f);
-                float3 sigma=sqrt(abs(box.squares*(1.f/9.f)-mean*mean));
-                float3 radius=(still?2.03f:1.56f)*sigma+.004f+.078f*mean;
-                float3 lower=max(min(c,box.low)-radius*.14f,mean-radius);
-                float3 upper=min(max(c,box.high)+radius*.14f,mean+radius);
-                // Always admit today's sample. Otherwise the moving variance
-                // box can dim the leading pixel of an isolated light.
-                float3 bounded=clamp(before.rgb,min(c,lower),max(c,upper));
-                bool water=group==8u||group==9u;
+                float curDist=filmDistance(rawDepth);
+                float nearL=filmDistance(depth.read(uint2(id.x>0u?id.x-1u:0u,id.y)));
+                float nearR=filmDistance(depth.read(uint2(min(id.x+1u,lim.x),id.y)));
+                float nearD=filmDistance(depth.read(uint2(id.x,id.y>0u?id.y-1u:0u)));
+                float nearU=filmDistance(depth.read(uint2(id.x,min(id.y+1u,lim.y))));
+                float lo=min(curDist,min(min(nearL,nearR),min(nearD,nearU)));
+                float hi=max(curDist,max(max(nearL,nearR),max(nearD,nearU)));
+                float foreground=smoothstep(.28f,.72f,(hi-lo)/max(.08f,curDist));
+                // A moving door bank moves both the frame and the pane
+                // reflection behind the fixed glass; drop old radiance
+                // there while the leaf is in transit.
+                float2 opening=doorCrossing(f.eye.xyz,world,f);
+                float doorMove=max(opening.x*doorTransit(f.door.x),opening.y*doorTransit(f.door.y));
+                // Material, normal, glass state and foreground edges are
+                // hard surface changes; depth confidence keeps its soft
+                // blend for the small errors of a moving camera.
+                float trust=1.f;
+                if(glass!=prevGlass)trust=0.f;
+                if(familyJump>0.f)trust=0.f;
+                trust*=(1.f-normalEdge)*(1.f-foreground);
+                // The spatial floor keeps some history for wind and water
+                // when the depth test is merely noisy, but must not revive
+                // a surface the depth test has fully rejected.
+                bool water=!glass && (group==8u||group==9u);
+                float blend=confidence;
+                if(still){
+                    float base=water?.66f:.19f;
+                    blend=mix(base*smoothstep(.16f,.55f,confidence),1.f,confidence);
+                }
+                blend*=trust;
                 float cap=still?.923f:.87f-.29f*smoothstep(1.2f,33.f,speed);
-                cap*=1.f-.5f*smoothstep(.012f,.16f,-sample.w);
+                // Rain transmittance is encoded as a negative offset; glass
+                // alpha is positive, so this tightens wet non-glass pixels.
+                if(!glass)cap*=1.f-.5f*smoothstep(.012f,.16f,-sample.w);
+                // Additive ring-lip alpha is positive on non-glass pixels
+                // (rain traces/sheets are negative). Give those arcs a weight
+                // between fast streak rejection and stable background so
+                // low-contrast rings still resolve without smearing.
+                if(!glass && sample.w>0.f)cap=min(cap,.60f);
+                if(glass)cap=min(cap,.86f);
                 if(water)cap=min(cap,group==8u?.55f:.74f);
-                if(group==4u || group==5u)cap=min(cap,mix(.82f,.51f,smoothstep(.25f,.94f,f.climate.y)));
-                if(sample.w>.0f)cap*=1.f-.451f*smoothstep(1.f,19.f,speed);
+                if(!glass && (group==4u||group==5u))cap=min(cap,mix(.82f,.51f,smoothstep(.25f,.94f,f.climate.y)));
+                if(glass)cap*=1.f-.451f*smoothstep(1.f,19.f,speed);
+                if(doorMove>0.f)cap*=1.f-.82f*doorMove;
                 // Reprojection can have matching depth on a pane even when
                 // the reflection, a thin rail, or its highlight has moved.
                 // Reject stale radiance there, keeping stationary noise
@@ -207,21 +270,41 @@ kernel void temporal(constant Frame &f [[buffer(0)]],
                                    smoothstep(.48f,1.65f,max(nowY,pastY)));
                 float mismatch=smoothstep(.19f,.78f,disagreement);
                 cap*=1.f-(.23f+.64f*reactive)*mismatch;
-                // A matching eye transform does not make leaves or doors static.
-                if(still)confidence=mix(water?.66f:.19f,1.f,confidence);
-                c=mix(c,bounded,min(cap,count/(1.f+count))*confidence);
+                if(trust>0.f && (still || confidence>0.f)){
+                    if(!interior){
+                        // The border has no complete spatial footprint.
+                        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+                            uint2 at=uint2(clamp(int2(id)+int2(x,y),int2(0),int2(f.viewport.xy)-1));
+                            filmInclude(box,source.read(at).rgb);
+                        }
+                    }
+                    float3 mean=box.sum*(1.f/9.f);
+                    float3 sigma=sqrt(abs(box.squares*(1.f/9.f)-mean*mean));
+                    float3 radius=(still?2.03f:1.56f)*sigma+.004f+.078f*mean;
+                    float3 lower=max(min(c,box.low)-radius*.14f,mean-radius);
+                    float3 upper=min(max(c,box.high)+radius*.14f,mean+radius);
+                    // Always admit today's sample. Otherwise the moving
+                    // variance box can dim the leading pixel of an isolated
+                    // light.
+                    float3 bounded=clamp(before.rgb,min(c,lower),max(c,upper));
+                    c=mix(c,bounded,min(cap,count/(1.f+count))*blend);
+                }
             }
         }
     }
-    dst.write(half4(half3(c),half(currentZ)),id);
+    dst.write(half4(half3(c),half(glass ? -currentZ : currentZ)),id);
 }
 
 kernel void luminous(constant Frame &f [[buffer(0)]],
     texture2d<float,access::read> scene [[texture(0)]],texture2d<half,access::write> dst [[texture(1)]],
     uint2 id [[thread_position_in_grid]]){
+    // Size comes from the source texture, not f.viewport: output-resolution
+    // temporal paths run this at a different resolution than the internal
+    // render, and the spatial path is unchanged when the two agree.
+    uint2 size=uint2(scene.get_width(),scene.get_height());
     float3 sum=0;
     for(uint i=0;i<4;i++){
-        uint2 at=min(id*2u+uint2(i&1u,i>>1u),uint2(f.viewport.xy)-1u);
+        uint2 at=min(id*2u+uint2(i&1u,i>>1u),size-1u);
         float3 c=scene.read(at).rgb*f.lens.x;
         float value=max(luminance(c),.56f*max(max(c.x,c.z),c.y));
         // Roll isolated specular peaks gently into the halation budget.
@@ -230,19 +313,51 @@ kernel void luminous(constant Frame &f [[buffer(0)]],
     }
     dst.write(half4(half3(sum*.25f),1.h),id);
 }
+// Sensor response from exposure-scaled linear radiance: soft toe, long
+// shoulder and hue retention. Kept as one function so the display path and
+// a numeric check use the same curve.
+inline float3 filmResponse(float3 c){
+    // Soft toe: quadratic from black (zero slope at 0) joining the linear
+    // response with unit slope at .003. It lands at .0015 there, so linear
+    // values above the toe sit .0015 lower (a deliberate seated black of
+    // about 2-5 display codes, not an identity match); the black point
+    // stays at zero.
+    float3 toe=clamp(c,0.f,.003f);
+    c=max(0.f,c-.003f)+toe*toe*(1.f/.006f);
+    float peak=max(max(c.x,c.y),c.z);
+    // Unit slope at a .60 knee, then a long 1-1/(1+t) shoulder. The old
+    // t*(1+.5t) tail reached .998 by c=8, flattening cloud breaks, orange
+    // lampshades and pool glints into white. This tail spreads c=2..16
+    // over ~.08 linear (roughly ten display codes) while staying monotonic
+    // and asymptotic to sensor white. The monotonic channel curve also
+    // supplies the peak for hue retention.
+    float3 t=max(0.f,c-.60f)*(1.f/.40f);
+    float3 perChannel=min(c,.60f)+.40f*(1.f-1.f/(1.f+t));
+    float response=max(max(perChannel.x,perChannel.y),perChannel.z);
+    // Scale the unclipped colour to the compressed peak so hue and
+    // saturation of each practical survive. Keep more of it through bright
+    // practicals (cloud gaps, orange shades, pool reflections) and fade to
+    // sensor white only for genuinely overexposed light.
+    float3 chroma=c*(response/max(peak,.00001f));
+    return mix(perChannel,chroma,.46f*(1.f-smoothstep(5.f,12.f,peak)));
+}
 kernel void develop(constant Frame &f [[buffer(0)]],
     texture2d<float,access::read> scene [[texture(0)]],texture2d<float> scatter [[texture(1)]],
     texture2d<float,access::write> dst [[texture(2)]],uint2 id [[thread_position_in_grid]]){
-    if(any(id>=uint2(f.viewport.xy)))return;
-    float2 uv=(float2(id)+.5f)*f.viewport.zw;
+    // As in luminous, take the pixel grid from the source texture so an
+    // output-resolution temporal path can reuse develop unchanged.
+    uint2 size=uint2(scene.get_width(),scene.get_height());
+    if(any(id>=size))return;
+    float2 inv=1.f/float2(size);
+    float2 uv=(float2(id)+.5f)*inv;
     float3 c=scene.read(id).rgb;
-    float scale=clamp(log2(f.viewport.y/1080.f),-.9f,1.61f);
+    float scale=clamp(log2(float(size.y)/1080.f),-.9f,1.61f);
     float3 bloom=0.f;
     // Integrate levels at shifted tangential positions to hide the square
     // pixel lattice of coarse mips in isolated warm lamps.
     for(int j=0;j<5;j++){
         float lod=scale+.51f+1.219f*float(j);
-        float2 o=f.viewport.zw*exp2(lod)*1.29f;
+        float2 o=inv*exp2(lod)*1.29f;
         float3 s=scatter.sample(clampFilter,uv+o*float2(.39,.78),level(lod)).rgb
           +scatter.sample(clampFilter,uv+o*float2(-.78,.39),level(lod)).rgb
           +scatter.sample(clampFilter,uv+o*float2(.78,-.39),level(lod)).rgb
@@ -250,21 +365,7 @@ kernel void develop(constant Frame &f [[buffer(0)]],
         bloom+=s*(.0094f-.00089f*j);
     }
     c=(c*f.lens.x+bloom)*(1.f-.102f*dot(uv-.5f,uv-.5f));
-    // Soft toe and shoulder. Keep the colour temperature of each practical
-    // light through the transition, then desaturate only near sensor white.
-    // Meet the old linear response at .003 without crushing the first
-    // few codes on dark wet foliage. The black point stays at zero.
-    float3 toe=clamp(c,0.f,.003f);
-    c=max(0.f,c-.003f)+toe*toe*(1.f/.006f);
-    float peak=max(max(c.x,c.y),c.z);
-    // Unit slope at the knee, with a longer shoulder for warm practicals.
-    // The monotonic channel curve also supplies the peak for hue retention.
-    float3 t=max(0.f,c-.518f)/.482f;
-    float3 perChannel=min(c,.518f)+.482f*(1.f-1.f/(1.f+t*(1.f+.5f*t)));
-    float response=max(max(perChannel.x,perChannel.y),perChannel.z);
-    float3 chroma=c*(response/max(peak,.00001f));
-    c=mix(perChannel,chroma,.42f*(1.f-smoothstep(2.05f,6.06f,peak)));
-    c=displaySRGB(saturate(c));
+    c=displaySRGB(saturate(filmResponse(c)));
     c+=(hash21(float2(id))-.5f)/255.f;
     dst.write(float4(c,1),id);
 }

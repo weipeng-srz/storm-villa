@@ -12,7 +12,9 @@ function libraryShelf(m,x,z,yaw,width,depth,bays){
     m.box(0,.274,-.011,width,.527,depth-.066,c.smoked)
     m.box(0,1.608,-depth*.5+.021,width,2.349,.038,c.wenge)
     for(let i=0;i<=bays;i++){
-      m.box((i-bays/2)*delta,1.43,0,.045,2.78,depth,c.walnut,.003)
+      // Dividers sit 2 mm inside the shelf front/back so they never share
+      // the top box's end planes.
+      m.box((i-bays/2)*delta,1.43,0,.045,2.78,depth-.004,c.walnut,.003)
       if(i===bays)continue
       const px=(i-(bays-1)/2)*delta
       m.box(px,.264,depth*.5-.012,delta-.055,.436,.026,c.walnut,.005)
@@ -39,7 +41,8 @@ function libraryShelf(m,x,z,yaw,width,depth,bays){
           const k=series?seriesColor:Math.floor(m.random()*spineColors.length)
           const tint=spineColors[k],title=k===8||k===3?print:paper
           m.box(u,y+h*.5,v-size*.5,dx-.002,h,size,tint)
-          m.box(u,y+h-.003,v-size*.5-.006,dx-.008,.006,size-.017,paper)
+          // Page block top 1 mm below the cover top: no coplanar paper faces.
+          m.box(u,y+h-.004,v-size*.5-.006,dx-.008,.006,size-.017,paper)
           if(h>.221){
             m.box(u,y+h*.815,v+.001,dx*.625,.006,.0018,title)
             if(series||m.random()>.62)m.box(u,y+h*.742,v+.001,dx*.474,.003,.0018,title)
@@ -127,7 +130,8 @@ function readingBay(m,lights){
     mounting(m,u,h+r-.028,v)
     m.ball(u,h,v,r,r,r,c.pearl,0,24)
     m.pipe([u,h+r-.011,v],[u,h+r+.056,v],.026,c.brass,.026)
-    lights.push([u,h,v,.318])
+    // Hand-blown opal orb: the source sits at the centre of its pearl shade.
+    lights.push([u,h,v,.318*1.58,0,.148])
   }
 }
 
@@ -144,7 +148,8 @@ function taskLight(m,x,y,z,lights){
       m.pipe([0,0,0],[0,.004,0],.115,c.light,.115,24)
     })
   })
-  lights.push([x-.124,y+.354,z+.171,.281])
+  // Opal disc under the jade dome throws downward onto the desk.
+  lights.push([x-.124,y+.354,z+.171,.281*1.58,1,.08])
 }
 function laptop(m,x,y,z){
   m.group(x,y,z,PI/2,()=>{
@@ -172,7 +177,9 @@ function bureau(m,lights){
   m.group(19.272,0,2.046,PI*.5,()=>{
     m.box(0,.742,0,1.608,.073,.809,c.walnut,.018,0,2)
     for(const s of [-1,1]){
-      m.box(s*.69,.355,0,.067,.71,.681,c.wenge,.019)
+      // Leg starts 10 mm inside the bronze foot so the two bottoms are not
+      // coplanar at floor level.
+      m.box(s*.69,.36,0,.067,.70,.681,c.wenge,.019)
       m.box(s*.69,.027,0,.082,.054,.709,c.bronze,.013)
       m.box(s*.445,.642,0,.348,.159,.549,c.smoked,.014)
       m.box(s*.445,.652,.283,.334,.141,.031,c.teak,.006)
@@ -233,15 +240,21 @@ function recordCabinet(m,lights){
       ring(m,0,.026,0,.118,.003,c.brass,48)
       m.pipe([0,.026,0],[0,.037,0],.014,c.ebony,.014,12)
     })
+    // Slim brass picture light over the framed record.
+    for(const u of [-.46,.46])m.pipe([u,2.5,-.25],[u,2.6,-.125],.011,c.brass)
+    m.box(0,2.607,-.125,1.34,.046,.075,c.bronze,.006)
+    m.box(0,2.578,-.125,1.26,.012,.048,c.light,.003)
   })
-  lights.push([20.937,2.282,-2.26,.52])
+  // Just below the picture light lens, in front of the record face.
+  lights.push([21.362,2.55,-2.262,.52*1.58,1,.06])
 }
 
 export function library(m,lights){
   libraryShelf(m,18.697,3.437,PI,5.478,.382,7)
   libraryShelf(m,19.549,-3.381,0,3.642,.429,5)
-  for(const u of [16.735,18.58,20.55])lights.push([u,2.438,3.127,.579])
-  for(const u of [18.564,20.536])lights.push([u,2.454,-3.039,.524])
+  // Under-shelf strip sources, seated just in front of the top LED lines.
+  for(const u of [16.735,18.58,20.55])lights.push([u,2.52,3.255,.579*1.58,1,.06])
+  for(const u of [18.564,20.536])lights.push([u,2.52,-3.178,.524*1.58,1,.06])
   readingBay(m,lights)
   bureau(m,lights)
   recordCabinet(m,lights)
