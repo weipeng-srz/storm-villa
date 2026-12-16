@@ -327,13 +327,15 @@ kernel void luminous(constant Frame &f [[buffer(0)]],
 // Sensor response from exposure-scaled linear radiance: soft toe, long
 // shoulder and hue retention. Kept as one function so the display path and
 // a numeric check use the same curve.
-inline float3 filmResponse(float3 c){
+inline float3 filmResponse(float3 c,float toeDepth){
     // Soft toe: quadratic from black (zero slope at 0) joining the linear
-    // response with unit slope at .016. It seats the black at .008 linear
-    // (~2 display codes) and deepens the bottom ~30 display codes, matching
-    // the final target's high-dynamic shadow floor; the black point stays 0.
-    float3 toe=clamp(c,0.f,.006f);
-    c=max(0.f,c-.006f)+toe*toe*(1.f/.012f);
+    // response with unit slope at .010. It seats the black at .005 linear
+    // (~2 display codes) and deepens the bottom ~25 display codes, matching
+    // the final target's shadow floor; the black point stays at zero.
+    // b26: day toe .008 / night .006 via toeDepth; b25 .010 crushed night
+    // near-black (n4 33.9%); night keeps b23 level, day lands in 064 card.
+    float3 toe=clamp(c,0.f,toeDepth);
+    c=max(0.f,c-toeDepth)+toe*toe*(1.f/(2.f*toeDepth));
     float peak=max(max(c.x,c.y),c.z);
     // Unit slope at a .60 knee, then a long 1-1/(1+t) shoulder. The old
     // t*(1+.5t) tail reached .998 by c=8, flattening cloud breaks, orange
@@ -383,7 +385,8 @@ kernel void develop(constant Frame &f [[buffer(0)]],
     constexpr float printExposure=1.10f;
     constexpr float printSaturation=.17f;
     constexpr float printShadowSaturation=.06f;
-    c=displaySRGB(saturate(filmResponse(c*printExposure)));
+    float toeDepth=mix(.006f,.008f,smoothstep(.15f,.55f,f.climate.z));
+    c=displaySRGB(saturate(filmResponse(c*printExposure,toeDepth)));
     float lum=luminance(c);
     float chroma=1.f+printSaturation*(1.f-smoothstep(.55f,.92f,lum))
                     +printShadowSaturation*(1.f-smoothstep(.10f,.35f,lum));

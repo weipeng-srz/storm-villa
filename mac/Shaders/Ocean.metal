@@ -113,8 +113,8 @@ inline float3 farSea(float3 background,float3 dir,float2 coast,float2 west,
     // opens into the horizon glow without a brightness step.
     float3 fog=displaySRGB(mix(float3(.0877f,.1735f,.2610f),float3(.0497f,.1042f,.1604f),
                                saturate(h*(1.f-.25f*mist))));
-    float3 colour=fog*(1.f+contrast*(.226f*crest+.124f*(group-.5f)+.105f*(detail-.5f)));
-    colour+=float3(.119,.14,.162)*spray;
+    float3 colour=fog*(1.f+contrast*(.320f*crest+.130f*(group-.5f)+.108f*(detail-.5f)));
+    colour+=float3(.150f,.168f,.190f)*spray;
     float2 tilt=bearing*(.108f*crest+.041f*(detail-.5f)+.026f*(group-.5f))*(1.f-.55f*longVis)
               -gLong*(.315f*longVis);
     float glint=waveSilver(dir,tilt*amplitude,f)*(.292f+1.02f*fold+.478f*detail)*(1.f-.28f*mist);
@@ -478,7 +478,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // only a genuinely steep crest breaks out there.
     float threshold=.307f-.041f*shelf-.025f*wind;
     threshold+=.263f*(sector-.5f)+.072f*(1.f-gust);
-    float fresh=threshold+.075f*offshore*(.55f+.45f*(1.f-resolved))+.030f*(1.f-resolved);
+    float fresh=threshold+.064f*offshore*(.55f+.45f*(1.f-resolved))+.026f*(1.f-resolved);
     // Aeration begins on the narrow advancing shoulder, before the crest.
     float face=dot(meanN.xz,air);
     float shoulder=smoothstep(-.116f,.212f,face)*smoothstep(-.45f,.74f,rising);
@@ -488,7 +488,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float4 wake=smoothstep(threshold-.098f,threshold+.103f,i.fx+.85f*breakup);
     float aged=max(max(.89f*wake.x,.79f*wake.y),max(.63f*wake.z,.41f*wake.w));
     // Old froth is carried back over the shelf; offshore it thins out sooner.
-    aged*=.60f+.40f*shelf;
+    aged*=.64f+.36f*shelf;
     float leak=.68f*chopBand.b+.34f*chopBand.a+.37f*fine.b;
     float2 tracer=p-.58f*shift-float2(.29f,.081f)*t-.183f*drift;
     float4 lace=micro.sample(repeatFilter,tracer*float2(.046,.026)+.027f*chopBand.xy);
@@ -523,7 +523,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     lip+=roping*(.57f+.29f*gust);
     float froth=saturate(streak+lip)*(.746f+.254f*saturate(.5f+.5f*dot(n.xz,dir)));
     froth+=filament*(.026f+.079f*shelf+.105f*aged)*(.37f+.68f*ragged);
-    froth*=.43f+.57f*resolved;
+    froth*=.48f+.52f*resolved;
 
     // Wind tears streamers off the steep front. Packets of spray have a
     // shorter response time than the wind waves which lift them.
@@ -533,7 +533,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float mist=smoothstep(.237f,.561f,compression)*smoothstep(-.41f,.93f,rising);
     mist*=smoothstep(.31f,.84f,tear)*wind*gust*resolved;
     froth=saturate(froth+.218f*mist*(1.f-froth));
-    float bright=.612f+.140f*group+.180f*grains+.105f*saturate(n.y)+.062f*ragged;
+    float bright=.625f+.150f*group+.188f*grains+.110f*saturate(n.y)+.065f*ragged;
     float3 white=float3(.860f,.925f,.985f)*bright;
     float mottling=saturate(.52f+.64f*(chopBand.r-.5f)+.31f*(fine.g-.5f)+.17f*turbulence);
     float3 deep=linearize(body)+float3(.005,.014,.021)*(aged+.41f*steep);
@@ -561,14 +561,13 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // same pattern reads as scattered caps. Weight the froth toward the
     // shore without touching the near-surf density.
     froth*=.66f+.34f*shelf;
-    // build22 overshot foam coverage (pure-sea white 22.8% vs target 12.9%,
-    // surf 2.1x). Pull the boost back and weight it off the shore so mid/far
-    // keep their caps while near/surf return to target.
-    froth=saturate(froth*(1.28f-.34f*shelf));
-    // Troughs: deep water still darker than b22 (p5 71 vs 48) while the foam
-    // plateau is held near Y~180 by the lower white/bright values.
-    deep*=.71f;
-    float3 open=mix(deep,linearize(white),froth*(.54f+.46f*froth));
+    // build23: mean/p95/sat hit target; far/mid still short on white and
+    // contrast (far white 2.2% vs 3.6, mid 4.9 vs 6.6; far/mid std -28/-23%;
+    // surf still 1.5x target). Add coverage offshore, trim it at the shore,
+    // and deepen the troughs.
+    froth=saturate(froth*(1.44f-.54f*shelf));
+    deep*=.66f;
+    float3 open=mix(deep,linearize(white),froth*(.56f+.44f*froth));
     float foam=froth,opacity=coverage;
     if(tide>0.f || beach>.01f){
         // Run-up and return flow share the phase of the displaced lip.
@@ -634,7 +633,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
         wet=max(wet,soak*shoreW*blue*(1.f-.45f*front));
         float weight=reach*(1.f-opacity)*saturate(.08f+.92f*front+.86f*wet);
         float3 shallow=float3(.159,.306,.423)+float3(.001f,.044f,.039f)*(ebb+.48f*impact);
-        float3 wash=mix(shallow,white,swash);
+        float3 wash=mix(shallow,white*.93f,swash);
         float3 sand=float3(.260f,.272f,.300f)*(.80f+.30f*ragged+.12f*grains);
         // A sheen of broken sky light stays on the wet film between grains.
         sand+=float3(.024f,.031f,.038f)*wet*(.35f+.65f*saturate(.7f*ragged+.5f*grains));
@@ -647,7 +646,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     }
     // Integrate the low cloud slit over unresolved facet slopes. The
     // deferred Fresnel sample still supplies the resolved reflection.
-    float haze=.026f+.032f*rain+(.171f+.072f*rain)*smoothstep(78.f,395.f,d)
+    float haze=.026f+.032f*rain+(.152f+.070f*rain)*smoothstep(78.f,395.f,d)
                  +.439f*smoothstep(286.f,863.f,d);
     float seaMist=clamp(f.environment.z,0.f,2.f)-1.f;
     haze=saturate(haze*(1.f+.62f*seaMist));

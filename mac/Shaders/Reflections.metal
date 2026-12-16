@@ -254,16 +254,20 @@ inline float4 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
         // less absorption and the same G-forward, B-cut cuticle tint.
         // Build17 calibration (a03 v2): same relaxed side gate and
         // red-forward / blue-down cuticle tint as floraCuticle.
+        // A/B (broadBlade): reflected palms keep the b21 shading; broad
+        // blades take v4 (+ optional B55), matching floraCuticle.
+        float broadBlade=step(.5f,abs(float(a.dye.x)-6.f));
         float absorption=(.58f*rain+.42f*cover)*(.195f+.084f*basal+.037f*worn)
-                        *mix(1.00f,.94f,side);
+                        *mix(mix(1.03f,1.00f,broadBlade),mix(.96f,.94f,broadBlade),side);
         float interlayer=smoothstep(.27f,.96f,dye.a);
-        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)*float3(1.12f,1.09f,.60f)
-                *mix(1.f,.816f+.184f*interlayer,rain)*mix(.99f,1.12f,side);
+        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)
+                *mix(float3(1.12f,1.09f,.65f),float3(1.12f,1.09f,.55f),broadBlade)
+                *mix(1.f,.816f+.184f*interlayer,rain)
+                *mix(mix(.95f,.99f,broadBlade),mix(1.07f,1.12f,broadBlade),side);
         // The same water-film sheen the raster cuticle adds on the weather
         // side. Here the reflected ray defines the view and mirror, and the
         // leaf's distance to the real eye keeps the near falloff identical.
         // Palms are excluded exactly as in floraCuticle (broadBlade).
-        float broadBlade=step(.5f,abs(float(a.dye.x)-6.f));
         if(broadBlade>.5f){
             float3 viewW=safeUnit(-rayDir);
             float3 mirror=safeUnit(reflect(-viewW,n));

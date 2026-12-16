@@ -498,11 +498,15 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
     // tones lacked red (G/R 1.62 vs target 1.46, dark p10-25 R -7). Relax
     // the side gate on absorption/albedo so inner blades lift, and move the
     // cuticle tint red-forward, blue-down (R +8.7%, G +1.4%, B -9.7%).
+    // A/B (broadBlade): palms keep the b21 shading, broad blades take v4
+    // (and optional B55); broadBlade is 0 for species 6 (palm), 1 otherwise.
     float absorption = (.58f * rain + .42f * wet) * (.195f + .084f * basal + .037f * worn)
-                     * mix(1.00f, .94f, side);
+                     * mix(mix(1.03f, 1.00f, broadBlade), mix(.96f, .94f, broadBlade), side);
     float interlayer = smoothstep(.27f, .96f, access);
-    s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.12f,1.09f,.60f)
-              * mix(1.f, .816f + .184f * interlayer, rain) * mix(.99f, 1.12f, side);
+    s.albedo *= (.748f + .252f * access) * (1.f - absorption)
+              * mix(float3(1.12f,1.09f,.65f), float3(1.12f,1.09f,.55f), broadBlade)
+              * mix(1.f, .816f + .184f * interlayer, rain)
+              * mix(mix(.95f, .99f, broadBlade), mix(1.07f, 1.12f, broadBlade), side);
     // The baked exposure estimates crowding towards the stem. On a leaf
     // arching clear of the crown, reserve most of the occlusion for the
     // actual light rays. Folds on its underside retain the contact shade.
