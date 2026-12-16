@@ -80,3 +80,5 @@ W=1920 H=1080 LEVEL=2 SCALE=1 VIEWS=1,2,3,6 WARMUP=4 WARMUP_PER_VIEW=2 DURATION=
 | B 的 1080p 原始采集 | `/tmp/caperain-opt/round50/r51/r51-B1080-*`（并发整理后移出 repo Proof；`verified-build.txt` 仍为 `cr-9f615dabb8d66519`） |
 | 首次探索轮（受负载影响，不采用） | `/tmp/caperain-r2/perf-AB.log` |
 | 最终轮日志 | `/tmp/caperain-r2/perf-final-AB.log` |
+
+> **R7/build38 注（21:30）**：R51-PERF 的离屏快筛属 **build34**（8–10 FPS，远未达 60 FPS）；**build38 仅加 item 100（静态同 build34s、闪电帧才走新路径），未单独测**；正式性能口径仍=窗口3 build20 有效 A/B + R51 build34 离屏快筛；b21–33 未测；60 FPS 未达。

@@ -1,5 +1,9 @@
 # 岬雨 1.5 渲染架构
 
+> **当前交付版本：build38 `cr-8d2258d42f25e622`（R7/item 100）**；源 commit `cd19995`；R6 71–72 不验收（静态同 build34s，仅闪电帧变化）；详见 `docs/R7-build38.md`、`docs/ROUND50.md §⑱`。
+
+**闪电事件统一来源（R7/item 100）**：`Player` 由 `Sound.Listener` 同一 strike 公式推导 `flashRange`/`flashEnergy`（`880+239 sin(.757t)+61 cos(1.761t)`、`sqrt(760/max(470,range))`），闪光脉冲按事件能量缩放；`Frame.optics.y` 仅在 live flash 活跃时携带事件 range，idle/still/tripod 为 0。`Shared.metal` 提供 `flashSource`/`flashFacing`，**`optics.y==0` 精确走旧路径**（静帧/photo/工具逐位不变）；`Clouds.stormCore` 在事件期间以 `breakDirection*range` 为云闪中心，Ocean 反射继承同一来源；`Light` 迎海面 break 方向受光更多、背风侧更少。`player-check` 断言 range/energy 与 Sound 公式一致、能量缩放、live/tripod/衰减后 `optics.y` 行为。
+
 ## 从源资产到应用
 
 1. [export-paths.mjs](../mac/Tools/export-paths.mjs) 读取房间平面、家具占位、门洞、楼梯和相机路线，写出 `mac/Resources/route.json`。当前版本有 20 个地点、103 个障碍物和 29 个巡游关键点。

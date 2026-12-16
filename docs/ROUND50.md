@@ -143,7 +143,7 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 
 ---
 
-## ⑧ 【历史：18:1x build23 冻结段；最终交付=build34，见 §⑯】
+## ⑧ 【历史：18:1x build23 冻结段；最终交付=build38，见 §⑱】
 
 - **【历史】当时最终候选 = build23 `cr-cf511a73d82c95b0`；R6 = 69/100（67–71）；最终交付已改为 build34（R6 71–72（70–72，取 71.5），见 §⑯；build33 为回退候选，见 §⑭）。**
 - 排序：**b24 69–70（边际+0.5–1，不切换）≈ b23 69 > b21 67 > b25 65（63–67；P0 夜景压黑、不切换）> b22 63**；历史 b20 64≈b18 65≈b17 64（回退）>b13 61–63；旧目标 84–86 仅参考。
@@ -180,7 +180,7 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 
 ---
 
-## ⑪ 【历史：build30 视觉基准/回退】build30 终审（19:00；build34 最终见 §⑯）
+## ⑪ 【历史：build30 视觉基准/回退】build30 终审（19:00；build38 最终见 §⑱）
 
 - **最终交付候选 = build30 `cr-ce02b83c3137e6d7`；R6 = 71–72/100（取 71.5；范围 70–72；QA-light 63.4 最高）；不验收（未达 90）；无新 P0。**
 - 排序：**b30 71–72 > b28 71（回退候选）> b26 70（次级回退）> b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31 ≈ b30（QA-light 63.2）历史。
@@ -191,7 +191,7 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 
 ---
 
-## ⑭ 【历史：build33 回退候选】build33 终审（19:30；build34 最终见 §⑯）
+## ⑭ 【历史：build33 回退候选】build33 终审（19:30；build38 最终见 §⑱）
 
 - **最终交付候选 = build33 `cr-d3469b9d6b4f51b8`；R6 = 71–72/100（70–72，取 71.5）→ 不验收**（与 b30 逐像素一致：118 图 diff=0.000、`build33_compare` 与 b30 diff=0 行；`docs/R6-build33-diff.md`）。
 - 构成：**b30 视觉（shaders 同 b30）+ 015 次级门控接线（Swift-only 4 Sources：Capture/Forest/Renderer/Visibility；无 shader）**；源 commit `779cb66`（父 `0ba9d0d`；source `c8a4fb05…`==build33）；a43-18；**checks-b33 全绿**（Proof 15 文件+`b33-check.log`）；**b30 保留视觉基准/回退**。
@@ -210,9 +210,9 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 
 ---
 
-## ⑯ build34 终审与最终交付（20:21）
+## ⑯ 【历史：build34s 前一版/直接回退】build34 终审（20:21；build38 最终见 §⑱）
 
-- **最终交付候选 = build34 `cr-9f615dabb8d66519`（shim 重烘 build34s）；R6 = 71–72/100（取 71.5；范围 70–72；≈ b33）→ 不验收**（`docs/R6-build34s-diff.md`；无可见回归/无卡项回退/无新 P0）。
+- **【历史】当时最终交付候选 = build34 `cr-9f615dabb8d66519`（shim 重烘 build34s）；R6 = 71–72/100（取 71.5；范围 70–72；≈ b33）→ 不验收**（`docs/R6-build34s-diff.md`；无可见回归/无卡项回退/无新 P0）；现为前一版/直接回退，最终=build38 见 §⑱。
 - 构成：build33（=b30 视觉 + 015）+ a01/a07/a08/a11；**源 commit `ade0290`（父 `4891999`；9 文件 +486/−57；source `c0ef012f…`==build34）**；**a43-20**（4 输入/2,714B/57 行/sha `6058dd16…3f97`）；**checks-b34s 全绿**（canopy 96250；Proof 80）；tests **122/122/0/0（25 文件）**；repo app=build34。
 - 关键读数：064 全卡 PASS（P50 56.8/P95 97.7/sep 40.8/c 14.32/>90 9.30/>70 31.15/sat 30.6/B 39.2）；053 155/2/109/gray 14.27（ridge 109→97 verify 口径）；054 12/558/palm 11.48；051 FAIL 同；082/081/095/house 同；v16 85.67（+0.67）；n1 26.75/8.18%、n4 26.96/24.35%；4K 84.06；whole 84.0/32.6/192.0。
 - 排序：**b34 71–72（最终）≈ b33 71–72（回退候选）≈ b30 视觉基准 ≈ b32 71.5（A20 无效，历史）> b28 71（回退）> b26 70（次级）> b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31/b32 历史；real-node b34 `cr-a25d82122be764f4` 作废/仅参考。
@@ -228,3 +228,14 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 - **b37**（仅 ring-lip glint ×0.80，`cr-043aa6aa2e5525dd`）：全部池面指标与 build34s 相同 → 弃（glint 非主因）。
 - **cull 复核**：`CAPE_CULL=1` 仍改 18/20 机位（approach mean 11.7、max 238）；`CAPE_ROOM_CULL=1` 改 4/20（lens/16 mean 1.69、insideSea 0.66）→ 022/023 均**不切默认**。
 - 结论：**最终仍为 build34 `cr-9f615dabb8d66519`**；详见 `docs/R6-EXPERIMENTS.md`。并行文档更新：`docs/R51-PERF.md`（build30↔build34 同窗口离屏快筛，8–10 FPS，远未达 60 FPS）、`docs/R51-AGENTS.md`（A01–A50 清单）、旧“build21–34 未测”句修正。
+
+---
+
+## ⑱ R7/build38 终审与最终交付（21:30）
+
+- **最终交付候选 = build38 `cr-8d2258d42f25e622`（R7/item 100 闪电来源/能量/方向与雷声同一事件）；R6 = 71–72/100（取 71.5；范围 70–72；静态与 build34s 实质相同）→ 不验收**（`docs/R7-build38.md`；20 机位中 17 个仅 0.001–0.012% 像素差、max 15、>2=0.000%、3 个逐位相同（`lens/9`、`extra/poolDown`、`frozen/9`）；仅闪电帧才变；`docs/R6-build34s-diff.md` 保持历史）。
+- 构成：build34s + **item 100**（`Player.flashRange/flashEnergy` 由 `Sound.Listener` 同 strike 公式；energy 缩放；`Frame.optics.y` 仅 live flash 非 0；`Shared.flashSource/flashFacing`，`optics.y==0` 旧路径逐位不变；`Clouds.stormCore` 居中 `breakDirection*range`；`Light` 迎海/背风差异；player-check 断言）；**源 commit `cd19995`（父 `2a472c1`；5 文件 +80/−9：Shared/Clouds/Light.metal、Player.swift、player-check.swift）**；**Proof commit `a7836bd`**；source `9b1b42fa29b2c3e0976fa54f9085f60a8fab1306cfe215fa6850b57955d16716`；**a43-21**（4 输入；7,524B/138 行/sha `c2b9980f…f407`；回执见 trace）；**checks-b38 全绿**（CHECK_EXIT=0；still 820/nav 3.879mm/trace 34/26168/gym 156/4/234/gate 16384/shader 24/24；Proof 16 文件+log，**tracked Proof=96**）；repo app=build38；tests **122/122/0/0（25 文件）**。
+- **item 100 未做→已提交**（此前为部分/WIP）；**计数 67 已提交/16 部分/17 未做/0 验证；可独立生效 65；R 118/8/2/4/31**；部分 16=022/023/031/032/046/048/065/075/076/077/078/090/091/092/094/098；未做 17=016/024/026/027/028/035/037/041/042/049/050/084/088/089/093/096/099（不含 100）；015 已提交；a01/a07/a08/a11 9/9 不计入。
+- 排序/回退：**b38 71–72（最终）≈ b34s 71–72（前一版/直接回退，R6 同）≈ b33 71–72（回退候选）≈ b30 视觉基准 ≈ b32 71.5（A20 无效，历史）> b28 71 > b26 70 > b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31/b32 历史；real-node b34 作废/仅参考；round51=real-node 未采纳→shim 重烘 build34 采纳；**R6 实验 b35/b36/b37+cull A/B 均弃（build38 跳过 b35–b37）**。
+- 关键读数（同 build34s）：064 全卡 PASS（P50 56.8/P95 97.7/sep 40.8/c 14.32/sat 30.6/B 39.2）；053 155/2/109/gray 14.27；054 12/558/palm 11.48；051 FAIL 同；082/081/095/house 同；v16 85.67；n1 26.75/8.18%、n4 26.96/24.35%；4K 84.06；whole 84.0/32.6/192.0。
+- 性能：窗口3 build20 有效 A/B + build34 同窗口离屏快筛（`docs/R51-PERF.md`，8–10 FPS，远未达 60 FPS）；build38 仅加 100（静态同、闪电帧才走新路径），未单独测（若后续采信 build38 快筛再更新）；b21–33 未测；60 FPS 未达；低档根因未锁定。运行时 pin 长期项。

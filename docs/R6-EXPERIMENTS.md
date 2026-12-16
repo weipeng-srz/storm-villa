@@ -1,6 +1,8 @@
 # R6 视觉实验记录（b35 / b36 / b37，均未采纳）
 
 > 2026-12-16 20:40–21:00 CST · 基线 = 最终交付 **build34 `cr-9f615dabb8d66519`**（`2148e94`，docs `0b92ac9` 后无代码变化）· 只做 `/tmp` 构建与实拍，未改仓库源码；三个候选均**未采纳**，最终仍为 build34。
+> **后续（R7，21:30）：build38 采纳 item 100（闪电事件统一来源）；build38 编号跳过 b35–b37（b35/b36/b37 均为本文件所记 R6 实验构建，均弃、未入源码/未入库）；build38 静态视觉与 build34s 实质相同，R6 仍 71–72 不验收；详见 `docs/R7-build38.md`。**
+>
 > 证据：`/tmp/caperain-opt/visual-verify/shots/{b35,b36,b37}`；`/tmp/caperain-opt/b35-build.log`/`b36-build.log`/`b37-build.log`；`qa5/light/FINDINGS.md §52`、`qa5/world/FINDINGS.md §round50-b36`、`visual-verify/R6-build36-diff.md`。
 
 ## 结论

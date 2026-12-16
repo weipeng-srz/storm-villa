@@ -1,4 +1,6 @@
-> **【20:2x 更新：check34s 绿（CHECK_EXIT=0）；build34s 已由 lead 采纳为最终交付；源 commit `ade0290`；`docs/R6-build34s-diff.md` 为终稿】**
+> **【21:30 R7 更新：build38（`cd19995`，item 100）静态视觉与本文 build34s 实质相同（17/20 机位仅 0.001–0.012%、max 15、>2=0.000%、3 个逐位相同（`lens/9`、`extra/poolDown`、`frozen/9`）；仅闪电帧才变）；build34s 现为前一版/直接回退；最终=build38，见 `docs/R7-build38.md`】**
+>
+> **【历史 20:2x：check34s 绿（CHECK_EXIT=0）；build34s 曾由 lead 采纳为最终交付；源 commit `ade0290`；本文为 build34s 历史终稿】**
 
 # R6 · build34s（B-shim `cr-9f615dabb8d66519`）diff 报告 — b33 → build34s 全量 diff + 关键指标
 
