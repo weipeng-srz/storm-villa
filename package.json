@@ -1,0 +1,22 @@
+{
+  "name": "cape-rain",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "description": "岬雨 macOS 原生版的离线场景构建与验收工具",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "bash mac/build.sh",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "bash mac/review.sh \"smoke-$(date +%Y%m%d-%H%M%S)-$$\" --smoke",
+    "check": "bash mac/check.sh \"checks-$(date +%Y%m%d-%H%M%S)-$$\"",
+    "verify": "node mac/Tools/fingerprint.mjs verify mac/Build/岬雨.app",
+    "clean": "node mac/Tools/clean.mjs",
+    "bench": "bash mac/benchmark.sh"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  }
+}

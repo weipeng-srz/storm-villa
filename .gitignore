@@ -1,0 +1,23 @@
+# Installed JavaScript libraries used by the offline mesh exporter
+/node_modules/
+npm-debug.log*
+
+# Swift and Metal build caches, app bundles and locally captured reviews
+/.mac-build/
+/mac/Build/
+/mac/Proof/
+/mac/Resources/route.json
+/.build/
+DerivedData/
+*.app/
+*.dSYM/
+*.xcuserstate
+xcuserdata/
+
+# Local editor, Python and macOS metadata
+.DS_Store
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
