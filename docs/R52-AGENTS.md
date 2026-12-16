@@ -8,7 +8,7 @@
 - **本轮构建**：`cr-19d8e70ddca6d8aa`（Electron/V8 15.2 shim；`17,505,449` 顶点 / `21,713,417` 三角 / 168 批 / 313 灯 / 27,356 接触点；shader 19 文件 443,860 B；编译 24/24 入口；`CAPE_BUILD_SMOKE=0`，预装 smoke 未跑）。
 - **测试**：`node --test tests/*.test.mjs` = **127/127/0/0**（25 文件 + 本轮新增 `tests/r52-leaf.test.mjs`；含 A27 的 `tests/a27-palm-phase.test.mjs`）。本轮新增 5 个用例（A27 2 个；R52 3 个：Aroid 度量、Margin 撕裂一致性、shader/风相位契约）。
 - **采集**：1280×720 `N=8 LEVEL=2 DT=.016 TIME=4.735`（与 build34s 同口径）以及 4K `N=2 LEVEL=3`、低天光 `DAYLIGHT=.085`。证据在 `/tmp/caperain-r3/shots/{base38,final}/`；基线 app 快照 `/tmp/caperain-r3/base38.app`，候选 `/tmp/caperain-r3/final.app`。
-- **原生 check（候选 cr-19d8…）**：`bash mac/check.sh r52-leaf` 全部前置项（shader 24/24、gate、options、still、player、navigation、trace、gym、audio、geometry、rain）通过，**在 `wind-check` 失败**：`q1-steady-60fps sector 18 was never refreshed during the run`（31 个 dynamic sector，远场 23 个，轻量诊断显示 sector 18/19/24 的 anchor 停在基准时刻；质量 1 每帧 1 个远场修正、30 帧）。未完成全 check，**不得写“check 通过/可验收”**；失败日志在 `/tmp/caperain-r3/check-final.log`，诊断探针日志在 `/tmp/caperain-r3/wind-debug*.log`。禁用 A38/A09 的试验仍以另一失败（`far probe hit non-foliage`）终止，说明这是本轮叶形/风相位与既有 wind 探针/扇区刷新预算的耦合，需在验收阶段再处理。
+- **原生 check（综合分支候选 cr-19d8…；非当前 build）**：`bash mac/check.sh r52-leaf` 全部前置项（shader 24/24、gate、options、still、player、navigation、trace、gym、audio、geometry、rain）通过，**在 `wind-check` 失败**：`q1-steady-60fps sector 18 was never refreshed during the run`（31 个 dynamic sector，远场 23 个，轻量诊断显示 sector 18/19/24 的 anchor 停在基准时刻；质量 1 每帧 1 个远场修正、30 帧）。未完成全 check，**不得写“check 通过/可验收”**；失败日志在 `/tmp/caperain-r3/check-final.log`，诊断探针日志在 `/tmp/caperain-r3/wind-debug*.log`。禁用 A38/A09 的试验仍以另一失败（`far probe hit non-foliage`）终止，说明这是本轮叶形/风相位与既有 wind 探针/扇区刷新预算的耦合，需在验收阶段再处理。
 
 ## 1. 合入/处置总表
 
@@ -104,7 +104,7 @@
 - `docs/TARGET-ANALYSIS.md` 表格中的 fg_left/fg_right 目标行（B 57.9/45.9、sat 55.1/43.0）无法在 03 图上复现，不能作为全局压蓝指令；本轮不改历史表，新增本口径说明，后续以 064/fg 复测值为准。
 
 ## 5. 未决与验收边界
-- 本轮是**候选**：未独立 QA 重评，未达 ≥90，未做 20 分钟前台/60 FPS，未做 M3 Max/夜景 4K 全覆盖；064 仍按旧卡读数，未把 A22 的 AO 或 A25 折返合入；原生 check 未绿（wind-check 失败），**不写“验收通过/可采纳”**。
+- 综合分支是**候选**：未独立 QA 重评，未达 ≥90，未做 20 分钟前台/60 FPS，未做 M3 Max/夜景 4K 全覆盖；064 仍按旧卡读数，未把 A22 的 AO 或 A25 折返合入；综合分支原生 check 未绿（wind-check 失败），**不写“验收通过/可采纳”**；当前合并核心构建见 [R52-CORE](R52-CORE.md)。
 - `canopySky` AO（A22）已证明有方向性但会越过现行 064 卡；保留为后续单变量课题（建议面抬高/降强度或先重定 064 卡）。
 - Aroid 叶片目前用显式度量属性；通用的 `leafDimensions` 仍依赖行扫描与通配分组。A02 的连通分量建议只作为长期方向，不在本轮扩大改动。
 - A06 蕨类近景/新叶、A07 兰花 spent/花萼、A05 扇叶最低叶尖、A15 层3 rim 细节、A31 远景雾、A38 近林 LOD 仍需独立视觉复核；`check` 结果以主控日志为准。
