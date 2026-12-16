@@ -191,7 +191,7 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 
 ---
 
-## ⑭ build33 终审与最终交付（19:30）
+## ⑭ 【历史：build33 回退候选】build33 终审（19:30；build34 最终见 §⑯）
 
 - **最终交付候选 = build33 `cr-d3469b9d6b4f51b8`；R6 = 71–72/100（70–72，取 71.5）→ 不验收**（与 b30 逐像素一致：118 图 diff=0.000、`build33_compare` 与 b30 diff=0 行；`docs/R6-build33-diff.md`）。
 - 构成：**b30 视觉（shaders 同 b30）+ 015 次级门控接线（Swift-only 4 Sources：Capture/Forest/Renderer/Visibility；无 shader）**；源 commit `779cb66`（父 `0ba9d0d`；source `c8a4fb05…`==build33）；a43-18；**checks-b33 全绿**（Proof 15 文件+`b33-check.log`）；**b30 保留视觉基准/回退**。
@@ -207,3 +207,21 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 - 候选：build34 `cr-a25d82122be764f4`（源 `f197016`，=b33 + a01 镜像叶 winding / a07 2F 灯格 y+0.10 / a08 测试 / a11 lounge inset 18.82；4 新 tests → 122）；分支 `round51-build34` 留档，`final-apps/build34.app`/`/tmp/caperain-r2` 备查。
 - 结果：**check34 红**（`[revision] canopy count 96210 != source reference 96250`，CHECK_EXIT=1；根因 = **Node/V8 运行时差异**：real Node V8 13.6 烘 build34→canopy 96210，Electron shim V8 15.2 源参考→96250；同运行时下 be3092a/f197016 源结果相同、a01 不改 counts；跨运行时假红、非代码缺陷）；R6 ≈ 71–72 ≈ b33 无档位提升；按规则不采纳 → `git reset --hard be3092a`；repo app 恢复 build33；a43-19 仅备查。
 - 最终仍为 **build33 `cr-d3469b9d6b4f51b8`（HEAD `be3092a`）**；b30 视觉基准/回退；b28 71 回退、b26 70 次级；build32/b31 历史；性能仅窗口3 build20、build21–34 未测；60 FPS 未达。
+
+---
+
+## ⑮ round51 / build34（real-node 未采纳 → shim 重烘采纳）
+
+- **real-node b34 `cr-a25d82122be764f4`（源 `f197016`）未采纳**：check34 红（canopy 96210≠96250）根因 = **Node/V8 运行时差异**（real Node V8 13.6→96210、shim V8 15.2→96250；同运行时一致；a01 不改 counts；非代码缺陷）；a43-19 仅备查。
+- **B-shim 重烘 build34 `cr-9f615dabb8d66519` 采纳**：check34s 绿（canopy 96250；CHECK_EXIT=0）；capture34s 完成；R6-build34s-diff 无可见回归；a43-20；源 `ade0290`；**运行时 pin 列长期项**（bake/check 同 Node/V8 并写入 build.json/fingerprint）。
+- **a01/a07/a08/a11 已交付**（4 新测试文件/9 用例 9/9；不计入 100 条计数）；015 已提交（沿用）；计数 66/17/17/0；可独立生效 64；R 118/8/2/4/31。
+
+---
+
+## ⑯ build34 终审与最终交付（20:21）
+
+- **最终交付候选 = build34 `cr-9f615dabb8d66519`（shim 重烘 build34s）；R6 = 71–72/100（取 71.5；范围 70–72；≈ b33）→ 不验收**（`docs/R6-build34s-diff.md`；无可见回归/无卡项回退/无新 P0）。
+- 构成：build33（=b30 视觉 + 015）+ a01/a07/a08/a11；**源 commit `ade0290`（父 `4891999`；9 文件 +486/−57；source `c0ef012f…`==build34）**；**a43-20**（4 输入/2,714B/57 行/sha `6058dd16…3f97`）；**checks-b34s 全绿**（canopy 96250；Proof 80）；tests **122/122/0/0（25 文件）**；repo app=build34。
+- 关键读数：064 全卡 PASS（P50 56.8/P95 97.7/sep 40.8/c 14.32/>90 9.30/>70 31.15/sat 30.6/B 39.2）；053 155/2/109/gray 14.27（ridge 109→97 verify 口径）；054 12/558/palm 11.48；051 FAIL 同；082/081/095/house 同；v16 85.67（+0.67）；n1 26.75/8.18%、n4 26.96/24.35%；4K 84.06；whole 84.0/32.6/192.0。
+- 排序：**b34 71–72（最终）≈ b33 71–72（回退候选）≈ b30 视觉基准 ≈ b32 71.5（A20 无效，历史）> b28 71（回退）> b26 70（次级）> b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31/b32 历史；real-node b34 `cr-a25d82122be764f4` 作废/仅参考。
+- 015 已提交；a01/a07/a08/a11 已交付（9/9；不计入 100 条计数）；计数 66/17/17/0；可独立生效 64；R 118/8/2/4/31；性能仅窗口3 build20、build21–34 未测；运行时 pin 长期项。

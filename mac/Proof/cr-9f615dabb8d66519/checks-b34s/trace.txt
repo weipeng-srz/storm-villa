@@ -1,0 +1,15 @@
+Resources: /private/tmp/caperain-opt/r51build/mac/Build/岬雨.app/Contents/Resources
+Native route: 20 viewpoints, location wrap, 12 court crossings, both landings, 82 s tour, 22 splashes
+Walking 1.50 m/s, peak head motion 3.157854 mm, endpoint spread 0.00047683716 mm
+Comfort controls at 12/60/144 Hz, gravity response 0.044621468 m, high bob 6.3130856 mm
+Checked 28 baked seats: topmost interior-finish surface (family 2, fixed rig) vs rest height proxy; largest error 3.8790703 mm at seat 10 (Sea suite), limit 4.0 mm; cushion material/normals not asserted
+Walked to 28 seats; checked seated pose, look, 10 s hold and return
+320 sprint approaches, 19 panes (4 moving), both open doors crossed, minimum clearance 0.2235039 m (limit 0.199 m), 47 approaches within 0.32 m
+Rehearsal 12 Hz, side 0.98963785 pool margin 0.4264536 vertical m/s 1.001029 end SIMD3<Float>(9.075, 2.66, -14.243784) events 49
+Rehearsal 24 Hz, side 0.99029684 pool margin 0.42619896 vertical m/s 1.0016098 end SIMD3<Float>(9.075, 2.66, -14.244816) events 49
+Rehearsal 30 Hz, side 0.990366 pool margin 0.42576885 vertical m/s 1.00173 end SIMD3<Float>(9.075011, 2.66, -14.244955) events 49
+Rehearsal 60 Hz, side 0.9904628 pool margin 0.42573738 vertical m/s 1.0017586 end SIMD3<Float>(9.075022, 2.66, -14.245123) events 49
+Rehearsal 120 Hz, side 0.9904952 pool margin 0.42572212 vertical m/s 1.0018444 end SIMD3<Float>(9.075014, 2.66, -14.24516) events 49
+Rehearsal 144 Hz, side 0.99050474 pool margin 0.42569542 vertical m/s 1.0018501 end SIMD3<Float>(9.075008, 2.66, -14.245175) events 49
+Compared 34 scenarios, 26168 frames × 16 fields and 167 actions. Peak absolute error 0.0 (continuous tolerance 1e-05, discrete exact), event mask 115, visited places 0..<20
+Coverage: 20 viewpoints; 28 seats (RestSeat count, kinematic pose, baked height/material proxy); 19+ glass panes / 320 sprint approaches; 34 trace scenarios / 26168 frames / 167 actions / 115 events

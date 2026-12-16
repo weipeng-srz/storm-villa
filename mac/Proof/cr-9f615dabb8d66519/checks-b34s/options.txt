@@ -1,0 +1,6 @@
+Resources: /private/tmp/caperain-opt/r51build/mac/Build/岬雨.app/Contents/Resources
+23 settings, saved endpoints, invalid settings, midnight, wind reversal, flash timing, FOV, still camera OK
+Active rain, settled pause, resize, look, disturbance and resume OK
+4 modes, overshoot, timing invalidation, hysteresis and recovery OK (synthetic timings)
+20 positions, wet film, exposure, both photo lenses, fixed live samples and the 82s route verified
+23 slider settings + saved option fields + tolerant/strict persistence + quality/render-scale decoupling + adaptive defaults OK

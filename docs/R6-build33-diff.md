@@ -1,3 +1,5 @@
+> **【20:2x 更新：build33 转回退候选（`4891999`/源 `779cb66`）；最终=build34，见 `R6-build34s-diff.md`/`ROUND50 §⑯`】**
+
 # build33 vs build30 图像 diff 结论（`cr-d3469b9d6b4f51b8`）— 015 次级门控接线（Swift-only）
 
 **采集**：2026-12-16 19:18:39–19:19:11（lead 启动）；`shots/build33/{lens,night,photo4k,extra,frozen}/`（`verified-build.txt=cr-d3469b9d6b4f51b8`）；`logs/build33/`；`reports/build33_compare.{json,md}`、`build33_after_metrics.json`。**版本**：= build30 视觉（shaders 同 b30）+ **015 次级门控接线（Swift-only）**；无新 R6 报告（R6 沿用 build30 = 71–72）。
