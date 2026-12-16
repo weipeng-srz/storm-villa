@@ -151,7 +151,7 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 - 未过清单（`R6-build23.md §4`/§0）：051 FAIL（tail 0/可见石行 0 几何不可达；lampback 15.66/strict 35/mid 9.71）；081 FAIL·PARTIAL（主簇 325/pool_right 333/p99 205；steps 21.2；孤点 56/密带 7✓）；082 PARTIAL（raw 342/ring c 7.29·8.7/clean 323.8；right 179.1/夜 170/roi_lower 427.4；1280 偏青蓝）；053 ridge short 2/109 + 灰块 14.21 + 窗 mean 71.45；054 9/451（qa5 v16 23/443）；095 PARTIAL（1.03%/max 101；qa5 2.01 万px/4K 11.11）；060 帧暖 sat 91.3（相对 ok）；house 平坦；露台 63.0/w1.73/c8.11；上/lower glass 偏亮低对比；海 contrast 12.24（目标 17.87）；sky sat 58.8 过/B+8。
 - **build24 已评 69–70（边际+0.5–1）**：赢=051 lampback 13.92/foot 8.53/mid 8.35、081 主簇 179→138（qa5）/325→259（world）、steps 18.49、sky sat 56.2/B 135、云隙 .610/.349、n1 lampback 16.03、v1 84.28；输=**095 回退**（2.01→2.75 万px、v3 2.09→3.31、4K 11.11→12.45）、064 B 仍 40.8、053 2/108、054 9/448、082 持平、Ocean v4 未入 → **不切换**。
 - **归因修正**：064 B+3 = 叶侧 A03 v4 + A01/A02（非 Clouds）；053/054 = 叶侧 A03 v4 + A01/A02（非 Clouds；Ocean v4 不会修）；051 tail 几何不可达（接受 FAIL；mid/505–540/p95 已入卡/近卡）。**b25（若开）**：Ocean v4 + A03 B55（B→38.6–39.1）+ 082 池反射 A/B + 095 + house 曝光 −2Y + 051 取中/lampback + 053/054 叶侧 A/B → ~70–72。
-- 交付文件：`R6-build23.md`（终稿）、`R6-build24.md`（已评不切换）、`ROUND50.md`（本文件）、`R6-final.md`、`R6-build21.md`/`R6-build22.md`/`R6-build20/18/13.md` 历史；`reports/build23_*`/`build24_*`、`shots/build23/`/`build24/`、`logs/`。
+- 交付文件：`R6-build23.md`（回退候选）、`R6-build24.md`（已评不切换）、`ROUND50.md`（本文件）、`R6-final.md`、`R6-build21.md`/`R6-build22.md`/`R6-build20/18/13.md` 历史；`reports/build23_*`/`build24_*`、`shots/build23/`/`build24/`、`logs/`。
 
 
 ---
