@@ -226,4 +226,5 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 - **b35**（Light b19 式 practicalTint+ambient cut，`cr-6d3b320db616639d`）：house Y 68.9→68.3、warm 10.8→10.1（反降）、night/064 余量变差 → 弃。
 - **b36**（池面平面反射 ×0.80，`cr-ce24d4f2c4e0d6d9`）：085/4K 池与 081 改善，但 082 ring lap −15.4%/clean 跌破 320/fore·right 跌破 base → 弃。
 - **b37**（仅 ring-lip glint ×0.80，`cr-043aa6aa2e5525dd`）：全部池面指标与 build34s 相同 → 弃（glint 非主因）。
+- **cull 复核**：`CAPE_CULL=1` 仍改 18/20 机位（approach mean 11.7、max 238）；`CAPE_ROOM_CULL=1` 改 4/20（lens/16 mean 1.69、insideSea 0.66）→ 022/023 均**不切默认**。
 - 结论：**最终仍为 build34 `cr-9f615dabb8d66519`**；详见 `docs/R6-EXPERIMENTS.md`。并行文档更新：`docs/R51-PERF.md`（build30↔build34 同窗口离屏快筛，8–10 FPS，远未达 60 FPS）、`docs/R51-AGENTS.md`（A01–A50 清单）、旧“build21–34 未测”句修正。

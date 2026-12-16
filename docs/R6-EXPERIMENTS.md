@@ -17,3 +17,11 @@
 - **b37 的启示**：`skyGlint*glint` 不是 081 主簇/池面 p99 的主要来源；此前估计的“只压 glint/spec 即可降主簇”不成立。
 - **b35 的启示**：`practicalTint` + ambient cut 在 b21 的 Light 档位上已接近饱和；继续同方向只会压低 warm 与 night/064 余量，house 的 p5/dark/sat 差距主要不是靠整体 ambient 再降能补齐。
 - 本轮另有并行文档更新（`4a0f326`/`a72b24b`/`0b92ac9`）：`docs/R51-PERF.md`（build30 vs build34 同窗口离屏快筛：q2 8.352→8.340、q1 6.761→7.295、q0 9.232→9.498、q1fx 9.804→9.933；8–10 FPS，远未达 60 FPS；非 20 分钟/M3 Max）、`docs/R51-AGENTS.md`（A01–A50 工作清单）及性能“未测”旧句修正；无构建输入变化。
+
+## 附：cull 开关复核（022 / 023；不改变交付）
+
+同一 build34 app（`cr-9f615dabb8d66519`）仅改环境变量 A/B，未重建；`shots/b34cull` / `shots/b34rc`：
+
+- **`CAPE_CULL=1`（022 单面/背面剔除）**：20 机位中 **18 个变化**——`approach` mean 11.68（>8 31.9%）、`poolDown` 9.43（>8 18.5%）、`stairs` 5.30、`courtGlass` 4.74、`night/4` 4.04、`lens/2` 2.74、`lens/1` 1.44、`4K` 1.44、`insideSea` 1.35、`lens/6` 1.25；max 143–238。→ 当前几何下仍会误剔（P0 级暗块），**默认必须保持关闭**；022 维持部分，需 winding 审计修 cull 后再启。
+- **`CAPE_ROOM_CULL=1`（023 房间剔除）**：20 机位中 **4 个变化**——`lens/16` mean 1.686（>2 3.1%）、`insideSea` 0.664（2.37%）、`lens/2` 0.12%、`lens/1` 0.00（max 2）；其余 ≤噪声。→ 门窗/玻璃反射路径仍会漏剔，**默认保持 opt-in**；023 维持部分，需先修玻璃/次级路径的 portal 判定。
+- 结论：022/023 本轮**不切默认**（避免以 P0 换微小性能），性能仍靠 026–028 等 Renderer 项与后续 cull 修复。
