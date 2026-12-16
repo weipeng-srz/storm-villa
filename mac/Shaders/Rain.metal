@@ -630,7 +630,7 @@ inline void rainLeaf(MeshVertex blade,constant Frame &f,thread const RainBatch &
     float2 axis=f.weather.xy,across=float2(-axis.y,axis.x);
     float turn=dot(origin.xz,weatherPhaseAxis(axis)-float2(.74f,-.395f));
     // 067: leaf drips share the canopy's gust sway (ridge leads, lee lags).
-    float gust=weatherGustSway(release,(float(blade.fx.x)-.5f)*96.f+turn,origin.xz,axis);
+    float gust=weatherGustSway(release,(float(blade.fx.x)-.5f)*188.f+turn,origin.xz,axis);
     float pulse=release*4.9f+dot(origin.xz,float2(1.91f,2.42f))+23.f*seed;
     float wind=clamp(f.climate.y,0.f,1.5f);
     float bend=float(blade.fx.y)*1.25f*wind*gust;

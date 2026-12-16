@@ -149,6 +149,8 @@ class Aroid extends Plant{
     const left=this.r(.931,1.04),right=this.r(.94,1.085)
     const basal=arrow?.365:split?.208:.249
     const ripples=arrow?27:split?18:13
+    const start=this.b.xyz.length/3
+    let minLat=Infinity,maxLat=-Infinity
     sheet(this.b,n,m,gaps,thickness,(u,t,lip)=>{
       const r=abs(u),flank=Math.sign(u),wave=sin(PI*t)
       const breadth=.012+(1-t)**(arrow?.946:split?.747:.878)*(.69+2.31*t-1.275*t*t)
@@ -161,6 +163,8 @@ class Aroid extends Plant{
       const height=length*(cos(angle)-cos(tilt))/arc
       const roll=.037+rolled*(2.31+.32*flank)+dry*.47
       const lateral=w*sin(roll*u)/roll+turn*length*t*t
+      if(lateral<minLat)minLat=lateral
+      if(lateral>maxLat)maxLat=lateral
       const channel=.026*exp(-r*53)*(1-t)
       const fold=(arrow?.164:-.094)*r-.217*r*r+twist*u*sin(3.91*t+seed)
       const corrugation=.043*r*sin((divisions||6)*PI*2*t+flank*.84+.75*r)
@@ -176,6 +180,11 @@ class Aroid extends Plant{
           .5+u*.5,t,kind,seed,age,ao,bend,flutter,layer)
       }
     })
+    // The sheet's UVs are warped around holes and emitted as quads are
+    // visited, so the generic row scan cannot recover this leaf's metric
+    // UV span. The generator already knows both dimensions; carry them
+    // through the geometry for bake (see Bed.measure / bake.mjs).
+    this.b.measure(start,maxLat-minLat,length)
   }
 
   // New growth remains a wrapped scroll above a papery sheath. Wind
@@ -186,6 +195,7 @@ class Aroid extends Plant{
     stalk(b,spike,leaf.stem,this.tint,.08,t=>h*(.009-.005*t),8,8)
     const seed=this.seed()
     const q=spike(1)
+    const start=this.b.xyz.length/3
     sheet(b,9,22,[],.00068,(fraction,t)=>{
       const u=.5+.5*fraction,theta=yaw-8.13*u+1.09*t
       const radius=h*(.009+.021*u)*(.126+sin(PI*t)**.656)
@@ -194,6 +204,9 @@ class Aroid extends Plant{
         q[2]+reach*sin(yaw)+(radius+offset)*sin(theta),u,t,leaf.glossy,seed,.045,.64+.27*t,
         q[3]+.051*h*t*t,.008*h*t*t,layer)
     })
+    // The rolled juvenile leaf has no flat row grid; its unrolled extents
+    // follow the same spiral and travel as the adult blade.
+    this.b.measure(start,h*.16,h*.30)
     const sheath=arch(p,yaw+.16,.076*h,.178*h,.018*h,.007*h)
     stalk(b,sheath,leaf.nut,seed,.67,t=>h*(.015-.014*t),8,8,.47)
   }

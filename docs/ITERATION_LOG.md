@@ -82,3 +82,12 @@
 - **round51/build34 `cr-a25d82122be764f4` 未采纳（20:00）**：源 `f197016`（=b33 + a01 镜像叶 winding / a07 2F 灯格 y+0.10 / a08 测试 / a11 lounge inset 18.82；4 新 tests→122）；check34 红（`canopy 96210 != source reference 96250`）根因 = **Node/V8 运行时差异**（real Node V8 13.6 烘 build34→canopy 96210；Electron shim V8 15.2 源参考→96250；同运行时下 be3092a/f197016 源结果相同、a01 不改 counts）→ 跨运行时假红、非代码缺陷；R6≈71–72≈b33 无提升 → `reset --hard be3092a`，分支 `round51-build34` 留档；最终仍 build33。
 
 - **R6 视觉实验（20:40–21:00）**：b35（Light b19 式）house/warm 无改善且 night/064 变差；b36（池面平面反射 ×0.80）085/081 改善但 082 ring/clean 明显回退；b37（仅 ring glint ×0.80）无可测效果 → 三者均弃，最终仍 build34 `cr-9f615dabb8d66519`。详见 `docs/R6-EXPERIMENTS.md`。并行文档：`docs/R51-PERF.md`（build30↔build34 离屏快筛 8–10 FPS、远未达 60 FPS）、`docs/R51-AGENTS.md`、性能旧句修正（`4a0f326`/`a72b24b`/`0b92ac9`）。
+
+### ROUND52 叶片专项（2026-12-16 21:10–22:35；候选，未验收）
+
+- **50 个真实子角色** `R52-A01`…`A50` 并发（峰值 running=50）；阶段 1 只读报告在 `/tmp/caperain-r3/agents/R52-Axx/`，主控集成 21 个源文件 + 2 个测试（`tests/r52-leaf.test.mjs`、`tests/a27-palm-phase.test.mjs`）。`R52-A42`/`R52-A46` 初实例失败后重跑；全套流程见 [R52-AGENTS](R52-AGENTS.md)。
+- **覆盖范围**：Aroid 叶片度量（新增 `Bed.measure`/`leafwidth`/`leaflength`，bake 读取；206,788 个叶顶点 code/length 从 0 变非零）、Margin 撕裂碎片整叶度量、叶背/透光/天空逆光/反射端透光、阴影透射、湿膜 rim/水珠次像素/A33 湿藏、夜间 Film 保色相 toe、叶脉 lodBias/香蕉侧脉、树冠中脉、棕榈羽片/扇叶/风相位（family4 /188、family5 /384）、蕨类生长态、兰花唇瓣、崖岸 bench 抬根与生境叶型、近林补冠、LOD 密度、镜头 064 量化工具。
+- **A22 批次 AO 实测后回退**：温和 canopySky 使 064 P50 56.8→60.1、P95 97.7→101.0、contrast 14.32→14.53、>90 9.30→12.27%，超出当前卡；本轮不接线。A25 的 2π 折返因 `weatherPulse` 含 .61/1.71/3.05 频率、非 2π 周期而拒绝；A30 与 A21 重复未入。
+- **候选构建 `cr-19d8e70ddca6d8aa`**（V8 15.2 shim；17,505,449v/21,713,417t；shader 443,860 B；tests 127/127/0/0）。064 final：P50 57.7/P95 98.3/contrast 14.26/>90 9.90%/sat 31.9/RGB (44.8,66.4,38.4)；4K 叶 P50 57.5/P95 102.1；夜 n1 mean 26.75→28.45（nb 8.18→6.63%）、n4 26.96→28.45（nb 24.35→20.15%）；clip 0。lens/3 静息 diff 4.16 集中在右下叶片（A38/A10/A39/A09/A05/A04），天空/海面不变；未做独立全帧评分。
+- **原生 check 未绿**：`check.sh r52-leaf` 前置 gate/options/still/player/navigation/trace/gym/audio/geometry/rain 通过，wind-check 失败（`q1-steady-60fps sector 18 was never refreshed`；31 dynamic/23 far，质量 1 budget 1/30 帧；禁用 A38/A09 的试验仍触发 far probe hit non-foliage）。候选不得标记 check 通过或采纳；详细探针见 `/tmp/caperain-r3/wind-debug*.log`。
+- **状态**：候选，未独立 QA/未重评 R6/未达 ≥90/未测 20 分钟 60 FPS/M3 Max；build38 仍是此前最终交付候选，回退基线保留。目标 `docs/TARGET-ANALYSIS.md` 的 fg_left/fg_right 旧目标行已按 03 图复测值校正说明（fg_left 已≈目标；不再全局压蓝）。

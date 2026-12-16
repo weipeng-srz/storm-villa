@@ -245,7 +245,7 @@ inline float4 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
         float weather=saturate(.105f+.46f*exposed+.43f*windward+.14f*catchment);
         float filmShare=saturate(.33f+.25f*catchment+.24f*exposed+.21f*windward+.11f);
         float cover=rain*weather*filmShare*(1.f-.42f*lower-.16f*rim)
-                   *(1.f-.60f*(k==6u?worn:damage));
+                   *(1.f-.60f*damage);
         // Mirror the raster cuticle's weather-side gate (064 QA-L-04): the
         // film pigment and water absorption follow `side`, so a reflected
         // blade keeps the same exposed/lee separation as the main view.
@@ -276,7 +276,7 @@ inline float4 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
             float grazing=powr(saturate(1.f-dot(n,viewW)),3.f);
             float closeW=1.f-smoothstep(4.5f,9.5f,distance(f.eye.xyz,hitPoint));
             sheen=cover*side*(.62f*windward+.38f*exposed)*(1.f-.55f*lower)
-                 *(.034f*skyUp*skyUp+.28f*cloud+.22f*grazing)*(.2f+.8f*closeW);
+                 *(.034f*skyUp*skyUp+.28f*cloud+.22f*grazing)*(.2f+.8f*closeW)*(1.f-rim);
         }
     }
     // One reflection sample has no screen derivatives; retain the baked

@@ -351,6 +351,7 @@ for(const {m,family,rig,clear,variant} of entries){
   }else if(seenVegetation&&!clear&&family!==8&&family!==9){fail(`${name}: rigid mesh after foliage stream`) }
   const col=a.tint||a.skin||a.habit
   const span=family===4?leafDimensions(g):null
+  const leafWidth=a.leafwidth,leafLength=a.leaflength
   const skin=a.incident,flex=a.flex||a.motion||a.stepData,d=a.detail
   const style=a.style
   nm.getNormalMatrix(m.matrixWorld)
@@ -376,7 +377,7 @@ for(const {m,family,rig,clear,variant} of entries){
       // family 4: nominal blade width in mm and blade length in metres.
       const widths=span.widths,lengths=span.lengths
       if(!widths||!lengths||widths.length<n||lengths.length<n)fail(`${name}: leaf dimensions do not cover the mesh`)
-      code=widths[i]
+      code=leafWidth&&leafWidth.getX(i)>0?Math.round(leafWidth.getX(i)*1000):widths[i]
       if(!Number.isFinite(code))fail(at+' leaf width is not finite')
       u16[v+7]=code // original float-to-uint16 truncation
     }else{
@@ -385,7 +386,7 @@ for(const {m,family,rig,clear,variant} of entries){
       u16[v+7]=Math.round(code)
     }
     codeLocal[i]=u16[v+7]
-    let normW=span?span.lengths[i]:d?detailY:.25
+    let normW=span?(leafLength&&leafLength.getX(i)>0?leafLength.getX(i):span.lengths[i]):d?detailY:.25
     if(!Number.isFinite(normW))fail(at+' gloss/length is not finite')
     u16[v+6]=family
     u16[v+8]=f16(norm.x);u16[v+9]=f16(norm.y);u16[v+10]=f16(norm.z);u16[v+11]=f16(normW)

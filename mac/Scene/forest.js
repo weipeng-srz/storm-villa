@@ -97,7 +97,7 @@ class Grove{
     const h=(3.72+rng()*4.63)*gap,r=(.937+rng()*.992)*gap
     const lean=.044+.122*rng(),bend=h*(.019+.029*rng())
     const stem=[x,y-.66,z,0],top=[x+cos(a)*h*lean,y+.82*h,z+sin(a)*h*lean,bend]
-    this.phase=Math.round(clamp((x*.74-z*.395)/188+.5)*65535)
+    this.phase=Math.round(clamp((x*.74-z*.395)/384+.5)*65535)
     const k=rng()
     this.stem(stem,top,.023*h,k,near)
     this.crown(top,r,h*(.14+.17*seed),k,seed,near,far)

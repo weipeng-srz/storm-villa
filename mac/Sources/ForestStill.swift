@@ -310,8 +310,13 @@ final class ForestStill {
         // Forest's all-weather envelopes were derived for wind <= 1.5 and
         // rain <= 2.0. Keep motion proofs inside that contract.
         let rain=frame.climate.x,wind=frame.climate.y
+        // The swept leaf envelopes assume a unit wind heading: animateBotany
+        // displaces along `along` itself (not its normalized direction), so a
+        // vector longer than 1 can leave the bounds. Player emits cos/sin, but
+        // any other FrameData producer must hold the same contract.
+        let heading=frame.weather.x*frame.weather.x+frame.weather.y*frame.weather.y
         return rain.isFinite && wind.isFinite && rain>=0 && rain<=2.0 &&
-               wind>=0 && wind<=1.5 && abs(frame.weather.x)<=1.01 && abs(frame.weather.y)<=1.01
+               wind>=0 && wind<=1.5 && heading.isFinite && heading<=1.0201
     }
 
     private func motionValid(_ frame:FrameData,_ ref:Pose)->Bool {

@@ -13,8 +13,8 @@ const seedFor=p=>randSource(plantKey(p.x,p.y,p.z,73814))
 // Adding a phase delay (seconds) to the root phase is what makes the peak
 // travel through trunk -> petiole -> tip and lets the tip rebound after the
 // trunk has already eased back, instead of the whole crown moving as one
-// rigid fan. 96 phase units = 1/1.13 s of wave travel in the shader.
-const lagOf=seconds=>seconds*1.13/96*65535
+// rigid fan. 188 phase units = 1/1.13 s of wave travel in the shader.
+const lagOf=seconds=>seconds*1.13/188*65535
 class PalmBed extends Bed{
   lag=0
   root(...args){

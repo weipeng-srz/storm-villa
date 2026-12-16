@@ -40,6 +40,15 @@
 
 已知未完成（以优化报告与 TRACEABILITY 13:55 终态为准）：低档回退仍在（build8 −26~−29%；不是 lanes/resync；待 batch3 定位新 shader/046/048/023/Transport/022 拆分）；P0 变暗根因=022 cull（build8 默认开误剔；build10 默认关 + 恢复 4 shader；build10 R6 复评（14:18；R6 终评已出（14:31；未通过、未达 90） `build10-b10_compare.md`）：曝光/变暗恢复（v1/v2/v3/v6/v16 PASS；v6 61.67 vs 63.06、v16 73.89 vs 81.43；v9 WARN −7.6）；081 全 PASS（279→116/164→64/310→189）；051/053/054/064/082/095 仍未过/回退；build10 R6 仍总体未通过；build11/12 无干净 A/B；权威 A/B=ad375f2/build8 窗口（build8 低档仍 −26~−29%）；下一窗口若成再填；check：check 结果待填（不能写通过）：build12b check 正在 b12src 上重跑（4 mm nav；still 820）；此前 `checks-b12` 因编译期间 `nav-check` 被改而失败（`input file ... modified during the build`，仅出 shader.txt）；待重跑结果回填。
 
+## ROUND52 叶片候选（2026-12-16 22:35；未验收）
+
+- **50 个叶片岗位已完成**（`R52-A01`…`A50`，峰值 50 并发；`R52-A42`/`R52-A46` 初实例失败后各重跑一次），只读报告在 `/tmp/caperain-r3/agents/R52-Axx/`；合入/处置见 [R52-AGENTS](R52-AGENTS.md)。主控集成 21 个源文件 + 2 个测试。
+- **候选构建 `cr-19d8e70ddca6d8aa`**（V8 15.2 shim；17,505,449 顶点 / 21,713,417 三角；shader 443,860 B；全测试 **127/127/0/0**）；build38 仍是此前最终交付候选。**未独立 QA/未重评 R6/未达 ≥90/未测 20 分钟前台 60 FPS/M3 Max**。
+- **064 叶 ROI**（1280×720）：final P50 57.7 / P95 98.3 / contrast 14.26 / >90 9.90% / sat 31.9 / meanRGB (44.8,66.4,38.4)；build38 为 56.8 / 97.7 / 14.32 / 9.30% / 30.6 / (43.6,65.5,39.2)；目标 60.3 / 99.1 / 12.94 / 10.66% / 33.4 / (45.4,66.4,38.2)。**仍余 4K P50 下沿与 green 偏低**。
+- **A22 冠层 AO** 已实测：温和接入会把 064 推到 P50 60.1 / contrast 14.53 / >90 12.27%，故本轮不接线，保留为后续单变量课题；**A25 的 2π 折返与 A30 的重复天空项未采纳**（理由见 R52-AGENTS）。
+- **原生 check 未绿**：`check.sh r52-leaf` 在 wind-check 失败（`q1-steady-60fps sector 18 was never refreshed`；31 dynamic、23 far，质量 1 budget 1/30 帧）；此前 gate/options/still/player/navigation/trace/gym/audio/geometry/rain 均过。禁用 A38/A09 的试验仍触发 `far probe hit non-foliage`，需在验收阶段重定 wind 探针/扇区刷新或缩小本轮几何改动范围；**候选不标记为 check 通过**。
+- **后续验收**：独立视觉 QA（062 近景、064/056/057、053/054、4K、夜景）、真实前台 20 分钟/性能、`check.sh` 结果归档、A02 连通分量泛化、A06/A07/A22 等残余。
+
 ## 每轮固定动作
 
 1. 从 Git 导出独立目录，记录提交、构建编号与指纹输入数；按[验收指南](VALIDATION.md)构建、`npm test`、`verify`、`smoke`、`check`。

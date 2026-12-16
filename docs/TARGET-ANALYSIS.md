@@ -1,4 +1,7 @@
 # 最终目标图分析（用户 2026-12-16 16:08 提供）
+
+> **Round52 叶片目标复测（2026-12-16 22:xx，A18/A43 与主控独立复算）**：把 `03-final-target.jpg` 以 Lanczos 缩到 1280×720 后按标准 ROI 重测，`fg_left=(0,507)-(507,720)` 为 meanRGB **(62.6,86.8,71.9)**、sat(mean(max−min))=**45.3**、P50 75.4、P95 142.9、contrast 16.28；`fg_right=(912,568)-(1161,652)` 为 **(45.4,66.4,38.2)**、sat **33.4**、P50 60.3、P95 99.1、contrast 12.94。下表 fg_left/fg_right 目标行的旧值（B 57.9/45.9、sat 55.1/43.0）无法在新目标图上复现，不能作为“全局压蓝/全局加黄”的指令；build38 的 fg_left 已≈目标，fg_right 只差 R/sat 的 1–3 级。叶色后续以 064 卡和上述复测值为准；其余区域的旧值仍为历史口径，见 `docs/R52-AGENTS.md`。
+
 - 文件：仓库副本 `CapeRain-Codex/03-final-target.jpg`（2730×1536；用户：“最终目标如此图”；分析时副本 `/tmp/caperain-opt/target/final-target.jpg`）；与仓库 `CapeRain-Codex/02-target.png` 不同（resize 后 mean abs diff 28.6）→ **新目标图优先**；构图相似（v1：左侧海/浪/云隙、右侧双层玻璃别墅暖光、前景芭蕉/棕榈、无边泳池、湿石露台/灯柱）。
 
 ## 区域实测（显示值 0–255；Y′=0.2126R+0.7152G+0.0722B；warm=R>120&R>1.16G&R>1.35B）
