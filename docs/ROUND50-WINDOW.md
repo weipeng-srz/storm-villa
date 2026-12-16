@@ -1,4 +1,4 @@
-> **交付状态（19:0x）**：最终候选=build30 `cr-ce02b83c3137e6d7`（源 commit `addc5f5`）；回退候选=build28 `cr-5eb2cdc8a17ca25d`（71）、次级回退=build26 `cr-84845c744a2583b5`（70）；**性能 clean A/B 仍仅针对 build20 `cr-c257d5d33ac19b57`（窗口3）**；build21–build31 均未测，不继承 build20 数字；60 FPS 未达。
+> **交付状态（19:35）**：最终候选=build33 `cr-d3469b9d6b4f51b8`（源 commit `779cb66`；=b30 视觉+015 次级门控接线）；视觉基准/回退=build30 `cr-ce02b83c3137e6d7`；回退候选=build28 `cr-5eb2cdc8a17ca25d`（71）、次级回退=build26 `cr-84845c744a2583b5`（70）；**性能 clean A/B 仍仅针对 build20 `cr-c257d5d33ac19b57`（窗口3）**；build21–33 均未测，不继承 build20 数字；60 FPS 未达。
 
 # 窗口3（Round 50）干净 A/B 报告 — verify-perf
 
@@ -96,7 +96,7 @@
 1. **窗口有效**：16 次 preflight heavy=0；ws/avconf/vt ≈0–2%；base→base2 漂移 ≤2.7%（OK）；与 13:49 base 一致（−1~−4%）。
 2. **build20 `cr-c257d5d33ac19b57` 性能**：q2 **+25.1%/−21.3%**（真实收益；refit 22.63→6.06M）；**低档 q1/q0/FX 仍 −28.9%/−30.4%/−30.1% FPS，GPU +38.7%/+42.1%/+40.3%** → **不达标**。b12b 与 build20 基本持平（差 −2~−3%，在漂移量级）；cull 默认关 + 新 bake（tris −13~19%）+ Ocean/Clouds/Rain/Reflections 未改善低档。
 3. **低档回退性质（干净窗口确证）**：非几何（tris 降、refit 降/持平）、非 draw 数主导（**去首帧中位：v1 q0 draws 212 vs 282 更少仍 +30.5ms**）；**v3 持平、v1/v2/v6 +18–45ms** → v1/v2/v6 特有的每像素/固定阶段成本（候选：batch2 新 shader 批 House/Light/Transport/Film/Surfaces、046/048 room-bounds/cove、023 房间筛选、Transport/Film 采样、Clouds/Ocean/Reflections；需 pass 阶段或 shader 回退 A/B 定位）。draws（全帧均值 +22~+124，v2/v6 集中）与 CPU（+1.1~1.8ms）是次级回退，需一并修；内存 +~300MiB、冷启动 TTFF +4.8s 亦需纳入。
-4. **口径**：本文件 clean A/B 仅针对 **build20 `cr-c257d5d33ac19b57`**；**build21 `cr-65024acc3b85a6fb`**（`final-apps/build21.app`，16:54；仅 Botany/Reflections/Film 3 shader 调参修 064/饱和）与 **build21–build31**（build30 最终交付候选；b28 回退；b26 次级）**性能未测，不得用 build20 数字代替**——**build21 的 `check.sh` 已绿（`b21-check.log` 16:58：`Checks complete for cr-65024acc3b85a6fb`、`Wind check passed`、`CHECK_EXIT=0`）**，即 build21 是“check 通过的未测性能候选”；build20 的 `check.sh` 在本窗口时未绿（b19 check 因并发 check 冲突失败；build20 check 于窗口后跑），需补绿后验收。qa5 A49 独立复算（`FINDINGS-round50-window.md` + `out/window3-recompute.*`）逐项吻合；已采纳其两点小注（逐机位口径、load 日志 bug）。
+4. **口径**：本文件 clean A/B 仅针对 **build20 `cr-c257d5d33ac19b57`**；**build21 `cr-65024acc3b85a6fb`**（`final-apps/build21.app`，16:54；仅 Botany/Reflections/Film 3 shader 调参修 064/饱和）与 **build21–33**（build33 最终交付候选；b30 视觉基准/回退；b28 回退；b26 次级）**性能未测，不得用 build20 数字代替**——**build21 的 `check.sh` 已绿（`b21-check.log` 16:58：`Checks complete for cr-65024acc3b85a6fb`、`Wind check passed`、`CHECK_EXIT=0`）**，即 build21 是“check 通过的未测性能候选”；build20 的 `check.sh` 在本窗口时未绿（b19 check 因并发 check 冲突失败；build20 check 于窗口后跑），需补绿后验收。qa5 A49 独立复算（`FINDINGS-round50-window.md` + `out/window3-recompute.*`）逐项吻合；已采纳其两点小注（逐机位口径、load 日志 bug）。
 5. **待补（建议）**：① build20 `pass q0/q1/fx`（counter；90s 干净窗口）直接定位 +18–45ms 阶段；② shader 回退 A/B（House/Light/Transport/Film vs batch2 原版）或 `CAPE_*` 开关；③ `FRAMES=400 SETTLE=24` 稳态（1% Low 已有 n≥100 的 default 值）；④ paired/wind/成本拟合/walkbench；⑤ build21 性能；⑥ 视觉 P0（cull off 后亮度）确认；⑦ build20 全量 check + commit。
 
 ## 6. 证据
