@@ -67,18 +67,20 @@ export const ROOMS = Object.freeze({
 
 export function roomOf(x, y, z) {
   if (x < pier) {
-    if (z < sill) {
-      if (y >= 4.44 && y <= 7.45) return 4
-      if (y >= .96 && y <= 3.97) return x < 6.215 ? 2 : 3
+    // Rain court: tea room on the west, reception on the east, master
+    // bedroom above the reception only (the tea room has a roof, not a room).
+    if (z >= north && z <= sill) {
+      if (y >= 4.44 && y <= 7.45) return x >= 6.28 && x <= 15.53 ? 4 : 0
+      if (y >= .96 && y <= 3.97) return x >= .54 && x <= 15.53 ? (x < 6.215 ? 2 : 3) : 0
       return 0
     }
-    if (z >= 18.6 && x > .54 && x < 12.56 && y >= 3.6 && y <= 7.5) return 1
+    if (z >= 18.6 && z <= 26.02 && x > .54 && x < 12.56 && y >= 3.6 && y <= 7.5) return 1
     return 0
   }
   if (x > east || z > 26.02 || z < north) return 0
   if (z >= 18.6) return y >= 4.44 && y <= 7.45 ? 14 : 0 // gym bay
   if (z < sill) return y >= .96 && y <= 7.45 ? 13 : 0 // stair hall and void
-  if (x >= spine) return (y >= .96 && y <= 3.97) || (y >= 4.44 && y <= 7.45) ? 15 : 0
+  if (x >= spine) return z <= 18.58 && ((y >= .96 && y <= 3.97) || (y >= 4.44 && y <= 7.45)) ? 15 : 0
   if (y >= .96 && y <= 3.97) {
     for (let r = 0; r < 4; r++) if (z >= halls[r] + .083 && z <= halls[r + 1] - .083) return 5 + r
   }
@@ -86,6 +88,49 @@ export function roomOf(x, y, z) {
     for (let r = 0; r < 4; r++) if (z >= halls[r] + .083 && z <= halls[r + 1] - .083) return 9 + r
   }
   return 0
+}
+
+// Vertical extent (floor .. ceiling) of each room, in world y. The stair hall
+// and the upper gallery span both storeys.
+const ROOM_FLOOR = Object.freeze({
+  1: [3.6, 7.5], 2: [.96, 3.97], 3: [.96, 3.97], 4: [4.44, 7.45],
+  5: [.96, 3.97], 6: [.96, 3.97], 7: [.96, 3.97], 8: [.96, 3.97],
+  9: [4.44, 7.45], 10: [4.44, 7.45], 11: [4.44, 7.45], 12: [4.44, 7.45],
+  13: [.96, 7.45], 14: [4.44, 7.45], 15: [.96, 7.45]
+})
+
+// A 1.5 m cell is taller than a storey's usable band: the cell at y = 3.75
+// spans 3.00-4.50 and therefore covers both the lower room's ceiling zone
+// (up to 3.97) and the upper floor surface (4.44-4.50). Classifying the cell
+// by its centre alone put the whole upper floor in the lower room's bin, so
+// the upper room's lights were excluded and the floor rendered nearly dark.
+// The cell's rooms are the union of the non-zero `roomOf` results at its
+// centre and at its eight inset corners (the same set `Light.metal`'s
+// roomVolume sees across the cell).
+export const CELL_ROOM_INSET = .005
+export function cellRoomsAt(b) {
+  const [cx, cy, cz] = cellCentre(b)
+  const h = GRID.cell / 2 - CELL_ROOM_INSET
+  const set = new Set()
+  for (const dx of [-h, h]) for (const dy of [-h, h]) for (const dz of [-h, h]) {
+    const r = roomOf(cx + dx, cy + dy, cz + dz)
+    if (r) set.add(r)
+  }
+  const r0 = roomOf(cx, cy, cz)
+  if (r0) set.add(r0)
+  return [...set].sort((a, b) => a - b)
+}
+
+// Weight reference height for a room inside a cell: the midpoint of the
+// room's vertical overlap with the cell. For the slab cell this is 3.49 m
+// for the lower room and 4.47 m for the upper room, so each layer's lights
+// are ranked for the surface they actually light.
+function cellRoomRefY(rid, cy) {
+  const bounds = ROOM_FLOOR[rid]
+  if (!bounds) return cy
+  const lo = Math.max(bounds[0], cy - GRID.cell / 2)
+  const hi = Math.min(bounds[1], cy + GRID.cell / 2)
+  return lo < hi ? (lo + hi) / 2 : cy
 }
 
 // The 45 architectural downlights whose fixtures are built by Masonry.js
@@ -221,38 +266,46 @@ export function buildLightGrid(lights, {legacy = false, detail = false} = {}) {
   const bins = new Uint16Array(n * slots).fill(65535)
   const R2 = legacy ? LEGACY.bakeRadius2 : RADIUS2
   const room = new Uint8Array(n)
+  const cellRooms = new Array(n)
   const candidates = detail ? new Array(n) : null
   const lightRoom = lights.map(l => l.room ?? roomOf(l.x, l.y, l.z))
-  for (let z = 0; z < GRID.nz; z++) for (let y = 0; y < GRID.ny; y++) for (let x = 0; x < GRID.nx; x++) {
-    const b = (z * GRID.ny + y) * GRID.nx + x
+  for (let b = 0; b < n; b++) {
     const [cx, cy, cz] = cellCentre(b)
+    // `room` keeps the centre classification (used by the report's room
+    // samples); the bin partition uses every room the cell touches.
     room[b] = roomOf(cx, cy, cz)
-    const rid = legacy ? 0 : room[b]
+    const rs = legacy ? [] : cellRoomsAt(b)
+    cellRooms[b] = rs
     const own = [], ext = [], all = []
     for (let i = 0; i < lights.length; i++) {
       const l = lights[i]
+      const lr = lightRoom[i]
       const dx = l.x - cx, dy = l.y - cy, dz = l.z - cz
       const d2 = dx * dx + dy * dy + dz * dz
       if (d2 > R2) continue
       // Downlights do not reach cells more than 1.09 m below or 4.25 m
       // above them; keeps dead slots out of the table.
       if (l.profile === PROFILES.downlight && (dy < -1.09 || dy > 4.25)) continue
-      const entry = {id: i, weight: weightOf(l, dx, dy, dz, d2), d2}
-      if (detail) {
-        entry.room = lightRoom[i]
-        if (rid > 0) {
-          if (lightRoom[i] === rid) { own.push(entry); all.push(entry) }
-          else if (lightRoom[i] === 0) { ext.push(entry); all.push(entry) }
-        } else all.push(entry)
+      let entry
+      if (rs.length && rs.includes(lr)) {
+        const ry = cellRoomRefY(lr, cy)
+        const wdy = l.y - ry
+        entry = {id: i, weight: weightOf(l, dx, wdy, dz, dx * dx + wdy * wdy + dz * dz), d2}
       } else {
-        if (rid > 0) {
-          if (lightRoom[i] === rid) own.push(entry)
-          else if (lightRoom[i] === 0) ext.push(entry)
-        } else all.push(entry)
+        entry = {id: i, weight: weightOf(l, dx, dy, dz, d2), d2}
+      }
+      if (detail) entry.room = lr
+      if (rs.length) {
+        if (rs.includes(lr)) { own.push(entry); if (detail) all.push(entry) }
+        else if (lr === 0) { ext.push(entry); if (detail) all.push(entry) }
+      } else {
+        // Exterior cells (and the legacy global grid) rank every light by
+        // the centre weight; interior rooms do not leak into each other.
+        all.push(entry)
       }
     }
     let list
-    if (rid > 0) {
+    if (rs.length) {
       own.sort((a, b) => b.weight - a.weight)
       ext.sort((a, b) => b.weight - a.weight)
       list = own.concat(ext)
@@ -262,9 +315,9 @@ export function buildLightGrid(lights, {legacy = false, detail = false} = {}) {
     }
     const take = Math.min(slots, list.length)
     for (let j = 0; j < take; j++) bins[b * slots + j] = list[j].id
-    if (detail) candidates[b] = {own: own.length, ext: ext.length, total: list.length, list}
+    if (detail) candidates[b] = {own: own.length, ext: ext.length, total: list.length, rooms: rs, list}
   }
-  return {bins, room, candidates, lightRoom, slots}
+  return {bins, room, cellRooms, candidates, lightRoom, slots}
 }
 
 // --- Emissive surface geometry -------------------------------------------
@@ -458,32 +511,36 @@ function gridMetrics(lights, grid, detail, legacy) {
     const info = detail[b]
     const list = info.list
     const rid = grid.room[b]
+    // Interior cells are those whose cell volume touches a room; a light is
+    // "foreign interior" when its room is not one of those rooms. A slab
+    // cell therefore accepts both the lower room's and the upper room's
+    // lights (the upper floor surface is in the same 1.5 m cell).
+    const rs = grid.cellRooms ? grid.cellRooms[b] : []
     let beyond = 0, inRoomDropped = 0, otherInterior = 0, exteriorSelected = 0
     for (const id of sel) {
       const e = list.find(x => x.id === id)
       if (e && e.d2 > R2) beyond++
-      if (rid > 0 && grid.lightRoom[id] !== rid && grid.lightRoom[id] !== 0) otherInterior++
+      if (rs.length && grid.lightRoom[id] !== 0 && !rs.includes(grid.lightRoom[id])) otherInterior++
     }
     let dropped = 0, capDropped = 0
     for (const e of list) {
       if (selSet.has(e.id)) continue
       if (e.d2 <= R2) { dropped++; if (list.length > slots) capDropped++ }
-      if (rid > 0 && e.room !== rid && e.room !== 0) inRoomDropped++
-      if (rid === 0 && e.room !== 0) exteriorSelected++
+      if (rs.length && e.room !== 0 && !rs.includes(e.room)) inRoomDropped++
+      if (!rs.length && e.room !== 0) exteriorSelected++
     }
     // candidate histogram (within radius)
     const cand = list.filter(e => e.d2 <= R2).length
     stats.maxCandidates = Math.max(stats.maxCandidates, cand)
-    if (rid > 0) stats.maxCandidatesInterior = Math.max(stats.maxCandidatesInterior, cand)
-    if ((rid >= 5 && rid <= 12) || rid === 14) stats.maxCandidatesWing = Math.max(stats.maxCandidatesWing, cand)
+    if (rs.length) stats.maxCandidatesInterior = Math.max(stats.maxCandidatesInterior, cand)
+    if (rs.some(r => (r >= 5 && r <= 12) || r === 14)) stats.maxCandidatesWing = Math.max(stats.maxCandidatesWing, cand)
     stats.candidateHistogram[cand] = (stats.candidateHistogram[cand] || 0) + 1
     if (beyond) { stats.selectedBeyondRadius += beyond; stats.selectedBeyondRadiusCells++ }
     if (dropped) { stats.droppedWithinRadius += dropped; stats.droppedWithinRadiusCells++; stats.capacityDropped += capDropped }
     if (beyond && dropped) { stats.mixedCells++; stats.mixedDroppedWithinRadius += dropped }
     if (otherInterior) { stats.foreignInteriorSelected += otherInterior; stats.foreignInteriorCells++ }
-    if (ramp(rid) && exteriorSelected) stats.exteriorCellsSelectedInterior += exteriorSelected
+    if (exteriorSelected) stats.exteriorCellsSelectedInterior += exteriorSelected
   }
-  function ramp(rid) { return rid > 0 }
   stats.capacityDroppedCells = stats.droppedWithinRadiusCells
   return stats
 }
@@ -496,50 +553,161 @@ function roomStats(lights, grid, detail, legacy) {
   for (let rid = 0; rid < 16; rid++) {
     const ownIds = own.get(rid) || []
     const ownSet = new Set(ownIds)
+    const bounds = ROOM_FLOOR[rid]
     const cells = []
-    for (let b = 0; b < n; b++) {
-      if (grid.room[b] !== rid) continue
+    if (rid > 0) for (let b = 0; b < n; b++) {
+      // A cell serves the room when the room is in the cell's intersection
+      // set, and the cell's vertical span overlaps the room's floor band.
+      if (!grid.cellRooms[b].includes(rid)) continue
       const [, cy] = cellCentre(b)
-      if (rid === 0) continue
-      // Renderable cells: within the floor/ceiling envelope of the room.
-      if (rid <= 12 && rid >= 5) { if (rid <= 8 ? (cy < .96 || cy > 3.97) : (cy < 4.44 || cy > 7.45)) continue }
-      else if (rid === 1) { if (cy < 3.6 || cy > 7.5) continue }
-      else if (rid === 2 || rid === 3) { if (cy < .96 || cy > 3.97) continue }
-      else if (rid === 4) { if (cy < 4.44 || cy > 7.45) continue }
-      else if (rid === 13) { if (cy < .96 || cy > 7.45) continue }
-      else if (rid === 14) { if (cy < 4.44 || cy > 7.45) continue }
-      else if (rid === 15) { if (cy < .96 || cy > 7.45) continue }
+      if (bounds && (cy + GRID.cell / 2 <= bounds[0] || cy - GRID.cell / 2 >= bounds[1])) continue
       cells.push(b)
     }
-    let ownSel = 0, ownCand = 0, foreign = 0, foreignInterior = 0, full = 0, pushed = 0, maxPush = 0, withPush = 0, minOwnSel = Infinity
-    let ownCandAll = 0
+    const single = [], multi = [], slab = []
     for (const b of cells) {
+      const rs = grid.cellRooms[b]
+      if (rs.length === 1) single.push(b); else multi.push(b)
+      // Upper-floor slab cells: y = 4 spans 3.00-4.50 and includes the
+      // upper floor surface at 4.44. These are the cells that need the
+      // upper room's own lights even though the centre is in the lower room.
+      if (rid === 4 || (rid >= 9 && rid <= 12) || rid === 14) {
+        const [, cy] = cellCentre(b)
+        if (cy - GRID.cell / 2 < 4.44 && cy + GRID.cell / 2 > 4.44) slab.push(b)
+      }
+    }
+    const selOf = b => {
       const sel = new Set()
       for (let j = 0; j < slots; j++) { const id = grid.bins[b * slots + j]; if (id !== 65535) sel.add(id) }
-      if (sel.size === slots) full++
-      let os = 0, fi = 0
-      for (const id of sel) { if (ownSet.has(id)) os++; else if (grid.lightRoom[id] !== 0) fi++ }
-      const list = detail[b].list
-      const oc = list.filter(e => ownSet.has(e.id)).length // candidates inside the bin radius
-      const ocAll = list.filter(e => ownSet.has(e.id) && e.d2 <= RADIUS2).length
-      ownSel += os; foreign += sel.size - os; foreignInterior += fi
-      ownCand += oc; ownCandAll += ocAll
-      pushed += oc - os
-      maxPush = Math.max(maxPush, oc - os)
-      if (oc - os > 0) withPush++
-      minOwnSel = Math.min(minOwnSel, os)
+      return sel
     }
-    const k = cells.length || 1
+    const tally = list => {
+      let ownSel = 0, ownCand = 0, foreign = 0, foreignInterior = 0, full = 0, pushed = 0
+      let maxPush = 0, withPush = 0, minOwnSel = Infinity
+      for (const b of list) {
+        const sel = selOf(b)
+        if (sel.size === slots) full++
+        let os = 0, fi = 0
+        for (const id of sel) {
+          if (ownSet.has(id)) os++
+          else if (grid.lightRoom[id] !== 0 && !grid.cellRooms[b].includes(grid.lightRoom[id])) fi++
+        }
+        const cand = detail[b].list.filter(e => ownSet.has(e.id))
+        const oc = cand.length
+        ownSel += os; foreign += sel.size - os; foreignInterior += fi
+        ownCand += oc
+        pushed += oc - os
+        maxPush = Math.max(maxPush, oc - os)
+        if (oc - os > 0) withPush++
+        minOwnSel = Math.min(minOwnSel, os)
+      }
+      const k = list.length || 1
+      return {
+        cells: list.length,
+        ownCandidatesMean: +(ownCand / k).toFixed(3),
+        ownSelectedMean: +(ownSel / k).toFixed(3),
+        ownPushedMean: +(pushed / k).toFixed(3),
+        ownPushedMax: maxPush, cellsWithPushed: withPush, ownSelectedMin: list.length ? minOwnSel : null,
+        foreignSelectedMean: +(foreign / k).toFixed(3),
+        foreignInteriorSelectedMean: +(foreignInterior / k).toFixed(3),
+        fullCells: full
+      }
+    }
+    // Primary per-room numbers stay over single-room cells so the existing
+    // "small rooms never push their own lights" invariant keeps its meaning;
+    // multi-room cells (slab and room-boundary cells) are reported separately.
+    const base = tally(single)
+    const multiTally = tally(multi)
+    const kAll = cells.length || 1
+    let slabOwnSel = 0, slabMin = Infinity, slabWithOwn = 0
+    for (const b of slab) {
+      const sel = selOf(b)
+      let os = 0
+      for (const id of sel) if (ownSet.has(id)) os++
+      slabOwnSel += os; slabMin = Math.min(slabMin, os)
+      if (os > 0) slabWithOwn++
+    }
     out[rid] = {
       name: ROOMS[rid], lights: ownIds.length, cells: cells.length,
-      ownCandidatesMean: +(ownCand / k).toFixed(3),
-      ownSelectedMean: +(ownSel / k).toFixed(3),
-      ownPushedMean: +(pushed / k).toFixed(3),
-      ownPushedMax: maxPush, cellsWithPushed: withPush, ownSelectedMin: cells.length ? minOwnSel : null,
-      foreignSelectedMean: +(foreign / k).toFixed(3),
-      foreignInteriorSelectedMean: +(foreignInterior / k).toFixed(3),
-      fullCells: full
+      singleRoomCells: single.length, multiRoomCells: multi.length,
+      ...base,
+      multiOwnCandidatesMean: multiTally.ownCandidatesMean,
+      multiOwnSelectedMean: multiTally.ownSelectedMean,
+      multiOwnPushedMean: multiTally.ownPushedMean,
+      multiOwnPushedMax: multiTally.ownPushedMax,
+      multiOwnSelectedMin: multiTally.ownSelectedMin,
+      ...(slab.length ? {
+        slabCells: slab.length, slabOwnSelectedMean: +(slabOwnSel / slab.length).toFixed(3),
+        slabOwnSelectedMin: slabMin, slabCellsWithOwn: slabWithOwn
+      } : {})
     }
+  }
+  return out
+}
+
+// Shader-equivalent direct light at a floor point (Light.metal primary
+// stage, normal up, no shadow attenuation). Used to verify that the upper
+// floor receives its own room's lights after the slab-cell fix.
+function shaderIndoorAt(x, y, z) {
+  const ss = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
+  return Math.max(Math.max(ss(18.57, 18.65, z), 1 - ss(-11.39, -11.31, z)), ss(15.61, 15.71, x))
+    * (1 - ss(24, 25, x)) * ss(-21, -20, z) * (1 - ss(7.6, 7.83, y))
+}
+function lightEnergyAt(l, wx, wy, wz, inner) {
+  const dx = l.x - wx, dy = l.y - wy, dz = l.z - wz, r2 = dx * dx + dy * dy + dz * dz
+  if (r2 > RADIUS2) return 0
+  const len = Math.sqrt(.00001 + r2), ly = dy / len
+  const nL = Math.max(0, ly) // floor normal (0, 1, 0)
+  if (nL < .001) return 0
+  const ss = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
+  const down = l.profile === PROFILES.downlight
+  const srcIn = shaderIndoorAt(l.x, l.y, l.z), spill = (1 - inner) * srcIn
+  let cone = down ? .049 + 2.26 * Math.pow(Math.max(0, ly), 4.85) : 1
+  if (down && spill > 0) { const broad = .042 + 1.003 * Math.pow(Math.max(0, ly), 1.55); cone += (broad - cone) * .71 * spill }
+  if (down) cone *= ss(-.035, .125, ly)
+  let power = l.power * cone * (1 - ss(12 + 6 * spill, 29, r2)) / (r2 + .175)
+  if (l.profile === 0 && Math.abs(l.radius - .148) < .001) power *= .57 + .43 * ss(.27, .83, Math.abs(ly))
+  if (power < .002) return 0
+  return power * nL
+}
+function upperFloorAudit(lights, grid) {
+  const rooms = [[4, 6.8, 15.2, -19.6, -11.8], [9, 16.0, 21.4, -11.0, -4.2], [10, 16.0, 21.4, -3.5, 3.3],
+    [11, 16.0, 21.4, 4.0, 10.8], [12, 16.0, 21.4, 11.4, 18.2], [14, 16.0, 23.2, 19.2, 25.5]]
+  const out = {rooms: {}, points: {}, ok: true}
+  for (const [rid, x0, x1, z0, z1] of rooms) {
+    let n = 0, eSum = 0, idealSum = 0, worst = Infinity
+    for (let x = x0; x <= x1; x += .7) for (let z = z0; z <= z1; z += .7) {
+      if (roomOf(x, 4.44, z) !== rid) continue
+      const inner = shaderIndoorAt(x, 4.44, z)
+      let e = 0
+      const b = gridCellIndex(x, 4.44, z)
+      for (let j = 0; j < GRID.slots; j++) {
+        const id = grid.bins[b * GRID.slots + j]
+        if (id === 65535) break
+        e += lightEnergyAt(lights[id], x, 4.44, z, inner)
+      }
+      let ideal = 0
+      for (const l of lights) if (l.room === rid || l.room === 0) ideal += lightEnergyAt(l, x, 4.44, z, inner)
+      n++; eSum += e; idealSum += ideal
+      if (ideal > .01) worst = Math.min(worst, e / ideal)
+    }
+    const ratio = idealSum > 0 ? eSum / idealSum : 0
+    out.rooms[rid] = {name: ROOMS[rid], points: n, energyMean: +(eSum / Math.max(1, n)).toFixed(3),
+      idealMean: +(idealSum / Math.max(1, n)).toFixed(3), ratio: +ratio.toFixed(3), minRatio: worst === Infinity ? null : +worst.toFixed(3)}
+    if (n && ratio < .75) out.ok = false
+  }
+  // qa5's two reference points (master and guest floor at the slab).
+  for (const [name, rid, x, z] of [['master', 4, 9.6, -17.4], ['guest', 11, 20.0, 6.0]]) {
+    const inner = shaderIndoorAt(x, 4.44, z)
+    const b = gridCellIndex(x, 4.44, z)
+    let e = 0
+    for (let j = 0; j < GRID.slots; j++) { const id = grid.bins[b * GRID.slots + j]; if (id === 65535) break; e += lightEnergyAt(lights[id], x, 4.44, z, inner) }
+    // Reference: the same point 7 cm above the floor (cell y = 5, a single-room cell).
+    const innerUp = shaderIndoorAt(x, 4.51, z), bUp = gridCellIndex(x, 4.51, z)
+    let eUp = 0
+    for (let j = 0; j < GRID.slots; j++) { const id = grid.bins[bUp * GRID.slots + j]; if (id === 65535) break; eUp += lightEnergyAt(lights[id], x, 4.51, z, innerUp) }
+    const ratio = eUp > 0 ? e / eUp : 0
+    out.points[name] = {room: ROOMS[rid], point: [x, 4.44, z], energy: +e.toFixed(3), above7cm: +eUp.toFixed(3), ratio: +ratio.toFixed(3)}
+    if (ratio < .9) out.ok = false
   }
   return out
 }
@@ -732,6 +900,7 @@ export function audit(opts = {}) {
   const newMetrics = gridMetrics(lights, grid, grid.candidates, legacy)
   const rooms = roomStats(lights, grid, grid.candidates, legacy)
   const wingNew = wingSampleCells(lights, grid, grid.candidates)
+  const upper = upperFloorAudit(lights, grid)
 
   // Candidate counts over the 24-cell wing sample (old 43 m rule).
   const wingCands = Object.values(roomOld).map(r => [r.candidatesMin, r.candidatesMax]).filter(([a]) => a != null)
@@ -755,6 +924,14 @@ export function audit(opts = {}) {
     check('grid.noForeignInteriorInRoom', newMetrics.foreignInteriorSelected === 0, {count: newMetrics.foreignInteriorSelected, cells: newMetrics.foreignInteriorCells})
     const roomsFit = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15]
     check('grid.smallRoomsNoOwnPush', roomsFit.every(r => rooms[r].ownPushedMax === 0), Object.fromEntries(roomsFit.map(r => [r, rooms[r].ownPushedMax])))
+    // Slab cells (y = 4, spanning 3.00-4.50) must carry the upper room's own
+    // lights, and the upper floor must get at least 75% of its own-room
+    // energy; the two reviewed points (master/guest floor) must match the
+    // single-room cell just above them.
+    const slabRooms = {}
+    for (const [id, room] of Object.entries(rooms)) if (room.slabCells) slabRooms[id] = {slabCells: room.slabCells, withOwn: room.slabCellsWithOwn, ownSelectedMin: room.slabOwnSelectedMin, ownSelectedMean: room.slabOwnSelectedMean}
+    check('grid.slabUpperLights', Object.values(slabRooms).every(r => r.withOwn === r.slabCells && r.ownSelectedMin >= 1), slabRooms)
+    check('grid.upperFloorLight', upper.ok, {rooms: upper.rooms, points: upper.points})
     check('lounge.downlights=10', loungeDown.length === 10 && lounge.lensMatched === 10, {downlights: loungeDown.length, matched: lounge.lensMatched})
     check('lounge.noGhostLights', lounge.ghosts.length === 0, {count: lounge.ghosts.length, ghosts: lounge.ghosts})
     check('lounge.noCoincidentLights', lounge.coincidentPairs.length === 0, {pairs: lounge.coincidentPairs})
@@ -782,7 +959,7 @@ export function audit(opts = {}) {
     },
     grid: {
       legacy: {...legacyMetrics, candidateRangeWing: oldCandWing, candidateHistogram: undefined, wingRooms: roomOld},
-      target: {...newMetrics, candidateHistogram: undefined, rooms, wingSample: wingNew}
+      target: {...newMetrics, candidateHistogram: undefined, rooms, wingSample: wingNew, upperFloor: upper}
     },
     geometry,
     lounge,
@@ -823,6 +1000,11 @@ if (isMain) {
     console.log('  rooms:')
     for (const [rid, r] of Object.entries(G.target.rooms)) {
       if (r.cells) console.log(`    ${String(rid).padStart(2)} ${r.name.padEnd(7)} lights=${String(r.lights).padStart(2)} cells=${String(r.cells).padStart(3)} ownCand=${r.ownCandidatesMean} ownSel=${r.ownSelectedMean} pushed=${r.ownPushedMean}/${r.ownPushedMax} foreign=${r.foreignSelectedMean} foreignInterior=${r.foreignInteriorSelectedMean}`)
+    }
+    if (G.target.upperFloor) {
+      console.log('  upper-floor energy (floor / own-room+outdoor at 4.44 m), ref points vs +7cm:')
+      for (const [rid, r] of Object.entries(G.target.upperFloor.rooms)) console.log(`    ${String(rid).padStart(2)} ${r.name.padEnd(7)} n=${r.points} E=${r.energyMean} ideal=${r.idealMean} ratio=${r.ratio} min=${r.minRatio}`)
+      for (const [k, p] of Object.entries(G.target.upperFloor.points)) console.log(`    ${k.padEnd(6)} floor E=${p.energy} vs +7cm E=${p.above7cm} ratio=${p.ratio}`)
     }
     console.log('  wing legacy(24-cell sample):')
     for (const [rid, r] of Object.entries(G.legacy.wingRooms)) console.log(`    ${r.name.padEnd(7)} own=${r.ownLights} cand=${r.ownCandidatesMean} ownSel=${r.ownSelectedMean} pushed=${r.ownPushedMean}/${r.ownPushedMax} foreign=${r.foreignSelectedMean}`)
