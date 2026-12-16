@@ -22,7 +22,7 @@ R6 终评终值（build12b `cr-6915e052a926f573`，verify-visual 15:20 `R6-final
 
 **新目标**：`CapeRain-Codex/03-final-target.jpg`（2730×1536，用户 16:08 会话附件；`final-target.jpg`+`TARGET-ANALYSIS.md` 随仓库作验收基准并附来源/许可注记；旧 `CapeRain-Codex/02-target.png` 仅历史参考）；旧 R6 阈值仅参考。
 
-**R6 新目标（均不验收；旧目标 84–86 仅历史参考）**：**build21 = 67/100（64–69；`R6-build21.md`；qa5 映射 67–68）**（qa5 加权 60.8 映射；`R6-build21.md` 终值 67/100（64–69））；build13 69–70、build17 64、build18 65、build20 64。build15 R6 不通过（v6 60.23/REG、n1/n4 内饰变暗、051/064/082 REG、053 灰块 15.01、054 11/547；095 PASS）。
+**R6 新目标（均不验收；旧目标 84–86 仅历史参考）**：**build21 = 67/100（64–69；`R6-build21.md`；qa5 映射 67–68）**（qa5 加权 60.8 映射；`R6-build21.md` 终值 67/100（64–69））；build13 61–63（同口径；旧评 69–70 仅历史）、build17 64、build18 65、build20 64。build15 R6 不通过（v6 60.23/REG、n1/n4 内饰变暗、051/064/082 REG、053 灰块 15.01、054 11/547；095 PASS）。
 
 **R6-build21 初评（`/tmp/caperain-opt/reports/build21_compare.md` 16:55；终评以 verify-visual `R6-build21` 为准）**：v1 80.27/v2 71.03 PASS、v3 78.83 WARN、v6 62.58 PASS（nb 2.44%）、**v9 66.92 PASS、v16 84.69 PASS**、n1 24.86 PASS（9.02%）、**n4 26.1 REGRESSION（nb 25.58%）**；**064** P95 95.2 PARTIAL、sep 38.68 PASS、contrast 13.63 PASS（P50 56.5/>90 7.8%/satR 30.4/rgb(43.4,64.4,37.7)；目标 60.3/99.0/10.6/33.4/(45.4,66.4,38.0)，接近但略低）；081 compare 58/7 PASS 但 warm 指标以终评为准（**build20 为 PARTIAL/回退**：主簇 warm 349 vs b13 170/base 217、pool_right 357、steps 21.51）；**054 8/432 PASS**；095 v1 1.11 PASS；**053 灰 14.21 FAIL**；**051 FAIL（0% 行/mid 10.79/lamp_back 15.66 REG）**；**082 lap 299/7.0 REG**；房屋暗部/室内饱和等未达见 qa5 §22。
 

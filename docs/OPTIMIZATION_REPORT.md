@@ -18,9 +18,9 @@
 
 - **目标切换**：用户 16:08 提供 `CapeRain-Codex/03-final-target.jpg`（2730×1536；`final-target.jpg`+`TARGET-ANALYSIS.md` 随仓库作验收基准并附来源/许可注记；旧 `02-target.png` 仅历史参考）；差距：室内暖光最大、湿石露台灯池第二、整体对比/饱和/暖色不足、海/浪对比、云隙高光、泳池青绿/082 环区、雨丝 095、053 灰块/054 余线、038 石墙细节等；方向为物理/成像依据，禁止屏幕贴片/全屏调色作弊。
 - **最终交付候选（已冻结并提交）=build21 `cr-65024acc3b85a6fb`**（16:53:13；=build20+A03 v3+Film .17/.06；b12src & final-apps；source `010af3ba…`；shaders 432,276 B；17,658,808v/21,896,693t/168/313/27,356；cull 88,800/19,012/6 组；capture21 全模式 rc=0 16:54:06–16:54:45；a43-10 16 输入 sha `312de96e…` 已验 source==build21、verify exit 0；**checks-b21 已全绿（CHECK_EXIT=0；Checks complete for cr-65024acc3b85a6fb）**）。**build20 已过期**；build13–19 历史/诊断；build12b 段保留历史。
-- **R6 新目标（均不验收；旧目标 84–86 仅历史参考）**：**build21 = 67/100（64–69；`R6-build21.md`；qa5 映射 67–68）**（qa5 映射 67–68）；build13 69–70、build17 64、build18 65、build20 64。build21 初评（`reports/build21_compare.md` 16:55）：v1 80.27/v2 71.03 PASS、v3 78.83 WARN、v6 62.58 PASS、v9 66.92 PASS、v16 84.69 PASS、n1 24.86 PASS、**n4 26.1 REG（nb 25.58%）**；064 P95 95.2 PARTIAL/sep 38.68 PASS/contrast 13.63 PASS（P50 56.5/>90 7.8%/satR 30.4/rgb 43.4,64.4,37.7；目标 60.3/99.0/10.6/33.4/(45.4,66.4,38.0)）；081 compare 58/7 PASS 但 warm 待终评（build20 为 PARTIAL/回退 主簇 warm 349）；054 8/432 PASS；095 v1 1.11 PASS；053 灰 14.21 FAIL；051 FAIL（0% 行/mid 10.79/lamp_back 15.66 REG）；082 lap 299/7.0 REG；房屋暗部/室内饱和等未达见 qa5 §22。
+- **R6 新目标（均不验收；旧目标 84–86 仅历史参考）**：**build21 = 67/100（64–69；`R6-build21.md`；qa5 映射 67–68）**（qa5 映射 67–68）；build13 61–63（同口径；旧评 69–70 仅历史）、build17 64、build18 65、build20 64。build21 初评（`reports/build21_compare.md` 16:55）：v1 80.27/v2 71.03 PASS、v3 78.83 WARN、v6 62.58 PASS、v9 66.92 PASS、v16 84.69 PASS、n1 24.86 PASS、**n4 26.1 REG（nb 25.58%）**；064 P95 95.2 PARTIAL/sep 38.68 PASS/contrast 13.63 PASS（P50 56.5/>90 7.8%/satR 30.4/rgb 43.4,64.4,37.7；目标 60.3/99.0/10.6/33.4/(45.4,66.4,38.0)）；081 compare 58/7 PASS 但 warm 待终评（build20 为 PARTIAL/回退 主簇 warm 349）；054 8/432 PASS；095 v1 1.11 PASS；053 灰 14.21 FAIL；051 FAIL（0% 行/mid 10.79/lamp_back 15.66 REG）；082 lap 299/7.0 REG；房屋暗部/室内饱和等未达见 qa5 §22。
 - **A43/交付**：a43-05=13、06=15、07=18、08=19、09=20、**10=21（16 输入；sha `312de96e…f42b`；verify→cr-65024acc… exit 0；140=124 same+16 changed+0 missing；非输入仅 bake-audit.mjs）**；a43-01..04 未落；commit 建议=a43-10+docs 7+（可选 `bake-audit.mjs`/a43-03/04/still 820 不变）+勿含 `__pycache__`；**still-check 最终=820**（build20/21 回退 A26；818 仅 build14–19 A26 烘）；`checks-b13` 仅旧烘、build14–19 无 full check 绿；b19-check 链接失败=并发抢占非代码；b17 clone check 已停；**最终交付须 lead cp/commit + 同步 app/docs**（repo `750b0e1` clean=build12b；batch4/build21 源与 docs-round50 未 commit；round50 输入 16 输入未 commit）。
-- **计数/表**：§6 仍为 build12b/HEAD `750b0e1` 的 15:33 终态表（65/18/17）；round50 输入未 commit，**计数暂不变**；trace 最终 `optimization-table.md`（ROUND50 行注/新目标差异/16 输入归属/build21）到后重嵌 §6。
+- **计数/表**：§6 行内为 build12b 历史值（顶部 ROUND50 块覆盖）；**build21 终态表见 `docs/optimization-table.md`**（ROUND50 行注/新目标差异/16 输入归属）；计数 **65 已提交 / 18 部分 / 17 未做 / 0 已验证**（分类不变）；HEAD `6d84ff8`。
 - **性能**：窗口3（build20）有效 A/B（`verify-perf/ROUND50-WINDOW.md`/FINAL v8 §14）：q2 +25.1%/−21.3%（8.06/121.2 vs 6.45/154.0）、q1 −28.9%/+38.7%、q0 −30.4%/+42.1%、FX −30.1%/+40.3%，DRIFT OK；**低档回退确证**（cull off+新烘+Ocean/Clouds/Rain/Reflections 未修复）；**build21 未测、不得推断**；60 FPS 未达；低档根因未锁定；窗口1/2 为历史有效证据。
 
 ## 1. 范围、输入与验收判据
@@ -120,6 +120,8 @@
 - 视觉回归的通过/回退项（含 010 回退条件）：**P0 视觉回归（室内 v6/v9/v16 变暗、near-black 12–20%；v2 户外石墙 −77%）；081 池面亮点改善 PASS；051/053/054/064/056/057/082/095 未过/回归**；无“整体通过”结论，不写 010 已通过；**batch2 不可验收**。
 
 ## 6. 逐条验收（001–100）
+
+> **ROUND50 说明**：以下 001–100 行内数值为 build12b/HEAD `750b0e1` 历史验收；**build21（`cr-65024acc3b85a6fb`，HEAD `8eb0fd2`/`5f955fa`）终态见 `docs/optimization-table.md`** 与 `docs/R6-build21.md`。分类计数不变（65/18/17/0）。
 
 ### 逐条验收表（trace-100，2026-12-16 15:15 终态）
 
