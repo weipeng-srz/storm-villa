@@ -51,7 +51,7 @@
 - **同一几何/材质**：没有删减几何，没有改叶片着色、孔洞条件、贴图、灯光、阴影、反射或采样预算；两条通道只改变哪些三角形进入哪条管线，以及同一组三角形的绘制次序。
 - **26 个日景机位**：A 与 B 均以 1920×1080、N=8、LEVEL=2、TIME=4.735、DT=0.016 拍摄（`lenses` / `lenses-final2`）。逐像素统计：全部 26 个机位的平均绝对差最大 **0.0747/255**，`>4/255` 像素比例最大 **0.3389%**，`>8/255` 最大 **0.1189%**，最大单像素差 89。差异集中在叶片边缘的零散像素和双层叶片的共面排序处，没有发现整片叶片、孔洞或遮挡缺失。
 - **与重拍噪声对照**：同一 build38 A 在 3、fig、1 三个机位上重拍 A2，A/A2 的平均绝对差分别约 0.175、0.077、0.227，`>4/255` 比例约 0.193%、0.019%、0.807%。B/A 在相同三机位分别约 0.043、0.075、0.016，`>4/255` 约 0.224%、0.339%、0.064%。fig 的尾差略高于这次 A/A2，但密区 256×256 目视对照只显示边缘零散差异，没有结构或覆盖差异；A/A2 的差异幅度说明本场景的离屏采集本身存在运行间波动，不能把 0 像素差当作该构建的可实现门限。
-- **自动检查**：`node --test tests/*.test.mjs` 为 **125/125**（含新增 3 个）；`bash mac/check.sh r52-leaf-checks` 通过：`CHECK_EXIT=0`，`Checks complete for cr-ff0dfa049215fb75`（still 820、wind、gate、shader 等，15 个证明文件）。候选使用 Electron/V8 15.2 烘焙链，几何计数与基线一致（17,664,092 顶点 / 21,906,969 三角形）。
+- **自动检查**：`node --test tests/*.test.mjs` 为 **125/125**（含新增 3 个）；`bash mac/check.sh r52-leaf-checks` 通过：`CHECK_EXIT=0`，`Checks complete for cr-ff0dfa049215fb75`（still 820、wind、gate、shader 等，15 个证明文件）。实际应用窗口的 `review.sh cutout-smoke --smoke` 也通过：`Seven panels, sitting, resume, clock and 8K photo controls OK` / `AppKit MTKView: 18 frames, mouseMoved, menus, resize, MetalFX, orchids and gym OK`（证明目录 `mac/Proof/cr-ff0dfa049215fb75/cutout-smoke/`，未入库）。候选使用 Electron/V8 15.2 烘焙链，几何计数与基线一致（17,664,092 顶点 / 21,906,969 三角形）。
 - **未覆盖**：夜景、4K/8K、12 帧冻结序列、连续漫游、MetalFX 下的逐帧画质、M3 Max 和多小时热稳定没有在本轮重新采集；不把它们写成“通过”。按要求的最小协议，后续应补 night、photo4k 1、frozen 1 4 6 9 courtGlass stairs、walk 全检查点；本轮只为证明“光栅分流在 26 个 1080p 机位和独立重拍噪声内不改变画面”。
 
 ## 4. 50 个只读审计 Agent
