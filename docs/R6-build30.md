@@ -1,6 +1,6 @@
 # R6 · build30 终审（**视觉基准 / 回退候选（R6 71–72）** `cr-ce02b83c3137e6d7`）— 新最终目标口径
 
-> **【历史/基准 19:30 更新】** 最终交付候选 = **build33 `cr-d3469b9d6b4f51b8`**（= build30 视觉 + 015 次级门控接线；R6 71–72；见 `R6-build33-diff.md` / `ROUND50 §⑭`）；本文件 build30 = **视觉基准/回退候选（R6 71–72）**。
+> **【历史/基准 20:25 更新】** 最终交付候选 = **build34 `cr-9f615dabb8d66519`**（= build33 + a01/a07/a08/a11；shim 重烘；R6 71–72；见 `R6-build34s-diff.md` / `ROUND50 §⑯`）；**build33 = 回退候选**（`cr-d3469b9d6b4f51b8`，见 `R6-build33-diff.md` / `ROUND50 §⑭`）；本文件 build30 = **视觉基准/回退（R6 71–72）**。
 
 > **【lead 裁定 19:0x；19:30 起 build30 转视觉基准/回退】** build30 `cr-ce02b83c3137e6d7` = **当时最终候选（R6 71–72，现视觉基准/回退）**；build28 `cr-5eb2cdc8a17ca25d` = **71 回退候选**；build26 `cr-84845c744a2583b5` = **70 次级回退**；build31 ≈ build30 但海过收（qa5-world 建议 b30 基准）→ 不采纳；build27 / build29 历史。本文件为视觉基准/回退候选报告（含 qa5-light §41 + qa5-world b30，§6）。
 
