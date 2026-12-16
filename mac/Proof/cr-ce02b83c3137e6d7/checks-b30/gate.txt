@@ -1,0 +1,1 @@
+PresentationGate OK: 16384 combinations, launch, overlap, recovery, teardown. No NSApplication.
