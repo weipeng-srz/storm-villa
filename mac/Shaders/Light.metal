@@ -121,9 +121,9 @@ inline float liquidFresnel(float ci){
     float p=(1.333f*ci-ct)/(1.333f*ci+ct);
     return .5f*(s*s+p*p);
 }
-inline float3 secondary(float3 origin,float3 d,instance_acceleration_structure tree,
+inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structure tree,
     thread const Geometry &scene,constant Frame &f,thread const Horizon &env,
-    bool throughPane=false,bool fromPool=false) {
+    bool throughPane,bool fromPool,float poolNarrow) {
     ray r;r.origin=origin;r.direction=d;r.min_distance=.004f;r.max_distance=154.f;
     intersector<triangle_data,instancing> cast;
     cast.assume_geometry_type(geometry_type::triangle);
@@ -206,7 +206,20 @@ inline float3 secondary(float3 origin,float3 d,instance_acceleration_structure t
         float glint=.084f+.49f*fresnel(saturate(-dot(d,n)));
         add+=sky*glint*exposed*saturate(f.climate.x);
     }
+    if(fromPool && poolNarrow<1.f){
+        // A cove diffuser or lamp bulb fills only part of the pool's rough
+        // reflection lobe. The traced ray still establishes visibility, but
+        // the returned emitter radiance is weighted by the coverage that the
+        // water pass pre-integrated over the pixel and the lobe.
+        bool narrow=fam==10u || (fam==1u && k==3u) || (fam==2u && k!=18u);
+        if(narrow)add*=poolNarrow;
+    }
     return fogMix(color*light+add,d,hit.distance,f);
+}
+inline float3 secondary(float3 origin,float3 d,instance_acceleration_structure tree,
+    thread const Geometry &scene,constant Frame &f,thread const Horizon &env,
+    bool throughPane=false,bool fromPool=false) {
+    return secondaryImpl(origin,d,tree,scene,f,env,throughPane,fromPool,1.f);
 }
 inline float3 ggx(float3 n,float3 v,float3 l,float3 f0,float rough,float sourceVariance){
     float3 h=safeUnit(v+l);
@@ -436,7 +449,19 @@ kernel void illuminate(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buff
     float3 reflection=hemispheric(rayDir)*.186f*f.climate.z;
     float response=max(max(1.f-smoothstep(.29f,.563f,rough),.98f*metal),coat);
     if(group==8u){
-       reflection=secondary(offset,rayDir,tree,scene,f,env,false,true);
+       // The water pass pre-integrates narrow emitters over the rough lobe
+       // and carries the covered fraction in properties.y; properties.w now
+       // carries the ring-lip glint (the glass coat is unused on water).
+       float narrow=clamp(features.y,0.f,1.f);
+       reflection=secondaryImpl(offset,rayDir,tree,scene,f,env,false,true,narrow);
+       float glint=saturate(coat);
+       if(glint>0.f){
+           float3 skyGlint=coldSun*(f.skyTint.rgb*f.climate.z+1.21f*f.air.x);
+           // Higher roughness spreads the sub-pixel lip; fade its peak so
+           // rings read as broken arcs rather than discrete sparks.
+           float roughFade=1.f-.45f*smoothstep(.09f,.32f,rough);
+           reflection+=skyGlint*glint*1.25f*roughFade;
+       }
     }else if(group==9u){
        // Capillary roughness spreads a bright cloud over a large
        // solid angle on the open sea. Keep the sharper horizon glint.

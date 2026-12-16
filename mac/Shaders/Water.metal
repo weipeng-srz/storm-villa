@@ -212,29 +212,43 @@ inline float4 waveRippleAmplitude(float energy,float2 wind) {
     float4 alignment=(waveRippleX*wind.x+waveRippleZ*wind.y)*float4(.03143,.02431,.01594,.01160);
     return float4(.000302,.000357,.000217,.000118)*energy*(.959f+.182f*alignment);
 }
-inline float waveFocus(float2 receiver,float depth,float4 amplitude,constant Frame &f) {
+// Ring and capillary slopes use the same saturation when they reach the
+// reflection or the refraction below.
+inline float2 waveRainSlope(float4 field,float amplitude) {
+    return field.xy*(amplitude/(1.f+.91f*length(field.xy)));
+}
+// The wave field is shared with the reflection above: warp, phase, the
+// actual refracted slope and the footprint all come from the same samples,
+// so caustics and highlights on one ripple stay registered as the view
+// lowers.
+inline float waveFocus(float2 receiver,float depth,float4 amplitude,float2 warp,
+                       float3 ray,constant Frame &f) {
     if(f.lens.y<.5f)return 1.f;
     // Back-project through the water at the refracted angle of the sky
     // opening. Estimate flux from the area change of this bundle of rays.
-    float2 source=receiver+breakDirection.xz*(1.125f*depth);
-    float4 phase=waveRipplePhase(source,float2(0),f);
+    float2 sink=ray.xz/max(.28f,-ray.y);
+    float2 source=receiver+sink*(1.125f*depth);
+    float4 phase=waveRipplePhase(source,warp,f);
     float4 resolved=1.f-smoothstep(.56f,2.16f,fwidth(phase));
     float4 curvature=sin(phase)*resolved*amplitude*(depth*.9f);
     float xx=1.f+dot(curvature,waveRippleX*waveRippleX);
     float zz=1.f+dot(curvature,waveRippleZ*waveRippleZ);
     float xz=dot(curvature,waveRippleX*waveRippleZ);
     float area=xx*zz-xz*xz;
-    // Integrate over a finite light source. Dense clouds soften the focus.
-    float density=clamp(1.03923f*rsqrt(area*area+.08f)-1.f,-.62f,1.5f);
-    float direct=(.112f+.30f*(1.f-saturate(f.environment.x)))*(1.f-.27f*saturate(f.climate.x));
+    // Integrate over a finite light source. Dense cloud and heavy rain
+    // soften the focus; a clear sky keeps both the contrast and the sharp
+    // caustic network.
+    float clear=1.f-saturate(.74f*f.environment.x+.24f*f.climate.x);
+    float density=clamp(1.03923f*rsqrt(area*area+mix(.19f,.075f,clear))-1.f,-.62f,1.5f);
+    float direct=.10f+.34f*clear;
     return 1.f+direct*density;
 }
 // Effective RGB extinction in inverse metres for the filtered basin.
 // Red falls faster than blue while the warm tread lights still carry
 // through the 57 cm of water above their lenses.
-constant float3 waveAbsorption=float3(.654,.202,.161);
+constant float3 waveAbsorption=float3(.602,.196,.157);
 
-inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float3 daylight,
+inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float2 warp,float3 daylight,
                                constant Frame &f,texture2d<float> ocean) {
     float4 first=waveBasinHit(entry,ray),hit=first;
     float secant=1.f/max(.4f,-ray.y);
@@ -264,7 +278,7 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float3 
     float tile=mix(.5f,hash21(floor(grid)),detail/(1.f+.29f*path*path));
     float mineral=noise2(st*6.9f+.13f*tile);
     float2 receiver=float2(st.x-.49f*st.y,st.y);
-    float focus=mix(1.f,waveFocus(receiver,depth,amplitude,f),top);
+    float focus=mix(1.f,waveFocus(receiver,depth,amplitude,warp,ray,f),top);
     float3 ceramic=mix(float3(.077,.219,.235),float3(.156,.317,.342),tile);
     ceramic*=(.852f+.296f*mineral)*(.542f+.458f*top)*(1.f-.39f*grout+.112f*bevel);
 
@@ -276,29 +290,59 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float3 
     float row=clamp(floor((projected+.075f)/1.79f),0.f,4.f);
     float2 toLamp=st-float2(7.43f,.82f+row*1.79f);
     toLamp.x-=.49f*toLamp.y;
+    // Per-lamp variation keeps the five fixtures on their installed line
+    // while their lenses, halos and brightness stop reading as copies.
+    float lampSeed=hash21(float2(row*1.37f+2.41f,7.43f));
+    float lampVar=lampSeed*2.f-1.f;
+    float lampPower=.87f+.27f*hash21(float2(row*.71f+5.13f,1.93f));
+    float lampSize=1.f+.15f*lampVar;
     float r2=dot(toLamp,toLamp);
-    float ledWidth=clamp(.44f*length(fwidth(toLamp)),.003f,.034f);
+    float ledWidth=clamp(.44f*length(fwidth(toLamp))+.007f,.008f,.036f);
     float2 corner=st-float2(6.62f,.196f);
     float endLight=dot(corner,corner);
     float lamp=0.f;
-    // Outside these radii the halos contribute less than 2e-9.
-    if(top>0.f && r2<4.f){
-        float radius=sqrt(r2);
-        float trim=1.f-smoothstep(.057f-ledWidth,.057f+ledWidth,radius);
-        float glass=1.f-smoothstep(.033f-ledWidth,.033f+ledWidth,radius);
-        float bevelLight=1.f-smoothstep(.002f,.006f+ledWidth,abs(radius-.048f));
-        float glint=bevelLight*saturate(.5f+20.f*dot(toLamp,ray.xz));
-        ceramic=mix(ceramic,float3(.24,.146,.052)*(1.f+.71f*glint),trim);
-        float lens=1.f-smoothstep(.006f,.036f+ledWidth,radius);
-        lamp=.025f*exp(-4.55f*r2)+.116f*exp(-48.f*r2)+(.52f+.84f*lens)*glass;
+    if(top>0.f){
+        // Fade the fringe where the tread meets a riser. The row sits 0.15 m
+        // inside the step band; the halo now softens into the step instead of
+        // being clipped by the binary tread flag.
+        float levelIdx=clamp(floor(depth/.19f+.001f)-1.f,0.f,5.f);
+        float sideDist=waveSide(st);
+        float bandLo=.325f*levelIdx;
+        float bandHi=levelIdx>=5.f?1.e3f:bandLo+.325f;
+        float edgeFade=smoothstep(0.f,.065f,min(sideDist-bandLo,bandHi-sideDist));
+        // Outside this radius the halos contribute less than 2e-9.
+        if(r2<4.f){
+            // The apparent glow edge is displaced by the same ripples that
+            // move the refracted ray; the fixture itself stays on its line.
+            float2 toLampGlow=toLamp+ray.xz*.012f+float2(.0016f,.0011f)*
+                float2(sin(st.y*29.f+f.eye.w*2.3f+row*1.9f),
+                       cos(st.x*33.f-f.eye.w*1.9f+row*2.7f));
+            float glowR2=dot(toLampGlow,toLampGlow);
+            float radius=sqrt(r2);
+            float lensRadius=radius/lampSize;
+            float trim=1.f-smoothstep(.057f-ledWidth,.057f+ledWidth,lensRadius);
+            float glass=1.f-smoothstep(.033f-ledWidth,.033f+ledWidth,lensRadius);
+            float bevelLight=1.f-smoothstep(.002f,.006f+ledWidth,abs(lensRadius-.048f));
+            float glint=bevelLight*saturate(.5f+20.f*dot(toLamp,ray.xz));
+            ceramic=mix(ceramic,float3(.24,.146,.052)*(1.f+.71f*glint),trim);
+            float lens=1.f-smoothstep(.006f,.036f+ledWidth,lensRadius);
+            float halo=(.025f*exp(-(4.55f+.55f*lampVar)*glowR2)
+                       +.116f*exp(-(48.f+6.f*lampVar)*glowR2))*(.85f+.30f*lampSeed);
+            lamp=(halo+(.47f+.75f*lens)*glass*lampPower)*edgeFade;
+        }
+        // A faint broad fill at the shallow entry corner. The tight hotspot
+        // that used to sit here had no fixture and read as an isolated point.
+        if(endLight<2.5f)
+            lamp+=.10f*exp(-4.8f*endLight)*edgeFade;
     }
-    if(top>0.f && endLight<2.5f)
-        lamp+=.187f*exp(-7.5f*endLight)+.64f*exp(-626.f*endLight);
     // Cosine-weighted sky rays refract into a cone with mean secant
     // 2 / (1 + sqrt(1 - eta²)) = 1.20. The view uses its actual length.
     float3 viewT=exp(-waveAbsorption*path);
     float3 skyT=exp(-waveAbsorption*(1.20f*depth));
-    float3 scatter=float3(.0012,.023,.028);
+    // In-scattered body light grows with the optical path. Slightly stronger
+    // green/blue scatter keeps the deep end teal instead of black while the
+    // shallow treads stay dominated by the tile pattern.
+    float3 scatter=float3(.007,.052,.062);
     // Diffuse light falls into the corner between the riser and tread.
     float relief=1.f-.48f*stair*top*(1.f-smoothstep(.0f,.47f,back));
     // The uphill flight starts at z=8.96. Approximate its planted edge
@@ -306,7 +350,9 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float3 
     float run=8.96f-entry.z, rise=.70f+depth;
     float openSky=.5f+.5f*run*rsqrt(run*run+rise*rise);
     float3 light=(viewT*skyT*linearize(ceramic)*(relief*focus)+(1.f-viewT)*scatter)*(openSky*daylight);
-    light+=warmLED*(lamp*f.climate.w)*viewT;
+    // Caustics also modulate the warm underwater light, so the glowing
+    // edges breathe with the waves instead of staying perfectly even.
+    light+=warmLED*(lamp*f.climate.w*(.74f+.26f*focus))*viewT;
     if(first.w<0.f){
         float cosine=-dot(ray,wavePaneN);
         float pass=smoothstep(.6615f,.726f,cosine);
@@ -332,14 +378,16 @@ inline float3 waveBasinRadiance(float3 entry,float3 ray,float4 amplitude,float3 
 
 // The two front coves in residence.js have 29 x 34 mm diffusers. One
 // reflected ray per pixel can skip right over a diffuser even when the
-// underlying wave is resolved. Filter just the slope component normal
-// to the strip. The traced ray still determines visibility and radiance.
+// underlying wave is resolved. Filter the slope component normal to the
+// strip for capillary waves and for the much steeper rain rings. The traced
+// ray still determines visibility, while the lobe coverage in the deferred
+// pass carries the energy of the sub-pixel reflection.
 inline float2 waveCapillaries(float3 world,float3 view,float4 amplitude,float2 warp,
-                              float2 tail,constant Frame &f) {
+                              float2 tail,float2 rain,constant Frame &f) {
     float4 phase=waveRipplePhase(world.xz,warp,f);
     float4 width=fwidth(phase);
     float4 slope=cos(phase)*amplitude*(1.f-smoothstep(.74f,2.54f,width));
-    float2 ripple=tail+float2(dot(slope,waveRippleX),dot(slope,waveRippleZ));
+    float2 ripple=tail+rain+float2(dot(slope,waveRippleX),dot(slope,waveRippleZ));
     if(view.z<=.16f || f.climate.w<=0.f)return ripple;
 
     // Project the mean mirror ray to the cove plane, in angular units.
@@ -352,7 +400,10 @@ inline float2 waveCapillaries(float3 world,float3 view,float4 amplitude,float2 w
     float lower=max(abs(y-3.933f*inv),.77f*inv-x);
     float upper=max(abs(y-7.413f*inv),6.52f*inv-x);
     float miss=max(min(lower,upper),x-15.29f*inv);
-    if(miss>=.128f)return ripple;
+    // Rain rings sweep several times farther up the wall than the capillary
+    // field, so the envelope is widened. Outside it the ring slopes pass
+    // through untouched and keep their full distortion.
+    if(miss>=.200f)return ripple;
 
     // Linearise the reflected height at the diffuser with respect to
     // slope, then compare each wave's angular sweep to its projected size.
@@ -365,7 +416,15 @@ inline float2 waveCapillaries(float3 world,float3 view,float4 amplitude,float2 w
     float4 keep=rsqrt(1.f+ratio*ratio);
     float tailLoss=.83f*(1.f-dot(keep,float4(.25f)));
     float lost=dot(slope*(1.f-keep),projected)+tailLoss*dot(tail,axis);
-    float blend=(1.f-smoothstep(.054f,.128f,miss))*smoothstep(0.f,.22f,f.climate.w);
+    // A ring slope is several times the capillary amplitude. Hold its
+    // cross-strip component within half a diffuser width so a single mirror
+    // sample cannot be swept onto or off the strip; the interleaved ring
+    // energy is integrated by the rough coverage instead.
+    float rainAlong=dot(rain,axis);
+    float rainRatio=rainAlong*(2.f*reach/size);
+    float rainKeep=rsqrt(1.f+rainRatio*rainRatio);
+    lost+=rainAlong*(1.f-rainKeep);
+    float blend=(1.f-smoothstep(.070f,.200f,miss))*smoothstep(0.f,.22f,f.climate.w);
     return ripple-axis*(lost*blend/dot(axis,axis));
 }
 inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,
@@ -383,8 +442,11 @@ inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,
     float2 warp=fine.xy-.5f;
     float2 tail=micro.sample(repeatFilter,p*.113f-f.door.zw*.027f,bias(.95f)).yx-.5f;
     float3 V=safeUnit(f.eye.xyz-i.w);
-    float2 shortWaves=waveCapillaries(i.w,V,amplitude,warp,.015f*tail*wind,f);
-    float2 slope=i.n.xz/max(.2f,i.n.y)+shortWaves*rim;
+    float2 base=i.n.xz/max(.2f,i.n.y);
+    float4 ringField=f.climate.x>0.f?i.fx:float4(0.f);
+    float2 ringSlope=waveRainSlope(ringField,.48f);
+    float2 shortWaves=waveCapillaries(i.w,V,amplitude,warp,.015f*tail*wind,ringSlope,f);
+    float2 slope=base+shortWaves*rim;
     // Only the lip and the three wet contact lines need the two noise
     // fields shared with the exterior pane. The return channels remain
     // attached to the coping while the sheet runs towards the drop.
@@ -406,20 +468,41 @@ inline void waveFinishPool(thread Surface &s,VertexOut i,constant Frame &f,
         edge+=.27f*(1.f-smoothstep(width,width+.005f+blur,side))*width/(width+.27f*footprint);
     }
 
-    // The normal already includes the local impact from rainPoolNormal.
-    // Share it with the traced reflection and avoid an extra light lobe.
+    // The normal carries the basin waves, the filtered capillary field and
+    // the filtered rain rings. Both the traced reflection and the basin
+    // refraction use it, so the two paths stay on the same wave.
     float3 N=safeUnit(float3(slope.x,1,slope.y));
     N=safeUnit(N+V*max(0.f,.002f-dot(N,V)));
     float3 bend=refract(-V,N,1.f/1.333f);
     float3 daylight=f.climate.z*f.skyTint.rgb+coldSun*(1.65f*f.air.x);
-    float3 c=waveBasinRadiance(i.w,bend,amplitude,daylight,f,ocean);
+    float3 c=waveBasinRadiance(i.w,bend,amplitude,warp,daylight,f,ocean);
     c*=.68f+.32f*smoothstep(0.f,.234f,side);
     float bubbles=saturate(i.aux.x*(.65f+1.54f*fine.a)+.023f*i.aux.y);
     c=mix(c,float3(.42,.63,.71)*daylight,bubbles);
     c+=float3(.072,.116,.142)*edge*daylight;
+    // Pre-integrate the narrow warm emitters (cove diffusers and lamp
+    // bulbs) over the rough reflection lobe. The pixel footprint of the
+    // reflected ray -- resolved ring and capillary gradients plus residual
+    // roughness -- is compared with the projected diffuser width. The
+    // deferred pass weights the emitter radiance by this coverage, turning
+    // single-pixel hits into soft, intermittent arcs.
+    float unresolved=sqrt(max(ringField.z-dot(ringField.xy,ringField.xy),0.f))*smoothstep(0.f,.5f,rain);
+    float rough=clamp(.033f+.017f*wind+.014f*rain+.036f*smoothstep(.005f,.048f,footprint)
+                      +.17f*bubbles+.039f*i.aux.y,.033f,.41f);
+    float roughLobe=min(.88f,rough+.31f*unresolved);
+    float reach=max(2.f,i.w.z+11.622f);
+    float emitterSize=max(.045f,.029f*max(0.f,V.z)+.034f*abs(V.y));
+    float fineStep=length(fwidth(base+shortWaves*rim))+length(fwidth(ringSlope))*rim;
+    float sweep=2.f*reach/emitterSize*(fineStep+roughLobe*roughLobe);
+    float coverage=clamp(1.f/(1.f+.16f*sweep),.07f,1.f);
     s.normal=N;
-    s.rough=clamp(.033f+.017f*wind+.014f*rain+.036f*smoothstep(.005f,.048f,footprint)
-                    +.17f*bubbles+.039f*i.aux.y,.033f,.41f);
+    s.rough=rough;
     s.emission=c;
     s.ao=1.f-.68f*bubbles;
+    // Pool properties: emission alpha is freed from the glass coat and
+    // carries the ring-lip glint to the deferred reflection; transmission
+    // carries the covered fraction of narrow emitters. Both are consumed by
+    // the group 8 branch in Light.metal.
+    s.coat=0.f;
+    s.transmission=coverage;
 }

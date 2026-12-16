@@ -1,6 +1,25 @@
 import Foundation
 import MetalKit
+import QuartzCore
 import simd
+
+// One frame of interactive timing, delivered through `Renderer.onFrame`.
+// `submitted` is sent on the main thread before commit; `completed` comes from
+// Metal's completion handler and `presented` from the drawable's presentation
+// handler, so observers must be thread-safe and must not retain the drawable.
+struct FrameEvent {
+    enum Phase { case submitted, completed, presented }
+    let phase: Phase
+    let token: Int
+    var submitTime: Double = 0
+    var pendingWaitMs: Double = 0
+    var encodeMs: Double = 0
+    var gpuStart: Double = 0
+    var gpuEnd: Double = 0
+    var presentedTime: Double = 0
+    var deliveredTime: Double = 0
+    var failed: Bool = false
+}
 
 enum RenderFormat {
     static let wide:MTLPixelFormat = .rgba16Float
@@ -18,6 +37,7 @@ func texture(_ device:MTLDevice,_ w:Int,_ h:Int,_ pixel:MTLPixelFormat,_ name:St
 }
 final class Targets {
     let width,height:Int
+    var estimatedBytes:Int {width*height*88}
     let depth:MTLTexture
     let opaque,glass:[MTLTexture]
     let hdr,exposed,halation,diffuse:MTLTexture
@@ -129,6 +149,14 @@ final class Renderer {
     private let visibility:Visibility
     private let still:StillView
     private var upscaler:Upscaler?
+    // Keep the adjacent upscale pair (and, inside a bounded budget, the
+    // previous render targets) so crossing an automatic-scale threshold does
+    // not allocate on every switch. CAPE_NO_SCALE_CACHE=1 restores the old
+    // allocate-per-change behaviour for A/B tests.
+    private let scaleCacheEnabled:Bool
+    private let scaleCacheBudget:Int
+    private var idleUpscalers=[Upscaler]()
+    private var idleTargets=[Targets]()
     let supportsMetalFX:Bool
     let adaptive=AdaptiveScale()
     private var scaling=false
@@ -142,7 +170,15 @@ final class Renderer {
     private(set) var lastRainParticles=0, lastRefitTriangles=0
     var frame=0
     var previous=I4
-    var attachments:Targets?
+    var attachments:Targets? {
+        didSet {
+            // Photo capture and explicit releases drop idle render targets too.
+            if attachments == nil {idleTargets.removeAll()}
+        }
+    }
+    // Optional interactive probe. Nil in capture, benchmark and pass tools, so
+    // they keep their original timing path and pay only a nil check per frame.
+    var onFrame: ((FrameEvent) -> Void)?
     let frames:MTLBuffer
     let pending=DispatchSemaphore(value:3)
     init(_ world:World, source:String) throws {
@@ -152,6 +188,10 @@ final class Renderer {
         still=StillView(world)
         supportsMetalFX=Upscaler.supported(world.device)
         let gpu=world.device
+        let env=ProcessInfo.processInfo.environment
+        scaleCacheEnabled=env["CAPE_NO_SCALE_CACHE"] != "1"
+        let recommended=Int(min(gpu.recommendedMaxWorkingSetSize,UInt64(Int.max)))
+        scaleCacheBudget=min(384<<20,max(64<<20,recommended/10))
         device=gpu
         let library=try gpu.makeLibrary(source:source,options:nil)
         rain=try Rain(world:world,library:library)
@@ -180,26 +220,69 @@ final class Renderer {
         depth=try checked(gpu.makeDepthStencilState(descriptor:z),"Depth")
         frames=try checked(gpu.makeBuffer(length:3*1024,options:.storageModeShared),"Frame constants")
     }
+    private func retainUpscaler(_ old:Upscaler) {
+        guard scaleCacheEnabled,idleUpscalers.count<2 else{return}
+        let bytes=idleUpscalers.reduce(0){$0+$1.estimatedBytes}+old.estimatedBytes
+        guard bytes<=scaleCacheBudget else{return}
+        idleUpscalers.insert(old,at:0)
+    }
+    private func retainTargets(_ old:Targets) {
+        // Large 4K/8K targets are never cached: a photo or export can need the
+        // memory, and adjacent interactive scales are far smaller.
+        guard scaleCacheEnabled,old.width*old.height<=6_000_000,
+              old.estimatedBytes<=scaleCacheBudget else{return}
+        let bytes=idleTargets.reduce(0){$0+$1.estimatedBytes}+old.estimatedBytes
+        guard bytes<=scaleCacheBudget else{return}
+        idleTargets.insert(old,at:0)
+        while idleTargets.count>2 {idleTargets.removeLast()}
+    }
     func draw(_ player:Player,_ dt:Float,to dst:MTLTexture,present:CAMetalDrawable?=nil,sync:Bool=false) throws ->Double {
+        let probe=onFrame
+        let probeEntry=probe == nil ? 0:CACurrentMediaTime()
         let auto=supportsMetalFX && player.settings.dynamicScale && present != nil
         if !auto && scaling {adaptive.reset()}
         scaling=auto
-        let plan=auto ? adaptive.request(width:dst.width,height:dst.height,quality:player.settings.quality):nil
+        let plan=auto ? adaptive.request(width:dst.width,height:dst.height,quality:player.settings.quality,targetFPS:60):nil
         let scale=plan?.0 ?? (supportsMetalFX ? min(1,max(0.5,player.settings.renderScale)) : 1)
         let w=max(1,Int((Float(dst.width)*scale).rounded()))
         let h=max(1,Int((Float(dst.height)*scale).rounded()))
         if w != dst.width || h != dst.height {
-            if upscaler?.input.width != w || upscaler?.input.height != h ||
-               upscaler?.outputWidth != dst.width || upscaler?.outputHeight != dst.height {
-                upscaler=try Upscaler(device,inputWidth:w,inputHeight:h,outputWidth:dst.width,outputHeight:dst.height)
+            let reusable=upscaler.map{$0.input.width==w && $0.input.height==h
+                && $0.outputWidth==dst.width && $0.outputHeight==dst.height} ?? false
+            if !reusable {
+                let replacement:Upscaler
+                if let index=idleUpscalers.firstIndex(where:{$0.input.width==w && $0.input.height==h
+                    && $0.outputWidth==dst.width && $0.outputHeight==dst.height}) {
+                    replacement=idleUpscalers.remove(at:index)
+                }else{
+                    replacement=try Upscaler(device,inputWidth:w,inputHeight:h,outputWidth:dst.width,outputHeight:dst.height)
+                }
+                if let old=upscaler {retainUpscaler(old)}
+                upscaler=replacement
             }
-        }else{upscaler=nil}
+        }else if let old=upscaler {
+            retainUpscaler(old)
+            upscaler=nil
+        }
         if attachments?.width != w || attachments?.height != h {
-            attachments=try Targets(device,w,h)
+            let huge=w*h>6_000_000
+            if huge {idleTargets.removeAll()}
+            let replacement:Targets
+            if w*h<=6_000_000,
+               let index=idleTargets.firstIndex(where:{$0.width==w && $0.height==h}) {
+                replacement=idleTargets.remove(at:index)
+            }else{
+                replacement=try Targets(device,w,h)
+            }
+            if let old=attachments,!huge {retainTargets(old)}
+            attachments=replacement
             player.changed=true
         }
         guard let t=attachments else{throw Failure("Render target")}
+        let waitStart=probe == nil ? 0:CACurrentMediaTime()
         pending.wait()
+        let encodeStart=probe == nil ? 0:CACurrentMediaTime()
+        let pendingWaitMs=probe == nil ? 0:(encodeStart-waitStart)*1000
         var submitted=false
         defer{if !submitted{rooms.reset();pending.signal()}}
         let cmd=try checked(world.queue.makeCommandBuffer(),"Frame")
@@ -215,7 +298,8 @@ final class Renderer {
         let rigs=world.rigs(f.door)
         visibility.update(f,rigs)
         still.prepare(f,rigs,wakes:player.wakes)
-        try world.bend(cmd,sway,frames:frames,offset:offset)
+        try world.bendLeaves(cmd,sway,frames:frames,offset:offset)
+        try world.refitTrees(cmd)
         try world.updateTrees(cmd,rigs,frame)
         let rings=try rain.rings(cmd,frames:frames,offset:offset,needsRings:still.needsRings)
         var calls=0,triangles=0
@@ -285,7 +369,7 @@ final class Renderer {
             for (j,name) in ["pano","shore","sea"].enumerated(){
                 e.setTexture(world.maps[name],index:6+j)
             }
-            if state===illumination || state===film {
+            if state===illumination || state===film || state===gather {
                 e.setTexture(world.maps["humidity"],index:11)
                 for (j,name) in ["finishes","slate","botany","Gallery"].enumerated(){
                     e.setTexture(world.maps[name],index:13+j)
@@ -337,13 +421,38 @@ final class Renderer {
         mip.generateMipmaps(for:t.halation)
         mip.endEncoding()
         try optical(develop,"Sensor response",[current,t.halation,upscaler?.input ?? dst])
-        try upscaler?.encode(cmd,to:dst)
+        if let upscaler {
+            try upscaler.magnify(cmd,to:dst)
+            try upscaler.copy(cmd,to:dst)
+        }
         if let present {cmd.present(present)}
+        let token=frame
+        let observer=probe
+        let submitTime=CACurrentMediaTime()
+        let encodeMs=observer == nil ? 0:max(0,(submitTime-probeEntry)*1000-pendingWaitMs)
+        if let observer {
+            // Attach before commit; a never-presented drawable simply never calls
+            // this block. Only values are captured, never the drawable itself.
+            if let present {
+                present.addPresentedHandler { item in
+                    let shown=item.presentedTime
+                    let delivered=CACurrentMediaTime()
+                    observer(FrameEvent(phase:.presented,token:token,presentedTime:shown,deliveredTime:delivered))
+                }
+            }
+            observer(FrameEvent(phase:.submitted,token:token,submitTime:submitTime,
+                                pendingWaitMs:pendingWaitMs,encodeMs:encodeMs))
+        }
         let finished=pending
         let controller=adaptive
         cmd.addCompletedHandler { b in
             if let plan {controller.record((b.gpuEndTime-b.gpuStartTime)*1000,for:plan.1)}
-            if let error=b.error {NSLog("Metal error %@",String(describing:error))}
+            let failure=b.error
+            if let failure {NSLog("Metal error %@",String(describing:failure))}
+            if let observer {
+                observer(FrameEvent(phase:.completed,token:token,gpuStart:b.gpuStartTime,
+                                    gpuEnd:b.gpuEndTime,failed:failure != nil))
+            }
             finished.signal()
         }
         cmd.commit()

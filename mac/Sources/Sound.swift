@@ -1,4 +1,5 @@
 import AVFoundation
+import Dispatch
 import simd
 import os
 
@@ -8,6 +9,14 @@ private typealias Stereo = SIMD2<Float>
 private let pcmRate: Float = 48_000
 private let blockSize = 128
 private let pi2 = Float.pi * 2
+// Whole-mix one-pole low-pass applied before the DC blocker and limiter.
+// a = 1 - exp(-2*pi*fc/48000) = 0.584 puts the -3 dB corner at about 7.2 kHz
+// (-4.5 dB at 10 kHz, -6.4 dB at 15 kHz). Every impact band in ImpactBank
+// stops at 6.4 kHz; this filter is the intentional output colour that takes
+// the edge off the grain attacks and the soft-knee limiter without dulling
+// the rain hiss. It is not a side effect: `SoundSource.outputCornerHz` and
+// audio-check assert the corner, so changing it needs a listening pass.
+private let outputSmoothing: Float = 0.584
 
 @inline(__always) private func clampSound(_ x: Float, _ upper: Float = 1) -> Float {
     min(upper, max(0, x))
@@ -287,12 +296,15 @@ private struct SoundScene {
     var thunder = Stereo.zero, thunderEcho = Stereo.zero
     var medium = Vec3(0,1,0)     // exterior transmission, cutoff, room tail
     var weather = Vec4.zero       // rain, wind, stone, pool
-    var drops = Vec4.zero         // leaves, runoff, window, ceiling
+    var drops = Vec4.zero         // leaves, eave runoff, window beads, roof beads
+    var paneRun: Float = 0        // pane rivulets (flow-weighted like Droplets supply)
+    var endRun: Float = 0         // gym south pane rivulets
     var listener = Stereo.zero    // window and leaf pan
     var windAxis = Stereo.zero    // windward and crosswind projections
     var foliageWest = Stereo.zero, foliageEast = Stereo.zero
     var eave: Float = 0, roomTone: Float = 0
     var breeze: Float = 1
+    var frozen = false            // world clock paused: hold weather envelopes
     var endPane = Stereo.zero     // gym south glazing, pan
     var glassReturn = Stereo.zero // first wall reflection
     var throughWall: Float = 0
@@ -312,6 +324,8 @@ private struct SoundScene {
         medium += (b.medium - medium)*f
         weather += (b.weather - weather)*f
         drops += (b.drops - drops)*f
+        paneRun += (b.paneRun - paneRun)*f
+        endRun += (b.endRun - endRun)*f
         listener += (b.listener - listener)*f
         windAxis += (b.windAxis - windAxis)*f
         foliageWest += (b.foliageWest-foliageWest)*f
@@ -319,6 +333,7 @@ private struct SoundScene {
         eave += (b.eave-eave)*f
         roomTone += (b.roomTone-roomTone)*f
         breeze += (b.breeze-breeze)*f
+        frozen = b.frozen
         endPane += (b.endPane - endPane)*f
         glassReturn += (b.glassReturn - glassReturn)*f
         throughWall += (b.throughWall - throughWall)*f
@@ -345,14 +360,34 @@ private struct SoundCue {
 private struct Listener {
     var seconds: Float = 0
     var previousEntry = Stereo.zero
+    // Last world clock passed by the caller. The soundscape follows the
+    // world's pause when the caller does not pass an explicit `frozen` flag:
+    // a clock that did not advance while real time did is treated as paused.
+    var previousTime: Float?
     // The cloud flash in Clouds.metal is centred on breakDirection. The
     // renderer has an angular source but no depth. Use a deterministic
     // offshore range per flash, fixed in the world while the sound travels.
     var strike = Vec3.zero
-    mutating func parameters(_ p: PlayerState, _ settings: GameOptions, _ dt: Float, time: Float? = nil) -> SoundCue {
-        // Live rendering can pause and resume independently of audio. Use
-        // the same world time as the moving canopy whenever available.
-        seconds = time ?? (seconds + max(0,dt))
+    mutating func parameters(_ p: PlayerState, _ settings: GameOptions, _ dt: Float,
+                             time: Float? = nil, wetness: Float? = nil,
+                             frozen: Bool? = nil) -> SoundCue {
+        // The player pauses the storm by freezing the world clock (Player.frozen):
+        // time, wetness, travel and lightning all stop while movement and framing
+        // keep running. Listener gust phases and Bed's breakers/squalls must stop
+        // together, so both read this one flag. An explicit `frozen` wins; without
+        // it a clock that stopped advancing is treated as paused.
+        let stopped: Bool
+        if let frozen { stopped = frozen }
+        else if let time, let prior = previousTime { stopped = time <= prior && dt > 0 }
+        else { stopped = false }
+        if stopped {
+            // Hold the world clock. Adopt the caller's clock only on the first
+            // sample after a reset (or a seek); later ticks keep the gust phase.
+            if let time, previousTime == nil { seconds = time }
+        } else {
+            seconds = time ?? (seconds + max(0,dt))
+        }
+        previousTime = time
         var cue = SoundCue()
         let loc = Stereo(p.position.x,p.position.z)
         let side = Stereo(cosf(p.yaw),-sinf(p.yaw))
@@ -368,6 +403,15 @@ private struct Listener {
             return imageGain(volume*front,direction(source,11)*0.79)
         }
         let rain = powf(clampSound(settings.rain,1.5),0.81)
+        // Surface wetness comes from Player. Without it, use the steady-state
+        // value (rain clamped to 0...1) so offline tools and older callers keep
+        // their existing balance. Droplets.metal blends rain and wetness as
+        // .78/.22 for flow and .62/.38 for still beads; both collapse to `rain`
+        // at steady state, so this only changes the sound while surfaces are
+        // wetter or drier than the current rain.
+        let surface = clampSound(wetness ?? settings.rain)
+        let flow = 0.78*rain + 0.22*surface
+        let film = 0.62*rain + 0.38*surface
         let wind = clampSound(settings.wind,1.5)
         let alongWind = settings.direction
         let swell = clampSound(settings.swell,2)
@@ -453,7 +497,8 @@ private struct Listener {
                      + c*c*direction(wingLip,0.72))/(a*a+b*b+c*c)
         // Water falling just outside the roof is not filtered by the roof.
         // The direct path closes continuously as the glass slides shut.
-        cue.scene.eave = rain*drip*drip*(0.21+0.79*porch+0.54*inside*door)*(1-closed)
+        // Eaves keep dripping while the roof is wet, not only while rain falls.
+        cue.scene.eave = flow*drip*drip*(0.21+0.79*porch+0.54*inside*door)*(1-closed)
         let weirZ = clampSound(v,8.76)
         let lip = (0.64+0.36*rain)*sea*clampSound(1-abs(v-4.38)/14.1)
         let windward = 0.706 + 0.318*wind
@@ -479,16 +524,29 @@ private struct Listener {
             let wet = (exposure(0.37)+4*exposure(1.52)+exposure(2.67))/6
             return wet*(0.43+0.57*wind)
         }
-        let overhang: Float = wing ? (gym ? 0.29 : 0.785) : !court ? 1.42 : p.floor > 0 ? 1.76 : 1.29
+        // West glazing in the wing, including the gym, sits at x = 15.665 while
+        // the eave board spans 14.94...15.665 and the shaded roof line used by
+        // Rain.metal/hydroAtlas is x = 14.88: 0.725...0.785 m of overhang. Keep
+        // 0.785 so sound and glass exposure match the rain shadow; the gym
+        // previously used 0.29 m, overstating its pane catchment by ~1.9x.
+        let overhang: Float = wing ? 0.785 : !court ? 1.42 : p.floor > 0 ? 1.76 : 1.29
         let incidence = wing ? alongWind.x : court ? -alongWind.y : alongWind.y
         let catchment = paneLoad(overhang,max(0,incidence))
-        let panes = rain*inside*west*catchment*(1-0.64*door)
-        cue.scene.endPane = Stereo(rain*inside*south*paneLoad(0.145,max(0,-alongWind.y)),endPan)
+        // Rain that hits the glass initially runs as rivulets; after the rain
+        // stops the film stays on the pane as beads and slow runs. Mirror
+        // Droplets.metal's supply/film weights so the sound follows the same
+        // wetness state as the visible drops.
+        let paneBase = inside*west*catchment*(1-0.64*door)
+        let endBase = inside*south*paneLoad(0.145,max(0,-alongWind.y))
+        let panes = film*paneBase
+        cue.scene.paneRun = flow*paneBase
+        cue.scene.endPane = Stereo(film*endBase,endPan)
+        cue.scene.endRun = flow*endBase
         cue.scene.glassReturn = imageGain(0.157*west*closed,glassPan*0.82)
             + imageGain(0.146*south*closed,endPan*0.82)
         let foliage = rain*windward*(0.336+0.487*left+0.523*right)
-        let roof = rain*(inside*(p.floor>0 || v>=18.6 || u<6.22 ? 0.68 : 0.288)+0.252*porch)
-        cue.scene.drops = Vec4(foliage,rain*drip,panes,roof)
+        let roof = film*(inside*(p.floor>0 || v>=18.6 || u<6.22 ? 0.68 : 0.288)+0.252*porch)
+        cue.scene.drops = Vec4(foliage,flow*drip,panes,roof)
         let westTrees = Stereo(-1.9,v+0.88), eastTrees = Stereo(13.8,v-0.74)
         let westPan = direction(westTrees,2.2), eastPan = direction(eastTrees,2.2)
         let leafPan = (left*westPan+right*eastPan)/(left+right)
@@ -516,6 +574,7 @@ private struct Listener {
         cue.scene.wave1 = waves(Stereo(-31,-42),0.157*reach)
         cue.scene.wave2 = waves(Stereo(-34,42),0.167*reach)
         cue.scene.volume = settings.muted ? 0 : clampSound(settings.volume)
+        cue.scene.frozen = stopped
         let stride = clampSound(max(0.76,p.pace)/3.76,1.16)
         let depth = clampSound(1.7-p.position.y)
         let shoe: Float = onMat ? 0.421 : gym ? 0.796 : bath ? 1 : theatre ? 0.553 : soft ? 0.698 : 0.843
@@ -583,7 +642,10 @@ private struct Breaker {
 
 private struct Bed {
     var random = RandomStream(seed: 0x93adfc73)
-    // Nominal periods of the long wave bands from Shaders/Water.metal.
+    // Nominal periods of the long wave bands from Shaders/Ocean.metal
+    // (waveBands: omega 1.27696366, 1.55168819, 1.121564). The audio breakers
+    // run their own phase from reset rather than locking to Ocean's f.eye.w;
+    // pausing the world holds both clocks.
     var west = Breaker(position: 0.36,period: pi2/1.27696366)
     var north = Breaker(position: 0.76,period: pi2/1.55168819)
     var south = Breaker(position: 0.12,period: pi2/1.121564)
@@ -599,6 +661,9 @@ private struct Bed {
     var airStream = RandomStream(seed: 0x80bfca97)
     var rustle = Stereo.zero, rustleLow = Stereo.zero, roomAir = Stereo.zero
 
+    // `dt` is world time, not audio time: a paused world advances by zero so
+    // breakers, squall/eddy timers and the rainfall/gust envelopes hold while
+    // the bed's noise generators keep rendering a stationary texture.
     mutating func advance(_ dt: Float, _ scene: SoundScene) {
         west.advance(dt,&random)
         north.advance(dt,&random)
@@ -768,8 +833,8 @@ private struct Deposits {
         scatter(bank,5,.window,d.z*gust,127,0.082,side.x*0.754,0.3,false,frames)
         scatter(bank,6,.window,d.w*gust,142,0.076,0,0.76,false,frames,0.573)
         scatter(bank,7,.window,s.endPane.x*gust,135,0.079,s.endPane.y*0.76,0.33,false,frames,0.939)
-        scatter(bank,8,.rivulet,d.z,4.15,0.086,side.x*0.811,0.224,false,frames)
-        scatter(bank,9,.rivulet,s.endPane.x,4.79,0.081,s.endPane.y*0.805,0.263,false,frames,1.08)
+        scatter(bank,8,.rivulet,s.paneRun,4.15,0.086,side.x*0.811,0.224,false,frames)
+        scatter(bank,9,.rivulet,s.endRun,4.79,0.081,s.endPane.y*0.805,0.263,false,frames,1.08)
         scatter(bank,10,.eave,s.eave,6.24,0.148,s.water.y*0.846,0.204,false,frames)
     }
     mutating func trigger(_ bank: ImpactBank,_ cue: SoundCue) {
@@ -838,6 +903,18 @@ private struct RoomResponse {
     private var master: Float = 0
     var silent: Bool { master == 0 }
 
+    // Audio-thread safe reset: clears the delay line, filters and master ramp
+    // in place, without allocating a replacement struct. Called only from the
+    // render thread when the mailbox delivers a reset (see RainRender).
+    mutating func reset() {
+        for i in delay.indices { delay[i] = .zero }
+        cursor = 0
+        low = .zero; air = .zero; dc = .zero
+        tail = .zero; contact = .zero; output = .zero
+        transmitted = .zero
+        master = 0
+    }
+
     mutating func write(_ scene: SoundScene, _ frames: Int, _ outside: [Stereo], _ local: [Stereo],
                         _ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>) {
         for i in 0..<frames {
@@ -872,7 +949,9 @@ private struct RoomResponse {
         cursor = (cursor+1) & 4095
         let extra = (room + Stereo(echo.y,echo.x)+0.162*tail)*s.medium.z
         let total = direct+extra+early
-        output += (total-output)*0.584
+        // Whole-mix colour filter; see `outputSmoothing` for the intent and
+        // the measured -3 dB corner. The DC blocker and master ramp follow it.
+        output += (total-output)*outputSmoothing
         dc += (output-dc)*0.003992
         master += (s.volume-master)*0.001468
         if s.volume==0 && master<0.00001 { master = 0 }
@@ -888,70 +967,135 @@ private struct RoomResponse {
 }
 
 private final class RainRender {
+    // Control -> audio handoff. `reset` is the safe replacement for mutating
+    // render state from the control thread after stop(): it is consumed and
+    // applied by the audio thread at its next safe point.
+    private struct Mailbox {
+        var cue = SoundCue()
+        var reset = false
+    }
     // A contended frame is deferred rather than blocking the audio thread.
-    // The event bits are latched until the next successful read.
-    private let mailbox = OSAllocatedUnfairLock(initialState: SoundCue())
+    // The event bits are latched until the next successful read. A pending
+    // reset is preserved across submits until the audio thread consumes it.
+    private let mailbox = OSAllocatedUnfairLock(initialState: Mailbox())
     private let bank = ImpactBank()
     private var bed = Bed()
     private var drops = Deposits()
     private var room = RoomResponse()
     private var outside = [Stereo](repeating:.zero,count:blockSize)
     private var local = [Stereo](repeating:.zero,count:blockSize)
+    // The DSP always advances on the fixed `blockSize` internal tick. A pull
+    // is served from this carry buffer, so the samples on the wire do not
+    // depend on the callback's frame count.
+    private var carryLeft = [Float](repeating:.zero,count:blockSize)
+    private var carryRight = [Float](repeating:.zero,count:blockSize)
+    private var carryRead = 0
+    private var carryCount = 0
     private var current = SoundScene()
     private var target = SoundScene()
 
-    // Called on the control thread only once the engine has stopped.
-    // Do not replay a pending thunderclap or an old echo on refocus.
+    // Called on the control thread after the engine has stopped. Never touches
+    // render state directly: the reset travels through the mailbox and is
+    // applied by the audio thread before its next sample, so a pull that is
+    // still unwinding after engine.stop() cannot race the reset. Do not replay
+    // a pending thunderclap or an old echo on refocus.
     func resetAfterStop() {
-        submit(SoundCue())
-        drops.count = 0
-        current = SoundScene()
-        target = SoundScene()
-        room = RoomResponse()
+        mailbox.withLock { state in
+            state.cue = SoundCue()
+            state.reset = true
+        }
     }
 
     func submit(_ cue: SoundCue) {
-        mailbox.withLock { pending in
+        mailbox.withLock { state in
+            let pending = state.cue
             let remaining = pending.events, endStop = pending.endStop, distance = pending.strikeDistance
-            pending = cue
+            var next = cue
             if cue.scene.volume > 0 {
-                pending.events |= remaining
-                if remaining & 128 != 0 && cue.events & 128 == 0 { pending.strikeDistance = distance }
-                if pending.endStop.x == 0 { pending.endStop = endStop }
+                next.events |= remaining
+                if remaining & 128 != 0 && cue.events & 128 == 0 { next.strikeDistance = distance }
+                if next.endStop.x == 0 { next.endStop = endStop }
             } else {
-                pending.events = 0
-                pending.endStop = .zero
+                next.events = 0
+                next.endStop = .zero
             }
+            state.cue = next
+            // state.reset stays set until render() consumes it.
         }
     }
+
+    // Audio thread only. In-place reset (no allocations): drops, reverb tails
+    // and the partial tick are discarded so a restart begins clean.
+    private func resetState() {
+        drops.count = 0
+        current = SoundScene()
+        target = SoundScene()
+        room.reset()
+        carryRead = 0
+        carryCount = 0
+    }
+
+    // Render one fixed-size world tick. `current` interpolates towards the
+    // latest cue once per tick, so block and frame boundaries never perturb
+    // grain timing, the hazard clocks or the bed's breaker phases. World time
+    // only advances when the world is not paused; the noise generators keep
+    // running so a frozen storm holds a steady texture instead of cutting out.
+    private func renderTick() {
+        let n = blockSize
+        let duration = Float(n)/pcmRate
+        current.approach(target,duration*12.74)
+        bed.advance(current.frozen ? 0 : duration,current)
+        bed.fill(current,n,&outside,&local)
+        // Fade ongoing impacts with the master before clearing the
+        // voices. Dropping a waveform mid-cycle creates a mute click.
+        if target.volume > 0 || !room.silent {
+            // Freezing the storm stops new impacts (rain, drips, eave runnels)
+            // but lets grains already in flight ring out; steps, doors and
+            // queued thunder still trigger from the cue.
+            if !current.frozen { drops.drops(bank,current,bed.gust,n) }
+            drops.mix(bank,n,current,&outside,&local)
+        } else {
+            drops.count = 0
+        }
+        carryLeft.withUnsafeMutableBufferPointer { l in
+            carryRight.withUnsafeMutableBufferPointer { r in
+                room.write(current,n,outside,local,l.baseAddress!,r.baseAddress!)
+            }
+        }
+        carryRead = 0
+        carryCount = n
+    }
+
     func render(_ frames: Int, _ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>) {
-        let message = mailbox.withLockIfAvailable { pending -> SoundCue in
-            let copy = pending
-            pending.events = 0
-            pending.endStop = .zero
+        // Poll once per external pull. Cues take effect at the pull boundary;
+        // audio-check and sound-bench keep the 60 Hz world tick on fixed sample
+        // positions, so cue timing is an input rather than a framing artefact.
+        // The fixed internal tick below removes the callback-size dependence
+        // from the rain-drop RNG, hazard clocks and bed simulation.
+        let message = mailbox.withLockIfAvailable { state -> Mailbox in
+            let copy = state
+            state.cue.events = 0
+            state.cue.endStop = .zero
+            state.reset = false
             return copy
         }
-        if let cue = message {
-            target = cue.scene
-            if target.volume > 0 { drops.trigger(bank,cue) }
+        if let message {
+            if message.reset { resetState() }
+            target = message.cue.scene
+            if target.volume > 0 { drops.trigger(bank,message.cue) }
         }
-        var offset = 0
-        while offset<frames {
-            let n = min(blockSize,frames-offset)
-            let duration = Float(n)/pcmRate
-            current.approach(target,duration*12.74)
-            bed.advance(duration,current)
-            bed.fill(current,n,&outside,&local)
-            // Fade ongoing impacts with the master before clearing the
-            // voices. Dropping a waveform mid-cycle creates a mute click.
-            if target.volume > 0 || !room.silent {
-                drops.drops(bank,current,bed.gust,n)
-                drops.mix(bank,n,current,&outside,&local)
-            } else {
-                drops.count = 0
+        var written = 0
+        while written < frames {
+            if carryRead >= carryCount { renderTick() }
+            let n = min(frames-written,carryCount-carryRead)
+            carryLeft.withUnsafeBufferPointer { src in
+                for i in 0..<n { left[written+i] = src[carryRead+i] }
             }
-            room.write(current,n,outside,local,left+offset,right+offset)
-            offset += n
+            carryRight.withUnsafeBufferPointer { src in
+                for i in 0..<n { right[written+i] = src[carryRead+i] }
+            }
+            carryRead += n
+            written += n
         }
     }
 }
@@ -960,11 +1104,23 @@ private final class RainRender {
 // The control thread alone owns the listener. Pulls only touch RainRender.
 final class SoundSource {
     static let sampleRate = Int(pcmRate)
+    // -3 dB corner of the whole-mix one-pole (see `outputSmoothing`).
+    // Documented for the listening contract and asserted by audio-check so
+    // the global output colour cannot change silently.
+    static let outputCornerHz: Double = {
+        let a = Double(outputSmoothing), b = 1 - a
+        return acos(1 - a*a/(2*b))*Double(pcmRate)/(2*Double.pi)
+    }()
     private let renderer = RainRender()
     private var listener = Listener()
 
-    func update(_ state: PlayerState, _ settings: GameOptions, _ dt: Float, time: Float? = nil) {
-        renderer.submit(listener.parameters(state,settings,dt,time:time))
+    // `time` is the world clock (Player.time); `wetness` is surface wetness
+    // (Player.wetness); `frozen` is the world pause (Player.frozen). `wetness`
+    // falls back to min(1, rain); `frozen` falls back to a clock that stopped
+    // advancing. All three default to nil so offline callers keep compiling.
+    func update(_ player: PlayerState, _ settings: GameOptions, _ dt: Float,
+                time: Float? = nil, wetness: Float? = nil, frozen: Bool? = nil) {
+        renderer.submit(listener.parameters(player,settings,dt,time:time,wetness:wetness,frozen:frozen))
     }
     func render(_ frames: Int, _ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>) {
         renderer.render(frames,left,right)
@@ -976,8 +1132,26 @@ final class SoundSource {
 }
 
 final class Sound {
+    enum State: Equatable { case stopped, running, unavailable }
     private let engine: AVAudioEngine
     private let source: SoundSource
+    private var observer: NSObjectProtocol?
+    private var retryTimer: DispatchSourceTimer?
+    // Intent: the caller has started audio (including while a restart is being
+    // retried). stop() clears it; a configuration change only recovers while
+    // it is set, so unfocused windows do not restart audio behind the user's back.
+    private var active = false
+    private var recovering = false
+    /// Last engine state known on the main thread. `.unavailable` means the
+    /// output device or sample rate changed and audio could not restart.
+    private(set) var state: State = .stopped
+    /// Called on the main thread when the audio system, rather than an explicit
+    /// start()/stop(), changes the engine's state: `.unavailable` after a failed
+    /// device/sample-rate recovery, `.running` once a later retry succeeds.
+    /// Game mirrors `state == .running` into `audioRunning` and can surface the
+    /// failure ("音频设备不可用") without polling.
+    var onStateChange: ((State) -> Void)?
+    var isRunning: Bool { state == .running && engine.isRunning }
 
     convenience init() { self.init(engine: AVAudioEngine()) }
     // Injection is only for offline checks. Both modes use exactly the
@@ -999,18 +1173,97 @@ final class Sound {
         }
         engine.attach(node)
         engine.connect(node,to:engine.mainMixerNode,format:stereo)
+        // The output device or sample rate changed: AVAudioEngine stopped
+        // itself and posts this on an internal queue. Never touch the engine
+        // on that thread; marshal to the main thread where start()/stop() live.
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] _ in self?.configurationChanged() }
     }
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        stop()
+    }
+    // Main-thread control. `onStateChange` reports only changes the caller
+    // cannot see from start()/stop() themselves (device recovery/retry).
     func start() throws {
-        guard !engine.isRunning else { return }
+        if engine.isRunning {
+            active = true
+            cancelRetry()
+            setState(.running, notify: false)
+            return
+        }
         engine.prepare()
-        try engine.start()
+        do { try engine.start() }
+        catch {
+            // Keep the intent alive: a later device change or the retry timer
+            // can bring audio back without the caller polling.
+            active = true
+            setState(.unavailable, notify: false)
+            scheduleRetry()
+            throw error
+        }
+        active = true
+        cancelRetry()
+        setState(.running, notify: false)
     }
     func stop() {
+        active = false
+        cancelRetry()
         if engine.isRunning { engine.stop() }
         source.resetAfterStop()
+        setState(.stopped, notify: false)
     }
-    func update(_ state: PlayerState, _ settings: GameOptions, _ dt: Float, time: Float? = nil) {
-        source.update(state,settings,dt,time:time)
+    func update(_ player: PlayerState, _ settings: GameOptions, _ dt: Float,
+                time: Float? = nil, wetness: Float? = nil, frozen: Bool? = nil) {
+        // Some devices stop the engine without posting a notification. If we
+        // believe audio is running and a pull-time check says otherwise,
+        // recover through the same safe path.
+        if active && !recovering && state == .running && !engine.isRunning { recover() }
+        source.update(player,settings,dt,time:time,wetness:wetness,frozen:frozen)
     }
-    deinit { stop() }
+    // AVAudioEngine posts the notification on an internal queue; only the main
+    // thread may call into the engine.
+    private func configurationChanged() {
+        if Thread.isMainThread { recover() }
+        else { DispatchQueue.main.async { [weak self] in self?.recover() } }
+    }
+    // Safe stop -> reset -> start. The renderer reset travels through the
+    // mailbox, so no audio-thread state is mutated while a pull is in flight.
+    // The mixer's output connection is left to track the new device format
+    // (AVAudioEngine updates mainMixerNode -> outputNode on restart); our
+    // source node keeps its 48 kHz format and the mixer converts.
+    private func recover() {
+        guard active, !recovering else { return }
+        recovering = true
+        defer { recovering = false }
+        if engine.isRunning { engine.stop() }
+        source.resetAfterStop()
+        engine.prepare()
+        do {
+            try engine.start()
+            cancelRetry()
+            setState(.running, notify: true)
+        } catch {
+            setState(.unavailable, notify: true)
+            scheduleRetry()
+        }
+    }
+    private func setState(_ next: State, notify: Bool) {
+        guard state != next else { return }
+        state = next
+        if notify { onStateChange?(next) }
+    }
+    private func scheduleRetry() {
+        guard retryTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 2, repeating: 2)
+        timer.setEventHandler { [weak self] in self?.recover() }
+        timer.resume()
+        retryTimer = timer
+    }
+    private func cancelRetry() {
+        retryTimer?.cancel()
+        retryTimer = nil
+    }
 }

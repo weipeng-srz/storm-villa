@@ -33,7 +33,11 @@ inline PaneOptics paneOptics(float ci,float wet,bool outside){
     // Its through coefficient is the same in either direction, and the
     // cavity still sees the inner face. Oblique sky and foliage gain
     // contrast without also brightening the room-side lamp reflections.
-    float coating=(.043f+.042f*sin2)*(1.f-outer)*(1.f-outer)*(1.f-.36f*wet);
+    // The garden side sees the sky, tree crowns and terrace lamps in the
+    // pane. A slightly stronger solar-control return keeps those images
+    // readable against the transmitted room; the emitter limiter below
+    // removes the lamp peaks that the extra return would otherwise raise.
+    float coating=(.078f+.050f*sin2)*(1.f-outer)*(1.f-outer)*(1.f-.30f*wet);
     float surface=outer+coating;
     float front=outside?surface:bare,back=outside?bare:outer;
     float3 path=exp(-float3(5.9f,2.3f,1.85f)*(paneThickness/ct));
@@ -42,14 +46,21 @@ inline PaneOptics paneOptics(float ci,float wet,bool outside){
     return {front+rear,(1.f-bare)*(1.f-surface)*path*gain,rear.g/(front+rear.g),ct};
 }
 
-// A reflected lamp or narrow reveal can occupy much less than one pixel.
-// Limit only the high-radiance tail on the room side. Apply a common gain
-// to preserve the lamp colour and leave the outdoor sky and foliage intact.
+// A reflected lamp, cove or narrow reveal can be far brighter than the
+// sky, foliage or room surface it crosses, while occupying much less than
+// one pixel. Limit only that high-radiance tail; broad reflections below
+// the knee pass unchanged, so sky, tree crowns, curtains and furniture
+// keep their contrast and a common gain preserves the emitter's colour.
+// The room side sees ceiling coves through a weak front surface; the
+// garden side also sees terrace posts and lit rooms. Near-normal views
+// keep more of the emitter than grazing views, and damp panes diffuse it.
 inline float3 paneReflection(float3 radiance,float ci,float damp,bool outside){
-    if(outside)return radiance;
     float flux=dot(radiance,float3(.2126f,.7152f,.0722f));
-    float spread=.27f+.21f*smoothstep(.10f,.78f,ci)+.065f*damp;
-    return radiance/(1.f+spread*max(0.f,flux-.28f));
+    float head=smoothstep(.10f,.80f,ci);
+    float spread=(outside?.75f:1.0f)+(outside?1.10f:1.70f)*head+.12f*damp;
+    float knee=outside?.50f:.46f;
+    float over=max(0.f,flux-knee);
+    return radiance/(1.f+spread*over*over);
 }
 
 // Material evaluation for a secondary hit. Ray kernels have no screen

@@ -5,6 +5,11 @@
 //
 // Presentation timestamps follow the simulated walk, independent of the
 // duration of the Metal commands, image readback, PNG writes and compression.
+// ROUTE=benchmark selects the extended acceptance route (pool dip, sofa
+// sit/stand, stairs, upper bedroom). FROM/TO seconds (or --from/--to) render a
+// window of the route; the skipped prefix is simulated without drawing and the
+// output movie starts at PTS 0. A WAV soundtrack is only accepted from the
+// full route because its clock starts at route time zero.
 import Foundation
 import Metal
 import AVFoundation
@@ -14,7 +19,11 @@ private struct MovieOptions {
     let wav: URL?
     let width, height, fps, quality: Int
     let build: String
-    var count: Int { Int((Walk.duration * Float(fps)).rounded()) }
+    let route: Walk.Script
+    let firstFrame, lastFrame: Int
+    let scale, rain, wind, daylight, light, exposure, lightningRate: Float
+    let lightning, headBob, pngFrames: Bool
+    var count: Int { lastFrame - firstFrame }
     var dt: Float { 1 / Float(fps) }
     func pts(_ index: Int) -> CMTime { CMTime(value: Int64(index), timescale: Int32(fps)) }
 
@@ -27,7 +36,8 @@ private struct MovieOptions {
         resources = URL(fileURLWithPath: root, isDirectory: true).standardizedFileURL
         folder = URL(fileURLWithPath: destination, isDirectory: true).standardizedFileURL
         var values = env
-        let flags = ["--wav":"WAV", "--width":"W", "--height":"H", "--fps":"FPS", "--quality":"LEVEL"]
+        let flags = ["--wav":"WAV", "--width":"W", "--height":"H", "--fps":"FPS", "--quality":"LEVEL",
+                     "--route":"ROUTE", "--from":"FROM", "--to":"TO", "--scale":"SCALE"]
         while let flag = args.popFirst() {
             guard let key = flags[flag], let value = args.popFirst() else { throw Failure("Invalid option \(flag)") }
             values[key] = value
@@ -45,6 +55,56 @@ private struct MovieOptions {
         }
         fps = try number("FPS", 30, 12...120)
         quality = try number("LEVEL", GameOptions().quality, 0...3)
+        guard let route = Walk.Script(values["ROUTE"] ?? "movie") else {
+            throw Failure("Invalid ROUTE \(values["ROUTE"] ?? "")")
+        }
+        self.route = route
+        func float(_ key: String, _ fallback: Float, _ range: ClosedRange<Float>) throws -> Float {
+            guard let raw = values[key] else { return fallback }
+            guard let n = Float(raw), n.isFinite, range.contains(n) else { throw Failure("Invalid \(key) = \(raw)") }
+            return n
+        }
+        scale = try float("SCALE", 1, 0.5...1)
+        headBob = values["HEADBOB"].map { $0 == "1" } ?? true
+        rain = try float("RAIN", 1, 0...4)
+        wind = try float("WIND", 0.92, 0...4)
+        daylight = try float("DAYLIGHT", 1, 0...4)
+        light = try float("LIGHT", 1, 0...4)
+        exposure = try float("EV", 1, 0...4)
+        let lightningDefault = route == .benchmark ? 1 : 0
+        if let raw = values["LIGHTNING"] {
+            guard raw == "0" || raw == "1" else { throw Failure("Invalid LIGHTNING = \(raw)") }
+            lightning = raw == "1"
+        } else {
+            lightning = lightningDefault == 1
+        }
+        lightningRate = try float("LIGHTNING_RATE", 1, 0.1...4)
+        pngFrames = env["PNG"] == "1"
+        // Route window. FROM/TO are route seconds. Frames are rounded and
+        // clamped to the route; simulation always starts at route frame zero.
+        let routeDuration = Double(Walk.duration(for: route))
+        let routeFrames = Int((routeDuration * Double(fps)).rounded())
+        let fromValue = values["FROM"].flatMap { Double($0) } ?? 0
+        guard fromValue.isFinite, fromValue >= 0, fromValue <= routeDuration else {
+            throw Failure("Invalid FROM = \(values["FROM"] ?? "")")
+        }
+        var toValue = routeDuration
+        if let raw = values["TO"], !raw.isEmpty {
+            guard let value = Double(raw), value.isFinite, value > 0, value <= routeDuration + 1e-6 else {
+                throw Failure("Invalid TO = \(raw)")
+            }
+            toValue = min(value, routeDuration)
+        } else if let raw = values["DURATION"], !raw.isEmpty {
+            guard let value = Double(raw), value.isFinite, value > 0 else { throw Failure("Invalid DURATION = \(raw)") }
+            toValue = min(routeDuration, fromValue + value)
+        }
+        let first = min(routeFrames, Int((fromValue * Double(fps)).rounded()))
+        let last = min(routeFrames, max(first + 1, Int((toValue * Double(fps)).rounded())))
+        guard last > first, last <= routeFrames else {
+            throw Failure("Route window is shorter than one frame (FROM=\(fromValue), TO=\(toValue))")
+        }
+        firstFrame = first
+        lastFrame = last
         // The tool lives outside the app bundle. Read the manifest belonging
         // to the requested resources, never Bundle.main or the current app.
         struct Build: Decodable { let id: String }
@@ -52,6 +112,9 @@ private struct MovieOptions {
         build = try JSONDecoder().decode(Build.self, from: data).id
         if let expected = env["EXPECTED_BUILD"], expected != build {
             throw Failure("Expected \(expected), resource build is \(build)")
+        }
+        if firstFrame > 0 && wav != nil {
+            throw Failure("A --wav soundtrack follows route time zero; omit it for clipped windows")
         }
     }
 }
@@ -224,38 +287,66 @@ private struct WalkCapture {
     let checkpoints: [Int: String]
     private let log: FileHandle
     private let region: MTLRegion
+    private let pngFolder: URL?
 
     init(_ options: MovieOptions) throws {
         self.options = options
-        let times: [(Double,String)] = [
-            (0, "terrace"), (10, "still"), (15, "sidestep"), (18, "approach"),
-            (21, "pool-down"), (26, "pool-edge"), (34, "steps"), (38, "landing"),
-            (44.8, "eaves"), (46.5, "threshold"), (54, "inside")
-        ]
-        checkpoints = Dictionary(uniqueKeysWithValues: times.map { t, name in
-            let frame = Int((t * Double(options.fps)).rounded())
-            return (frame, String(format: "%05d-", frame) + name + ".png")
-        })
+        let times: [(Double,String)]
+        switch options.route {
+        case .movie:
+            times = [
+                (0, "terrace"), (10, "still"), (15, "sidestep"), (18, "approach"),
+                (21, "pool-down"), (26, "pool-edge"), (34, "steps"), (38, "landing"),
+                (44.8, "eaves"), (46.5, "threshold"), (54, "inside")
+            ]
+        case .benchmark:
+            times = [
+                (0, "terrace"), (22, "water-dip"), (48, "court-door"), (56, "look-back"),
+                (60.4, "court-seat"), (76.2, "stairs"), (82.4, "upstairs"), (87.8, "bedroom")
+            ]
+        }
+        var marks = [Int: String]()
+        for (t, name) in times {
+            let routeFrame = Int((t * Double(options.fps)).rounded())
+            guard routeFrame >= options.firstFrame, routeFrame < options.lastFrame else { continue }
+            let frame = routeFrame - options.firstFrame
+            marks[frame] = String(format: "%05d-", frame) + name + ".png"
+        }
+        checkpoints = marks
         region = MTLRegionMake2D(0, 0, options.width, options.height)
         let csv = options.folder.appendingPathComponent("camera.csv")
         let header = "frame,pts_s,walk_s,simulation_s,wind_phase,x_m,y_m,z_m,yaw_rad,pitch_rad,roll_rad,zoom,vfov_rad,door,interior,cover,wetness,place,events,png\n"
         try Data(header.utf8).write(to: csv, options: .withoutOverwriting)
         log = try FileHandle(forWritingTo: csv)
         try log.seekToEnd()
+        if options.pngFrames {
+            let folder = options.folder.appendingPathComponent("frames")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            pngFolder = folder
+        } else { pngFolder = nil }
     }
 
     func run(_ writer: MovieWriter, _ player: Player, _ renderer: Renderer, _ target: MTLTexture) throws {
-        let walk = Walk()
+        let walk = Walk(options.route)
         defer { try? log.close() }
-        for frame in 0..<options.count {
+        for routeFrame in 0..<options.lastFrame {
+            if routeFrame < options.firstFrame {
+                // Pre-roll: advance the deterministic route without drawing.
+                _ = try walk.step(player, options.dt, frame: routeFrame)
+                continue
+            }
+            let frame = routeFrame - options.firstFrame
             try autoreleasepool {
-                // Frame zero is the untouched starting pose. A positive
-                // exposure step keeps Renderer on the live camera path
-                // even for frame zero. Walk owns the sole simulation tick.
-                if frame > 0 { walk.advance(player, options.dt) }
+                // Route frame zero is the untouched starting pose. A positive
+                // exposure step keeps Renderer on the live camera path even
+                // for the first measured frame. Walk owns the simulation tick.
+                _ = try walk.step(player, options.dt, frame: routeFrame)
                 _ = try renderer.draw(player, options.dt, to: target, sync: true)
                 try writer.append(frame) { address, stride in
                     target.getBytes(address, bytesPerRow: stride, from: region, mipmapLevel: 0)
+                }
+                if let pngFolder {
+                    try saveFrame(target, to: pngFolder.appendingPathComponent(String(format: "%05d.png", frame)))
                 }
                 let name = checkpoints[frame] ?? ""
                 if !name.isEmpty {
@@ -284,15 +375,21 @@ private struct WalkCapture {
         let frames = checkpoints.keys.sorted().map { i -> [String: Any] in
             ["index":i, "seconds":options.pts(i).seconds, "png":checkpoints[i]!]
         }
+        let routeDuration = Double(Walk.duration(for: options.route))
         var info: [String: Any] = [
             "build":options.build, "gpu":renderer.device.name, "movie":"CapeRain-walk.mp4",
             "width":options.width, "height":options.height, "quality":s.quality, "ui":false,
             "renderScale":s.renderScale, "headBob":s.headBob,
-            "mode":"Offline fixed-step native render. Playback rate does not measure real-time FPS.",
+            "mode":"Offline fixed-step render. Playback rate does not measure real-time FPS.",
             "frames":options.count, "durationSeconds":options.pts(options.count).seconds,
             "outputFramesPerSecond":options.fps, "simulationStepSeconds":Double(options.dt),
+            "route":options.route.rawValue,
+            "routeFrames":Int((routeDuration * Double(options.fps)).rounded()),
+            "routeFromSeconds":Double(options.firstFrame) / Double(options.fps),
+            "routeToSeconds":Double(options.lastFrame) / Double(options.fps),
             "weather":["rain":s.rain, "wind":s.wind, "daylight":s.daylight, "lamplight":s.lamplight],
-            "exposure":s.exposure, "lightning":s.lightning, "camera":"camera.csv", "checkpoints":frames
+            "exposure":s.exposure, "lightning":s.lightning, "camera":"camera.csv", "checkpoints":frames,
+            "framePngDirectory":options.pngFrames ? "frames" : NSNull() as Any
         ]
         if let wav = options.wav { info["soundtrack"] = wav.lastPathComponent }
         let data = try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys,.prettyPrinted])
@@ -311,15 +408,24 @@ private struct WalkCapture {
             }
             let player = try Player(at: o.resources)
             player.settings.quality = o.quality
-            player.settings.renderScale = 1
+            player.settings.renderScale = o.scale
+            player.settings.rain = o.rain
+            player.settings.wind = o.wind
+            player.settings.daylight = o.daylight
+            player.settings.lamplight = o.light
+            player.settings.exposure = o.exposure
+            player.settings.lightning = o.lightning
+            player.settings.lightningRate = o.lightningRate
+            player.settings.headBob = o.headBob
             let device = try checked(MTLCreateSystemDefaultDevice(), "Metal unavailable")
             guard device.supportsRaytracing else { throw Failure("Metal ray tracing unavailable") }
             let shader = try String(contentsOf: o.resources.appendingPathComponent("lighting.metal"), encoding: .utf8)
             let world = try World(device, path: o.resources)
             let renderer = try Renderer(world, source: shader)
+            guard o.scale == 1 || renderer.supportsMetalFX else { throw Failure("SCALE < 1 requires MetalFX") }
             let target = try texture(device, o.width, o.height, .bgra8Unorm, "Walk movie",
                                      usage: [.shaderRead, .shaderWrite], shared: true)
-            print("Build \(o.build) · \(device.name) · \(o.width)×\(o.height) · quality \(o.quality)")
+            print("Build \(o.build) · \(device.name) · \(o.width)×\(o.height) · quality \(o.quality) · route \(o.route.rawValue) \(o.firstFrame)–\(o.lastFrame)")
             print("离屏固定步长 1/\(o.fps) 秒，视频每秒 \(o.fps) 帧。播放帧率不代表实机性能。")
             let temporary = o.folder.appendingPathComponent("walk.partial.mp4")
             let writer = try await MovieWriter(o, at: temporary)
@@ -328,6 +434,33 @@ private struct WalkCapture {
                 try capture.run(writer, player, renderer, target)
                 try await writer.finish()
                 try capture.report(player, renderer)
+                let scene = MeasureMeta.scene(o.resources)
+                let s = player.settings
+                let meta: [String: Any] = [
+                    "schema": MeasureMeta.schema, "tool": "walk-movie", "toolVersion": 1,
+                    "created": MeasureMeta.created(), "build": o.build,
+                    "buildSource": (MeasureMeta.stamp(o.resources)?["source"] as? String) ?? "unknown",
+                    "scene": scene, "resources": o.resources.path,
+                    "host": MeasureMeta.host(renderer.device.name),
+                    "measurement": [
+                        "outputWidth": o.width, "outputHeight": o.height,
+                        "inputWidth": Int((Float(o.width) * o.scale).rounded()),
+                        "inputHeight": Int((Float(o.height) * o.scale).rounded()),
+                        "scale": o.scale, "quality": o.quality,
+                        "outputFramesPerSecond": o.fps, "frameCount": o.count,
+                        "route": o.route.rawValue,
+                        "fromSeconds": Double(o.firstFrame) / Double(o.fps),
+                        "toSeconds": Double(o.lastFrame) / Double(o.fps),
+                        "weather": ["rain": s.rain, "wind": s.wind, "daylight": s.daylight,
+                                    "lamplight": s.lamplight, "exposure": s.exposure,
+                                    "hour": s.hour, "clouds": s.clouds, "swell": s.swell, "mist": s.mist],
+                        "lightning": s.lightning, "lightningRate": s.lightningRate, "headBob": s.headBob,
+                        "framePngDirectory": o.pngFrames ? "frames" : NSNull() as Any,
+                        "features": MeasureMeta.features(), "renderer": "offscreen-fixed-step",
+                        "clock": "simulated presentation timestamps"
+                    ] as [String: Any]
+                ]
+                try MeasureMeta.write(meta, to: o.folder.appendingPathComponent("meta.json"))
                 try files.moveItem(at: temporary, to: o.folder.appendingPathComponent("CapeRain-walk.mp4"))
             } catch {
                 if writer.writer.status == .writing { writer.writer.cancelWriting() }

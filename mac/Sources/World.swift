@@ -8,6 +8,13 @@ typealias UVec = SIMD4<UInt32>
 typealias Mat4 = simd_float4x4
 let I4 = matrix_identity_float4x4
 let commandArgs = CommandLine.arguments
+// Matches Pipeline.metal's 16-byte WindPoint: packed_float3 position, uint normal.
+private struct WindPoint {
+    var x: Float
+    var y: Float
+    var z: Float
+    var normal: UInt32
+}
 struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ detail: String) { description = detail }
@@ -69,13 +76,12 @@ final class World {
         device=gpu; self.path=path
         let cmd = try checked(gpu.makeCommandQueue(),"Command queue unavailable")
         queue=cmd
-        let data = try Data(contentsOf:path.appendingPathComponent("scene.json"))
-        let manifest = try JSONDecoder().decode(Manifest.self, from:data)
+        // Resource content validation runs before any buffer is allocated or
+        // addressed: decode failures, overflowing/negative ranges, short lo/hi
+        // or light rows and out-of-range indices become reportable errors
+        // (HUD / non-zero --smoke/--capture exit) instead of traps or OOB reads.
+        let manifest = try AssetCatalog.loadManifest(at:path)
         config=manifest
-        guard manifest.stride == 48, manifest.groups.allSatisfy({
-            $0.first >= 0 && $0.count % 3 == 0 && $0.first + $0.count <= manifest.ni && (0...Self.vegetation).contains($0.rig)
-        }) else { throw Failure("Unrecognized scene layout") }
-        try AssetCatalog.validateBuffers(at:path,vertices:manifest.nv,indices:manifest.ni)
         func load(_ file:String,_ size:Int?=nil) throws -> MTLBuffer {
             let d = try Data(contentsOf:path.appendingPathComponent(file),options:.mappedIfSafe)
             if let size, size != d.count {throw Failure("Unexpected byte length "+file)}
@@ -130,16 +136,32 @@ final class World {
         wind=try checked(gpu.makeBuffer(length:max(last,1)*16,options:.storageModeShared),"Bending leaves")
         wind.label="Wind-deformed foliage"
         forest=try Forest(gpu,manifest,vertices,indices,wind)
-        // The first build uses the rest pose. Positions are addressed by
-        // the same absolute index as the immutable vertex stream.
-        let source=vertices.contents().assumingMemoryBound(to:Vec4.self)
-        let dst=wind.contents().assumingMemoryBound(to:Vec4.self)
-        for v in leafSpan { dst[v]=source[3*v] }
+        // The first build uses the rest pose. Positions and packed normals are
+        // addressed by the same absolute index as the immutable vertex stream.
+        // Static sectors are never bent or refitted; they read this rest pose
+        // from the wind stream so rasterisation, shadow and reflection rays all
+        // see one consistent, undeformed surface.
+        let source=vertices.contents()
+        let dst=wind.contents().assumingMemoryBound(to:WindPoint.self)
+        for v in leafSpan {
+            let raw=source.advanced(by:v*48)
+            let p=raw.load(as:Vec4.self)
+            let h=raw.load(fromByteOffset:16,as:SIMD4<Float16>.self)
+            var n=Vec3(Float(h.x),Float(h.y),Float(h.z))
+            let length=simd_length(n)
+            if length > 0 {n /= length} else {n=Vec3(0,0,1)}
+            func code(_ value:Float)->UInt32 {
+                UInt32((max(0,min(1,0.5+0.5*value))*1023).rounded())
+            }
+            dst[v]=WindPoint(x:p.x,y:p.y,z:p.z,
+                             normal:code(n.x)|(code(n.y)<<10)|(code(n.z)<<20))
+        }
         var parts:[MTLPrimitiveAccelerationStructureDescriptor]=[]
         var maxScratch=0
         var windScratch=0
         for rig in 0..<(Self.vegetation+forest.sectors.count) {
             let dynamic=rig>=Self.vegetation
+            let fixed=dynamic && forest.sectors[rig-Self.vegetation].isStatic
             let start,end:Int
             if dynamic {
                 let range=forest.sectors[rig-Self.vegetation].indices
@@ -151,13 +173,21 @@ final class World {
                 guard end-start==members.reduce(0,{$0+$1.count}) else {throw Failure("Non-contiguous mesh group")}
             }
             let tri=MTLAccelerationStructureTriangleGeometryDescriptor()
-            tri.vertexBuffer=dynamic ? wind:vertices
-            tri.vertexStride=dynamic ? 16:48;tri.vertexFormat = .float3
+            // Static sectors keep the immutable 48-byte rest stream and never
+            // participate in bend/refit. Dynamic sectors read the 16-byte wind pose.
+            tri.vertexBuffer=dynamic && !fixed ? wind:vertices
+            tri.vertexStride=dynamic && !fixed ? 16:48;tri.vertexFormat = .float3
             tri.indexBuffer=indices;tri.indexBufferOffset=start*4;tri.indexType = .uint32
             tri.triangleCount=(end-start)/3;tri.opaque=true
             let block=MTLPrimitiveAccelerationStructureDescriptor()
             block.geometryDescriptors=[tri]
-            if dynamic {block.usage = [.refit]; canopy.append(block)}
+            if dynamic && !fixed {block.usage = [.refit]}
+            // One descriptor per vegetation sector, static ones included, so
+            // canopy[i] and refitOffsets[i] stay aligned with sector index i.
+            if dynamic {
+                canopy.append(block)
+                refitOffsets.append(fixed ? 0:windScratch)
+            }
             parts.append(block)
             rigOffsets.append(UInt32(start))
             let sizes=gpu.accelerationStructureSizes(descriptor:block)
@@ -165,8 +195,7 @@ final class World {
             blas.label="Geometry "+String(rig)
             geometries.append(blas)
             maxScratch=max(maxScratch,sizes.buildScratchBufferSize)
-            if dynamic {
-                refitOffsets.append(windScratch)
+            if dynamic && !fixed {
                 windScratch+=(sizes.refitScratchBufferSize+4095) & ~4095
             }
         }
@@ -189,10 +218,12 @@ final class World {
         batch.waitUntilCompleted()
         if let error=batch.error {throw error}
     }
-    // A still camera with a frozen clock only needs to bend the leaves
-    // once, even for a long exposure integrated over many ray samples.
-    func bend(_ batch:MTLCommandBuffer,_ kernel:MTLComputePipelineState,frames:MTLBuffer,
-              offset:Int)throws{
+    // Bend the captured foliage sectors into the wind stream. Only leaf
+    // positions and normals change; every BLAS object and instance transform
+    // keeps its identity, so the top-level tree needs no rebuild here or after
+    // refitTrees (see updateTrees).
+    func bendLeaves(_ batch:MTLCommandBuffer,_ kernel:MTLComputePipelineState,frames:MTLBuffer,
+                    offset:Int)throws{
         guard forest.dispatch else{return}
         let deform=try checked(batch.makeComputeCommandEncoder(),"Sway")
         deform.label="Wind · leaf poses"
@@ -207,15 +238,46 @@ final class World {
                                         threadsPerThreadgroup:.init(width:256,height:1,depth:1))
         }
         deform.endEncoding()
+    }
+    // Refit the wind-deformed leaf BLAS in place. A refit changes only the
+    // triangles inside an existing acceleration structure: topology and every
+    // instance matrix stay valid, which is why refit needs no TLAS rebuild.
+    // The top-level tree is rebuilt in updateTrees only when an instance
+    // matrix changes (a door, or a far sector's rigid shift).
+    func refitTrees(_ batch:MTLCommandBuffer)throws{
+        guard forest.dispatch else{return}
         let refit=try checked(batch.makeAccelerationStructureCommandEncoder(),"Leaf shadow geometry")
         refit.label="Wind · update the reflection and shadow tree"
         for i in canopy.indices where forest.dirty[i] {
+            guard !forest.sectors[i].isStatic else{continue}
             let leaves=geometries[Self.vegetation+i]
             refit.refit(sourceAccelerationStructure:leaves,descriptor:canopy[i],destinationAccelerationStructure:leaves,
                         scratchBuffer:scratch,scratchBufferOffset:refitOffsets[i],options:[.vertexData])
         }
         refit.endEncoding()
-        pose.removeAll(keepingCapacity:true)
+    }
+    // A still camera with a frozen clock only needs to bend the leaves
+    // once, even for a long exposure integrated over many ray samples.
+    func bend(_ batch:MTLCommandBuffer,_ kernel:MTLComputePipelineState,frames:MTLBuffer,
+              offset:Int)throws{
+        try bendLeaves(batch,kernel,frames:frames,offset:offset)
+        try refitTrees(batch)
+    }
+    // Diagnostic path for the P2-018 update-vs-rebuild boundary: rebuild each
+    // dirty dynamic leaf BLAS from scratch. The per-frame path always refits;
+    // this is only called by tools that measure whether a full rebuild ever
+    // beats an incremental refit, and to check that leaf tips which left the
+    // previous bounds are still hit after either update.
+    func rebuildTrees(_ batch:MTLCommandBuffer)throws{
+        guard forest.dispatch else{return}
+        for i in canopy.indices where forest.dirty[i] {
+            guard !forest.sectors[i].isStatic else{continue}
+            let builder=try checked(batch.makeAccelerationStructureCommandEncoder(),"Leaf rebuild")
+            builder.label="Wind · rebuild the reflection and shadow tree"
+            builder.build(accelerationStructure:geometries[Self.vegetation+i],descriptor:canopy[i],
+                          scratchBuffer:scratch,scratchBufferOffset:0)
+            builder.endEncoding()
+        }
     }
     // Door and window transforms are independent of the vegetation.
     func rigs(_ sliding:Vec4) -> [Rig] {
@@ -234,6 +296,11 @@ final class World {
         }
         return entries
     }
+    // Rebuild the top-level tree only when an instance matrix really changed.
+    // A leaf refit updates BLAS contents in place and changes no matrix, so it
+    // never requires this rebuild. Neither does a frozen clock, a still camera,
+    // or a frame whose far sectors keep their previous shift. Door motion, a
+    // changed far-sector shift and the first frame do rebuild.
     func updateTrees(_ batch:MTLCommandBuffer,_ poses:[Rig],_ frame:Int) throws {
         let transform=poses.map{$0.matrix}
         guard transform != pose else {return}

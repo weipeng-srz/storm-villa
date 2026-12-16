@@ -145,6 +145,7 @@ import simd
     }
 
     static func main() throws {
+        try motionSelectionTest()
         let root=URL(fileURLWithPath:CommandLine.arguments.dropFirst().first ?? ".mac-build/scenery")
         func load(_ path: String) throws -> Data {
             try Data(contentsOf:root.appendingPathComponent(path),options:.alwaysMapped)
@@ -162,6 +163,57 @@ import simd
                 }
             }
         }
+    }
+
+    // Pure CPU test of the draw-list algebra used when a moving camera reuses
+    // an earlier occlusion proof. It cannot add cells, only removes cells
+    // covered by the proof; across a frame (shared budget) it never increases
+    // the number of draw calls, and never returns an empty no-op result.
+    static func motionSelectionTest() throws {
+        var seed: UInt64=0x9e3779b97f4a7c15
+        func next(_ n:Int)->Int {
+            seed=seed&*6364136223846793005&+1442695040888963407
+            return Int((seed>>33)%UInt64(n))
+        }
+        for _ in 0..<2000 {
+            var budget=0,baseCalls=0,outCalls=0
+            for _ in 0..<(1+next(4)) {
+                var base=[Range<Int>]()
+                var p=next(24)
+                for _ in 0..<(1+next(6)) {
+                    let len=1+next(24)
+                    base.append(p..<(p+len))
+                    p+=len+1+next(9)
+                }
+                var occ=[Range<Int>]()
+                var q=next(24)
+                for _ in 0..<(1+next(8)) {
+                    let len=1+next(14)
+                    occ.append(q..<(q+len))
+                    q+=len+next(12)
+                }
+                baseCalls+=base.count
+                guard let out=ForestStill.motionSelection(base:base[...],occ:occ,budget:&budget) else {
+                    outCalls+=base.count
+                    continue
+                }
+                outCalls+=out.count
+                let baseSet=Set(base.flatMap{Array($0)}),occSet=Set(occ.flatMap{Array($0)})
+                let outSet=Set(out.flatMap{Array($0)})
+                try require(outSet.isSubset(of:baseSet),"motion selection added a cell")
+                try require(baseSet.subtracting(outSet).isSubset(of:occSet),"motion selection removed an unproven cell")
+                try require(out.allSatisfy{!$0.isEmpty},"empty motion range")
+                try require(outSet.count<baseSet.count,"motion selection without saving")
+                if out.count>1 {
+                    for i in 1..<out.count {
+                        try require(out[i].lowerBound>out[i-1].upperBound,"motion selection ranges overlap")
+                    }
+                }
+            }
+            try require(budget>=0,"motion selection overspent draw calls")
+            try require(outCalls<=baseCalls,"motion selection increased total draw calls")
+        }
+        print("motion selection OK: 2000 frames, subset of runs, removals proven, draw calls do not grow")
     }
 
     static func run(_ m: Manifest,_ player: Player,_ vertices: UnsafeRawBufferPointer,

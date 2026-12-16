@@ -2,6 +2,8 @@
 // swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -module-cache-path .mac-build/modules mac/Sources/{World,AssetCatalog,Forest,ForestPanels,Rest,Navigation,Player,Walk,Sound}.swift mac/Tools/walk-audio.swift -o .mac-build/walk-audio
 // .mac-build/walk-audio mac/Resources .mac-build/walk.wav --fps 30
 // Add --camera walkCamera/camera.csv to reject any mismatched video frame.
+// --route benchmark (or ROUTE=benchmark) replays the extended acceptance
+// route. The default movie route is unchanged.
 import Foundation
 
 private struct CameraTrace {
@@ -68,15 +70,20 @@ private struct CameraTrace {
         let output = URL(fileURLWithPath:file)
         guard output.pathExtension.lowercased() == "wav" else { throw Failure("Expected a .wav path") }
         var fps = 30, camera: String?
+        var route = Walk.Script(ProcessInfo.processInfo.environment["ROUTE"] ?? "movie")
         while let flag = args.popFirst() {
             guard let value = args.popFirst() else { throw Failure("Missing value for \(flag)") }
             switch flag {
             case "--fps": fps = Int(value) ?? 0
             case "--camera": camera = value
+            case "--route":
+                guard let parsed = Walk.Script(value) else { throw Failure("Invalid route \(value)") }
+                route = parsed
             default: throw Failure("Unknown argument \(flag)")
             }
         }
         guard (12...120).contains(fps) else { throw Failure("Expected 12...120 fps") }
+        guard let route else { throw Failure("Invalid ROUTE") }
         if let expected = ProcessInfo.processInfo.environment["EXPECTED_BUILD"] {
             struct Build: Decodable { let id: String }
             let data = try Data(contentsOf:resources.appendingPathComponent("build.json"))
@@ -84,9 +91,15 @@ private struct CameraTrace {
             guard id == expected else { throw Failure("Expected \(expected), resource build is \(id)") }
         }
         let player = try Player(at:resources)
-        let walk = Walk(), source = SoundSource()
+        if route == .benchmark {
+            player.settings.lightning = true
+            if let raw = ProcessInfo.processInfo.environment["LIGHTNING_RATE"], let rate = Float(raw), rate > 0 {
+                player.settings.lightningRate = rate
+            }
+        }
+        let walk = Walk(route), source = SoundSource()
         let rate = SoundSource.sampleRate, dt = 1/Float(fps)
-        let count = Int((Walk.duration*Float(fps)).rounded())
+        let count = Int((Walk.duration(for: route)*Float(fps)).rounded())
         let trace = try camera.map { try CameraTrace($0,count) }
         let samples = count*rate/fps
         let capacity = (rate+fps-1)/fps
@@ -110,7 +123,8 @@ private struct CameraTrace {
             // walk-movie presents the untouched pose at t=0. Each following
             // pose owns [pts, nextPTS) on the 48 kHz clock. Integer cumulative
             // times avoid drift when the video fps doesn't divide the rate.
-            if frame > 0 { walk.advance(player,dt) }
+            // step() also fires the benchmark route's scripted rest toggles.
+            _ = try walk.step(player,dt,frame:frame)
             try trace?.verify(frame,fps,walk,player)
             let state = player.state
             events |= state.events

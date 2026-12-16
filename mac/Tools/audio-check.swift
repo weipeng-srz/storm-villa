@@ -4,6 +4,16 @@ import simd
 
 // Default checks include the AVAudioSourceNode and manual sample-rate
 // conversion. --cpu pulls the same native mixer without creating an engine.
+// Offline stand-in for a device that refuses to restart after a configuration
+// change; used to exercise Sound's failure report and retry path.
+private final class RecoveringEngine: AVAudioEngine {
+    var rejectStart = false
+    override func start() throws {
+        if rejectStart { throw NSError(domain:"audio-check",code:1,userInfo:[NSLocalizedDescriptionKey:"device unavailable"]) }
+        try super.start()
+    }
+}
+
 private final class OfflineMixer {
     private let direct: SoundSource?
     private let engine: AVAudioEngine?
@@ -78,14 +88,25 @@ private struct Measurement {
     static func main() {
         do {
             let cpu = CommandLine.arguments.contains("--cpu")
-            let resources = CommandLine.arguments.dropFirst().first(where: { $0 != "--cpu" }).map { URL(fileURLWithPath:$0) }
+            let explicit = CommandLine.arguments.dropFirst().first(where: { $0 != "--cpu" })
+            let resources = explicit.map { URL(fileURLWithPath:$0,isDirectory:true) }
                 ?? URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
                     .appendingPathComponent("Resources")
+            // A source checkout's mac/Resources has no scene/route data, so
+            // fail with the expected invocation instead of a decoder error.
+            guard FileManager.default.fileExists(atPath:resources.appendingPathComponent("route.json").path) else {
+                throw Failure("audio-check needs a resources directory containing route.json (got \(resources.path)). "
+                    + "Pass the signed app's Contents/Resources, e.g. mac/Build/岬雨.app/Contents/Resources, "
+                    + "or run `npm run check`.")
+            }
             for rate in cpu ? [SoundSource.sampleRate] : [48_000,44_100,96_000] {
                 try verify(rate,resources,cpu:cpu)
                 if rate != 48_000 { try verifyConversion(Double(rate)) }
             }
             try verifyRouting(resources)
+            try verifyRecovery()
+            try verifyWorldInputs()
+            try verifyFraming()
             print("Native stereo audio checks passed")
         }
         catch {
@@ -95,6 +116,89 @@ private struct Measurement {
     }
     // Fresh identical mixer seeds for each take isolate the faders from
     // changes in wave phase, foot placement and individual raindrops.
+    // All category faders at zero except the ones a test turns on, so a
+    // stem routed to the wrong fader shows up as silence or as leakage.
+    private static func silentFaders(_ base: GameOptions = GameOptions()) -> GameOptions {
+        var o = base
+        o.oceanVolume = 0
+        o.rainVolume = 0
+        o.windVolume = 0
+        o.roomVolume = 0
+        o.stepVolume = 0
+        o.thunderVolume = 0
+        return o
+    }
+
+    // One 60 Hz world timeline rendered through the CPU mixer. Every tick
+    // submits one snapshot and then pulls `tickFrames` samples, optionally
+    // split into the given callback pattern. `keep` returns the interleaved
+    // PCM for framing and auto-freeze comparisons; `segments` are tick ranges
+    // observed independently; `whole` starts at `skipTicks`.
+    private static func render(_ name: String, _ pose: PlayerState, _ options: GameOptions,
+                               seconds: Float, skipTicks: Int = 0,
+                               pattern: [Int] = [800],
+                               frozen: ((Int) -> Bool?)? = nil,
+                               wetness: ((Int) -> Float?)? = nil,
+                               clock: ((Int) -> Float)? = nil,
+                               segments: [(Int,Int)] = [],
+                               keep: Bool = false,
+                               animate: ((Int, inout PlayerState, inout GameOptions) -> Void)? = nil)
+        throws -> (whole: Measurement, segments: [Measurement], pcm: [Float]) {
+        guard !pattern.isEmpty, pattern.allSatisfy({ $0 > 0 }), pattern.contains(where: { $0 <= 800 }) else {
+            throw Failure("Invalid callback pattern in " + name)
+        }
+        let rate = SoundSource.sampleRate, tickFrames = rate/60
+        let ticks = Int((seconds*60).rounded())
+        let source = SoundSource()
+        let format = AVAudioFormat(standardFormatWithSampleRate:Double(rate),channels:2)!
+        let target = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(tickFrames))!
+        target.frameLength = AVAudioFrameCount(tickFrames)
+        guard let data = target.floatChannelData else { throw Failure("No direct stereo PCM") }
+        var state = pose, settings = options
+        var whole = Measurement()
+        var parts = [Measurement](repeating: Measurement(), count: segments.count)
+        var pcm = [Float]()
+        if keep { pcm = [Float](repeating: 0, count: ticks*tickFrames*2) }
+        for tick in 0..<ticks {
+            state.events = 0
+            animate?(tick,&state,&settings)
+            source.update(state,settings,1/60,time:clock?(tick) ?? Float(tick)/60,
+                          wetness:wetness?(tick),frozen:frozen?(tick))
+            var written = 0, step = 0
+            while written < tickFrames {
+                let n = min(tickFrames-written, pattern[step % pattern.count])
+                step += 1
+                source.render(n,data[0]+written,data[1]+written)
+                written += n
+            }
+            for i in 0..<tickFrames {
+                let x = Double(data[0][i]), y = Double(data[1][i])
+                guard x.isFinite && y.isFinite else { throw Failure("Invalid PCM frame in " + name) }
+                if keep {
+                    pcm[(tick*tickFrames+i)*2] = data[0][i]
+                    pcm[(tick*tickFrames+i)*2+1] = data[1][i]
+                }
+            }
+            if tick >= skipTicks { try whole.observe(target) }
+            for (i,range) in segments.enumerated() where tick >= range.0 && tick < range.1 {
+                try parts[i].observe(target)
+            }
+        }
+        return (whole, parts, pcm)
+    }
+
+    private static func maxDifference(_ a: [Float], _ b: [Float]) -> Double {
+        guard a.count == b.count else { return .infinity }
+        var worst = 0.0
+        for i in a.indices { worst = max(worst, abs(Double(a[i])-Double(b[i]))) }
+        return worst
+    }
+
+    private static func spread(_ parts: [Measurement]) -> Double {
+        let values = parts.map { $0.rms }
+        return (values.max() ?? 0) - (values.min() ?? 0)
+    }
+
     private static func verifyRouting(_ resources: URL) throws {
         let rate = SoundSource.sampleRate, block = rate/60
         let format = AVAudioFormat(standardFormatWithSampleRate:Double(rate),channels:2)!
@@ -195,6 +299,36 @@ private struct Measurement {
         guard quiet.rms > -84, quiet.rms < -51, motion.peakDB > quiet.peakDB+10, step.peakDB > -35 else {
             throw Failure("Room or footsteps fader")
         }
+        // Fader grouping is intentional: doors (track and stop) and room tone
+        // are on the room fader, footsteps and foam on the step fader, rain bed
+        // plus every rain/drip grain (pane, rivulet, eave, pool) on the rain
+        // fader. A stem routed to the wrong group must read as exact silence.
+        let doorOnStep = try take("Door on step",inside,shoe) { tick,p,_ in
+            if tick == 45 { p.events = 16 }
+        }
+        let stepOnRoom = try take("Step on room",deck,room) { tick,p,_ in
+            if tick%27 == 0 { p.events = 1; p.pace = 1.5 }
+        }
+        let foamOnStep = try take("Foam on step",deck,shoe) { tick,p,_ in
+            if tick == 45 { p.events = 64 }
+        }
+        let foamOnRoom = try take("Foam on room",deck,room) { tick,p,_ in
+            if tick == 45 { p.events = 64 }
+        }
+        var eavePose = deck
+        eavePose.position = Vec3(6.2,5.4,17.66)
+        eavePose.air = Vec4(0,0,0.8,0)
+        var eaveRain = off
+        eaveRain.rainVolume = 1
+        let eaveDrops = try take("Eave rain",eavePose,eaveRain)
+        var nonRain = off
+        nonRain.roomVolume = 1; nonRain.stepVolume = 1; nonRain.thunderVolume = 1
+        nonRain.lightning = false
+        let eaveNoRain = try take("Eave non-rain",eavePose,nonRain)
+        guard doorOnStep.peak == 0, stepOnRoom.peak == 0, foamOnRoom.peak == 0,
+              foamOnStep.peakDB > -45, eaveDrops.rms > -60, eaveNoRain.peak == 0 else {
+            throw Failure("Fader grouping: doors/room, steps/foam, rain drops")
+        }
         // Use the same rain impulse field on the same pose. Stop the
         // source, then compare only the late reverberation behind it.
         var tiled = inside
@@ -253,6 +387,286 @@ private struct Measurement {
         let interval = Double(result.onset-firstFlash)/Double(rate)
         guard (1.6...3.7).contains(interval) else { throw Failure("Live lightning delay") }
         print(String(format:"Player flash to thunder %.5f s",interval))
+    }
+
+    // World inputs that the player owns: master volume, in-playback mute,
+    // the pause/freeze of the storm, and surface wetness. All of them are
+    // driven through the same 60 Hz timeline and CPU mixer as production.
+    private static func verifyWorldInputs() throws {
+        let rate = SoundSource.sampleRate, tickFrames = rate/60
+        _ = tickFrames
+        var off = silentFaders()
+        off.volume = 1
+        var terrace = PlayerState()
+        terrace.position = Vec3(0.88,1.7,-0.48)
+        terrace.yaw = 0
+        terrace.pace = 2
+        var lobby = PlayerState()
+        lobby.position = Vec3(6.2,5.4,23.6)
+        lobby.place = 5
+        lobby.air = Vec4(0,1,1,0)
+        var gymWest = PlayerState()
+        gymWest.position = Vec3(16.22,6.14,22.78)
+        gymWest.yaw = 0
+        gymWest.place = 19; gymWest.floor = 1
+        gymWest.air = Vec4(0,1,1,0)
+        var eave = PlayerState()
+        eave.position = Vec3(6.2,5.4,17.66)
+        eave.air = Vec4(0,0,0.8,0)
+
+        // --- Master fader: linear in amplitude, exact silence at zero.
+        var rain = off
+        rain.rainVolume = 1
+        rain.wind = 0
+        let full = try render("Master 100%",terrace,rain,seconds:2.4,skipTicks:24)
+        guard full.whole.rms > -60, full.whole.peak < 0.945, full.whole.largestStep < 0.25 else {
+            throw Failure("Master reference level")
+        }
+        for (volume, expected) in [(Float(0.5),-6.0206),(Float(0.1),-20.0)] {
+            var o = rain; o.volume = volume
+            let m = try render("Master \(volume)",terrace,o,seconds:2.4,skipTicks:24)
+            let delta = m.whole.rms - full.whole.rms
+            print(String(format:"Master %.1f: RMS %.2f dBFS, delta %.2f dB (expected %.2f)",volume,m.whole.rms,delta,expected))
+            guard abs(delta-expected) < 0.06 else { throw Failure("Master fader is not linear") }
+        }
+        var zero = rain; zero.volume = 0
+        let silent = try render("Master 0",terrace,zero,seconds:1.5,skipTicks:12)
+        guard silent.whole.peak == 0 else { throw Failure("Master volume 0 leaked audio") }
+
+        // --- Mute while playing: the master ramps down to exact silence and
+        // back up without a step over the limiter budget.
+        let muted = try render("Mute mid-playback",terrace,rain,seconds:2.4,
+            segments:[(12,36),(48,84),(102,132)]) { tick,_,o in
+                o.muted = tick >= 36 && tick < 96
+            }
+        let playing = muted.segments[0], silenced = muted.segments[1], resumed = muted.segments[2]
+        print(String(format:"Mute mid-playback: on %.2f dBFS, muted peak %.2f dBFS, resumed %.2f dBFS, max step %.4f",
+                      playing.rms,silenced.peakDB,resumed.rms,muted.whole.largestStep))
+        guard playing.rms > -55, silenced.peak == 0, resumed.rms > -55,
+              abs(resumed.rms-playing.rms) < 2, muted.whole.largestStep < 0.25 else {
+            throw Failure("Mute during playback")
+        }
+
+        // --- Freeze (space: "暂停风雨与海浪"). The world clock stopping must
+        // hold the surf envelope and stop new rain impacts, while the mix
+        // still responds to position/faders and resumes where it stopped.
+        var sea = off
+        sea.oceanVolume = 1; sea.rain = 0; sea.wind = 0; sea.swell = 1
+        let windowSet: [(Int,Int)] = [(12,36),(36,60),(60,84),(84,108),(108,132)]
+        let surfRunning = try render("Surf running",terrace,sea,seconds:2.4,skipTicks:12,
+            frozen:{ _ in false },segments:windowSet)
+        let surfPaused = try render("Surf paused",terrace,sea,seconds:2.4,skipTicks:12,
+            frozen:{ _ in true },segments:windowSet)
+        let runningSpread = spread(surfRunning.segments), pausedSpread = spread(surfPaused.segments)
+        print(String(format:"Surf 0.4 s window spread: running %.2f dB, paused %.2f dB",runningSpread,pausedSpread))
+        guard runningSpread > 0.9, pausedSpread < 0.7 else { throw Failure("Paused surf still evolves") }
+
+        let rainRunning = try render("Rain running",terrace,rain,seconds:2.4,skipTicks:12)
+        let rainPaused = try render("Rain paused",terrace,rain,seconds:2.4,skipTicks:12,frozen:{ _ in true })
+        print(String(format:"Rain running %.2f dBFS peak %.2f step %.4f; paused %.2f dBFS peak %.2f step %.4f",
+                      rainRunning.whole.rms,rainRunning.whole.peakDB,rainRunning.whole.largestStep,
+                      rainPaused.whole.rms,rainPaused.whole.peakDB,rainPaused.whole.largestStep))
+        guard rainPaused.whole.rms < rainRunning.whole.rms-4,
+              rainPaused.whole.peakDB < rainRunning.whole.peakDB-6,
+              rainPaused.whole.largestStep < rainRunning.whole.largestStep*0.7 else {
+            throw Failure("Paused rain still produces impacts")
+        }
+        let pausedResumed = try render("Rain pause/resume",terrace,rain,seconds:3,
+            frozen:{ tick in tick >= 60 && tick < 120 },segments:[(12,54),(66,114),(126,174)])
+        let before = pausedResumed.segments[0], held = pausedResumed.segments[1], after = pausedResumed.segments[2]
+        print(String(format:"Pause/resume: before %.2f dBFS, paused %.2f dBFS, resumed %.2f dBFS",
+                      before.rms,held.rms,after.rms))
+        guard before.rms > -40, held.rms < before.rms-3.5, after.rms > held.rms+3.5 else {
+            throw Failure("Pause/resume rain envelope")
+        }
+        // A frozen storm still obeys space: the same pause heard indoors is
+        // quieter than under the open sky.
+        let surfHeldOut = try render("Paused surf terrace",terrace,sea,seconds:2.4,skipTicks:36,frozen:{ _ in true })
+        let surfHeldIn = try render("Paused surf lobby",lobby,sea,seconds:2.4,skipTicks:36,frozen:{ _ in true })
+        guard surfHeldIn.whole.rms < surfHeldOut.whole.rms-4 else {
+            throw Failure("Paused mix stopped responding to space")
+        }
+        // Without the Game patch the listener still sees the stopped clock
+        // (Player.time holds while frozen) and must freeze on the same tick as
+        // an explicit `frozen` flag, samples for samples.
+        let explicitPause = try render("Pause explicit",terrace,rain,seconds:2.4,
+            frozen:{ tick in tick >= 61 },clock:{ Float($0)/60 },keep:true)
+        let autoPause = try render("Pause auto",terrace,rain,seconds:2.4,
+            clock:{ Float(min($0,60))/60 },keep:true)
+        let pauseDiff = maxDifference(explicitPause.pcm,autoPause.pcm)
+        print(String(format:"Auto-frozen clock vs explicit pause: max sample diff %.9g",pauseDiff))
+        guard pauseDiff == 0 else { throw Failure("Stopped world clock was not detected like frozen: Bool") }
+
+        // --- Surface wetness drives the pane/rivulet/eave layers. With rain
+        // off but the glass/roof still wet, drips continue; with both dry the
+        // same scene is exact silence. Droplets.metal uses .78/.22 for flow
+        // and .62/.38 for beads; sound-bench checks the exact ratios.
+        var dryAir = off
+        dryAir.rainVolume = 1; dryAir.rain = 0
+        let eaveWet = try render("Eave wetness",eave,dryAir,seconds:2.4,skipTicks:24,wetness:{ _ in 1 })
+        let eaveDry = try render("Eave dry",eave,dryAir,seconds:2.4,skipTicks:24,wetness:{ _ in 0 })
+        let paneWet = try render("Pane wetness",gymWest,dryAir,seconds:2.4,skipTicks:24,wetness:{ _ in 1 })
+        let paneDry = try render("Pane dry",gymWest,dryAir,seconds:2.4,skipTicks:24,wetness:{ _ in 0 })
+        let paneDefault = try render("Pane default",gymWest,dryAir,seconds:2.4,skipTicks:24)
+        print(String(format:"Wetness rain=0: pane %.2f dBFS, eave %.2f dBFS, dry peak %.2f dBFS",
+                      paneWet.whole.rms,eaveWet.whole.rms,paneDry.whole.peakDB))
+        guard eaveWet.whole.rms > -70, paneWet.whole.rms > -70,
+              eaveDry.whole.peak == 0, paneDry.whole.peak == 0, paneDefault.whole.peak == 0 else {
+            throw Failure("Wetness did not drive pane/eave drips")
+        }
+        let drying = try render("Wetness drying",gymWest,dryAir,seconds:3.2,
+            wetness:{ tick in tick < 60 ? 1 : 0 },segments:[(12,54),(90,126),(150,186)])
+        let wetDrying = drying.segments.map { $0.rms }
+        print("Wetness drying windows:",wetDrying.map { String(format:"%.2f",$0) }.joined(separator:" "))
+        guard wetDrying[0] > wetDrying[1]+2, wetDrying[1] > wetDrying[2]+4 else {
+            throw Failure("Wetness did not dry out")
+        }
+        // During rain the surface film raises pane impacts; with wetness=nil
+        // the fallback is min(1,rain), identical to wetness=1 at rain=1.
+        var wetRain = off
+        wetRain.rainVolume = 1; wetRain.rain = 1
+        let surfaceWet = try render("Rain wet glass",gymWest,wetRain,seconds:2.4,skipTicks:24,
+            wetness:{ _ in 1 },keep:true)
+        let surfaceDry = try render("Rain dry glass",gymWest,wetRain,seconds:2.4,skipTicks:24,
+            wetness:{ _ in 0 },keep:true)
+        let fallback = try render("Rain default wetness",gymWest,wetRain,seconds:2.4,skipTicks:24,keep:true)
+        print(String(format:"Rain on gym west: wet %.2f dBFS, dry %.2f dBFS",surfaceWet.whole.rms,surfaceDry.whole.rms))
+        guard surfaceWet.whole.rms > surfaceDry.whole.rms+2 else {
+            throw Failure("Dry glass did not reduce pane drops")
+        }
+        guard maxDifference(surfaceWet.pcm,fallback.pcm) == 0 else {
+            throw Failure("Default wetness is not min(1, rain)")
+        }
+    }
+
+    // Callback framing must not change the rendered samples. The rain-drop
+    // RNG, hazard clocks, Bed breakers and scene smoothing all advance on the
+    // fixed internal 128-sample tick; the 60 Hz world ticks are delivered at
+    // the same sample positions in every plan, so only the pull sizes differ.
+    // This is the 128-vs-511 regression: every plan must match `800` exactly.
+    private static func verifyFraming() throws {
+        let patterns: [(String,[Int])] = [
+            ("800",[800]),
+            ("128x6+32",[128,128,128,128,128,128,32]),
+            ("511+289",[511,289]),
+            ("1,127,128,129,256,159",[1,127,128,129,256,159]),
+            ("100,200,300,200",[100,200,300,200]),
+        ]
+        var heavy = GameOptions()
+        heavy.rain = 1.5; heavy.wind = 1.5; heavy.lightning = true; heavy.volume = 1
+        var pose = PlayerState()
+        pose.position = Vec3(0.88,1.7,-0.48)
+        pose.pace = 2
+        let timeline: (Int,inout PlayerState,inout GameOptions) -> Void = { tick,p,_ in
+            p.yaw = 0.4*sinf(Float(tick)*0.05)
+            var e = 0
+            if tick == 0 { e |= 128 }
+            if tick == 15 { e |= 16 }
+            if tick == 40 { e |= 32 }
+            if tick % 22 == 0 { e |= 1 }
+            if tick == 50 { e |= 64 }
+            if tick == 60 { e |= 2 | 1 }
+            if tick % 37 == 0 { e |= 32 }
+            p.events = e
+        }
+        var reference: [Float] = []
+        for (name,pattern) in patterns {
+            let r = try render("Framing "+name,pose,heavy,seconds:3,pattern:pattern,keep:true,animate:timeline)
+            guard r.whole.peak < 0.945, r.whole.largestStep < 0.25 else {
+                throw Failure("Framing render discontinuity in "+name)
+            }
+            if reference.isEmpty {
+                reference = r.pcm
+                print("Callback 800 reference: \(reference.count/2) samples")
+            } else {
+                let diff = maxDifference(reference,r.pcm)
+                print(String(format:"Callback %-24s vs 800: max sample diff %.9g",name,diff))
+                guard diff == 0 else { throw Failure("Callback framing changed PCM ("+name+")") }
+            }
+        }
+        // Same invariant while wetness and the frozen flag change mid-stream.
+        var dry = silentFaders()
+        dry.rainVolume = 1; dry.rain = 0; dry.volume = 1
+        var glass = PlayerState()
+        glass.position = Vec3(16.22,6.14,22.78)
+        glass.yaw = 0
+        glass.place = 19; glass.floor = 1
+        glass.air = Vec4(0,1,1,0)
+        let wetTimeline: (Int,inout PlayerState,inout GameOptions) -> Void = { tick,p,_ in
+            if tick % 22 == 0 { p.events = 1 }
+        }
+        var wetReference: [Float] = []
+        for (name,pattern) in patterns {
+            let r = try render("Wet framing "+name,glass,dry,seconds:3,pattern:pattern,
+                frozen:{ tick in tick >= 60 && tick < 120 },
+                wetness:{ tick in tick < 90 ? 1 : 0 },keep:true,animate:wetTimeline)
+            if wetReference.isEmpty { wetReference = r.pcm; continue }
+            let diff = maxDifference(wetReference,r.pcm)
+            guard diff == 0 else { throw Failure("Wetness/freeze framing changed PCM ("+name+")") }
+        }
+        print("Framing invariance (normal and wet/frozen timelines): all callback plans identical")
+    }
+
+    // Simulated output-device / sample-rate change: AVAudioEngine stops itself
+    // and posts AVAudioEngineConfigurationChange. Sound must stop, reset through
+    // the mailbox and restart; a failed restart must be reported to the caller
+    // (Game's audioRunning) and a later retry must restore audio.
+    private static func verifyRecovery() throws {
+        let rate = 48_000, block = 256
+        let engine = RecoveringEngine()
+        let format = AVAudioFormat(standardFormatWithSampleRate:Double(rate),channels:2)!
+        try engine.enableManualRenderingMode(.offline,format:format,maximumFrameCount:AVAudioFrameCount(block))
+        let sound = Sound(engine:engine)
+        let target = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(block))!
+        var states: [Sound.State] = []
+        sound.onStateChange = { states.append($0) }
+        try sound.start()
+        guard sound.state == .running, sound.isRunning, states.isEmpty else {
+            throw Failure("Recovery: initial start")
+        }
+        var p = PlayerState()
+        p.position = Vec3(0.88,1.7,-0.48)
+        var options = GameOptions()
+        options.volume = 1; options.rain = 1.5; options.wind = 1.5; options.lightning = true
+        var frames = 0
+        for _ in 0..<4 {
+            sound.update(p,options,1/60,time:Float(frames)/Float(rate))
+            _ = try engine.renderOffline(AVAudioFrameCount(block),to:target)
+            frames += block
+        }
+        // The engine posts this on an internal queue after stopping itself;
+        // posting synchronously on the main thread exercises the same handler.
+        NotificationCenter.default.post(name:.AVAudioEngineConfigurationChange,object:engine)
+        guard sound.state == .running, engine.isRunning, states.isEmpty else {
+            throw Failure("Recovery after configuration change: state \(sound.state), signals \(states)")
+        }
+        sound.update(p,options,1/60,time:Float(frames)/Float(rate))
+        guard try engine.renderOffline(AVAudioFrameCount(block),to:target) == .success,
+              target.frameLength == AVAudioFrameCount(block) else {
+            throw Failure("Recovery render")
+        }
+        // Force the restart to fail: the caller must be told .unavailable.
+        engine.rejectStart = true
+        NotificationCenter.default.post(name:.AVAudioEngineConfigurationChange,object:engine)
+        guard sound.state == .unavailable, !sound.isRunning, states == [.unavailable] else {
+            throw Failure("Failed recovery was not reported: state \(sound.state), signals \(states)")
+        }
+        // Submitting while unavailable must not crash or claim running.
+        sound.update(p,options,1/60,time:Float(frames)/Float(rate))
+        guard states == [.unavailable] else { throw Failure("Unavailable state was not stable") }
+        // Device returns: the next configuration change retries and reports.
+        engine.rejectStart = false
+        NotificationCenter.default.post(name:.AVAudioEngineConfigurationChange,object:engine)
+        guard sound.state == .running, engine.isRunning, states == [.unavailable,.running] else {
+            throw Failure("Retry did not restore audio: state \(sound.state), signals \(states)")
+        }
+        sound.update(p,options,1/60,time:Float(frames)/Float(rate))
+        guard try engine.renderOffline(AVAudioFrameCount(block),to:target) == .success else {
+            throw Failure("Recovered render failed")
+        }
+        sound.stop()
+        guard sound.state == .stopped, !engine.isRunning else { throw Failure("Stop after recovery") }
+        print("Device/sample-rate recovery: failed restart reported, retry restored audio")
     }
 
     // Simulate output devices running at different rates. The 511-frame

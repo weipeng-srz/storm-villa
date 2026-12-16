@@ -4,13 +4,10 @@ import MetalKit
 /// Native scene inputs only. The build fingerprint covers full file contents.
 /// At launch, check the layout without hashing or decoding a second copy.
 enum AssetCatalog {
-    private struct Issue: LocalizedError, CustomStringConvertible {
-        let description: String
-        var errorDescription: String? { description }
-        init(_ file: String, _ reason: String) {
-            description = "岬雨资源「\(file)」\(reason)"
-        }
-    }
+    // One error shape for every resource problem, including the pure content
+    // checks in AssetValidation. Launch.failure renders its description on the
+    // HUD; --capture / --smoke print it and exit non-zero.
+    private typealias Issue = AssetValidation.Issue
 
     struct Image {
         let name: String
@@ -62,6 +59,81 @@ enum AssetCatalog {
         try check("eaves.f32", stride: 8 * 4)
         try check("humidity.r8", stride: 1, count: 96 * 96 * 96)
         try check("sea.rgba", stride: 4, count: 384 * 384)
+    }
+
+    /// Decode `scene.json` and prove that its counts, ranges, light rows and
+    /// index stream are consistent before `World` allocates buffers or hands
+    /// them to `Forest`/`Rain`. Previously an overflowing range, a negative
+    /// count or an out-of-range triangle index could trap or read out of
+    /// bounds on the background loading queue; now every such bundle throws
+    /// a descriptive `Issue` that reaches the HUD error page (or a non-zero
+    /// exit for the headless capture paths).
+    static func loadManifest(at root: URL) throws -> Manifest {
+        let file = root.appendingPathComponent("scene.json")
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch {
+            throw Issue("scene.json", "缺失或无法读取")
+        }
+        let manifest: Manifest
+        do {
+            manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        } catch {
+            throw Issue("scene.json", "格式无效：\(error.localizedDescription)")
+        }
+        try validateScene(manifest, at: root)
+        return manifest
+    }
+
+    /// Content-level validation for an already decoded manifest. Kept separate
+    /// from `loadManifest` so tools that decode `scene.json` themselves can
+    /// apply the same rules without going through `World`.
+    static func validateScene(_ manifest: Manifest, at root: URL) throws {
+        let scene = validationScene(manifest)
+        let placements = try AssetValidation.validateScene(scene)
+        // File sizes first: no large buffer is allocated or mapped before the
+        // exact byte counts are known to match the manifest.
+        try validateBuffers(at: root, vertices: manifest.nv, indices: manifest.ni)
+        // triangles.dat is mapped, not copied; the scan reads each index once
+        // (tens of ms warm, about 0.4 s when the 300 MB file is cold).
+        let indexURL = root.appendingPathComponent("triangles.dat")
+        let indices: Data
+        do {
+            indices = try Data(contentsOf: indexURL, options: .mappedIfSafe)
+        } catch {
+            throw Issue("triangles.dat", "缺失或无法读取")
+        }
+        try indices.withUnsafeBytes { bytes in
+            try AssetValidation.validateIndices(bytes, scene: scene, placements: placements)
+        }
+        let gridURL = root.appendingPathComponent("light-grid.u16")
+        let grid: Data
+        do {
+            grid = try Data(contentsOf: gridURL, options: .mappedIfSafe)
+        } catch {
+            throw Issue("light-grid.u16", "缺失或无法读取")
+        }
+        try grid.withUnsafeBytes { bytes in
+            try AssetValidation.validateLightGrid(bytes, lightCount: manifest.lights.count)
+        }
+    }
+
+    /// Validate only the manifest-level rules (no file I/O). Useful for tools
+    /// that construct or decode a manifest before opening raw buffers.
+    static func validateScene(_ manifest: Manifest) throws {
+        try AssetValidation.validateScene(validationScene(manifest))
+    }
+
+    private static func validationScene(_ manifest: Manifest) -> AssetValidation.Scene {
+        AssetValidation.Scene(
+            stride: manifest.stride, nv: manifest.nv, ni: manifest.ni,
+            groups: manifest.groups.map { group in
+                AssetValidation.Group(name: group.name, family: group.family, rig: group.rig,
+                                      clear: group.clear, first: group.first, count: group.count,
+                                      base: group.base, lo: group.lo, hi: group.hi)
+            },
+            lights: manifest.lights)
     }
 
     /// Read just the PNG signature, IHDR and IEND. A dimension change or a

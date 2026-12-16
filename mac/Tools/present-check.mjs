@@ -29,7 +29,7 @@ if ([source, dirname(here), fs.realpathSync(join(dirname(here), '../Sources'))].
 }
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const names = ['World','Rain','Renderer','Player','Navigation','Visibility','Upscaler','Forest',
-  'ForestPanels','ForestStill','StillView','Rest','AssetCatalog'].filter(name => fs.existsSync(join(source,name+'.swift')))
+  'ForestPanels','ForestStill','StillView','Rest','AssetCatalog','AssetValidation'].filter(name => fs.existsSync(join(source,name+'.swift')))
 const read = name => fs.readFileSync(join(source, name+'.swift'), 'utf8')
 const inputs = new Map(names.map(name => [name, read(name)]))
 const hashes = names.map(name => '    "mac/Sources/'+name+'.swift":"'+sha(inputs.get(name))+'"')
@@ -155,6 +155,22 @@ private func distribution(_ values:[Double]) -> Report {
     func percentile(_ p:Int) -> Double { sorted[(sorted.count*p-1)/100] }
     return ["n":sorted.count,"min":first,"max":last,"mean":sorted.reduce(0,+)/Double(sorted.count),
             "p50":percentile(50),"p95":percentile(95),"p99":percentile(99)]
+}
+
+private let scenePaths = ["Resources/scene.json", "Resources/vertices.dat", "Resources/triangles.dat",
+    "Resources/route.json", "Resources/lighting.metal", "Resources/room-bounds.json"]
+// Same canonical scene fingerprint as mac/Tools/fingerprint.mjs context and
+// MeasureMeta in mac/Sources/Walk.swift.
+private func sceneFingerprint(_ resources:[String:String]) -> Report {
+    var files = [String:String]()
+    for path in scenePaths { if let hash = resources[path] { files[path] = hash } }
+    let algorithm = "sha256(sorted 'path=fileSHA256\\\\n')"
+    guard !files.isEmpty else {
+        return ["fingerprint":NSNull(),"basis":"unavailable","files":[String:String](),"algorithm":algorithm]
+    }
+    let lines = files.keys.sorted().map { "\($0)=\(files[$0]!)\n" }.joined()
+    let digest = SHA256.hash(data:Data(lines.utf8)).map { String(format:"%02x",$0) }.joined()
+    return ["fingerprint":digest,"basis":"build.json","files":files,"algorithm":algorithm]
 }
 
 @MainActor private func metrics(_ rows:[Row],_ spans:[Span],_ fixedInterval:Double?) -> Report {
@@ -457,6 +473,33 @@ private final class CornerPanel: NSPanel {
             guard verified.id==stamp.id else { throw Failure("Build changed while collecting data") }
             let data=try JSONSerialization.data(withJSONObject:metadata,options:[.prettyPrinted,.sortedKeys])
             try data.write(to:request.output.appendingPathComponent("summary.json"),options:.atomic)
+            // Measurement metadata (P1 008): build, scene fingerprint, actual
+            // drawable/render dimensions, view/level, weather defaults and
+            // feature switches. The panel always renders native 1920x1080.
+            var featureFlags=[String:Any]()
+            let processEnv=ProcessInfo.processInfo.environment
+            for flag in ["CAPE_NO_STILL","CAPE_NO_FINE_LEAVES","CAPE_NO_ROOM_CACHE","CAPE_NO_BOUNCE_CACHE","CAPE_NO_LAMP_CACHE"] {
+                featureFlags[flag]=processEnv[flag] ?? NSNull()
+            }
+            let processInfo=ProcessInfo.processInfo
+            let meta:Report=[
+                "schema":1,"tool":"present-check","toolVersion":1,
+                "created":metadata["created"] as? String ?? ISO8601DateFormatter().string(from:Date()),
+                "build":stamp.id,"buildSource":stamp.source,"buildInputs":["count":stamp.inputs.count],
+                "scene":sceneFingerprint(stamp.resources),
+                "resources":request.app.appendingPathComponent("Contents/Resources").path,
+                "host":["gpu":metadata["gpu"] as? String ?? "","os":processInfo.operatingSystemVersionString,
+                        "logicalCPUs":processInfo.processorCount,"memoryBytes":processInfo.physicalMemory],
+                "measurement":["outputWidth":width,"outputHeight":height,"inputWidth":width,"inputHeight":height,
+                    "scale":1,"quality":request.level,"targetFPS":targetHz,"view":request.view,
+                    "warmupSeconds":request.warmup,"requestedSeconds":request.duration,
+                    "weather":["rain":1,"wind":0.92,"daylight":1,"lamplight":1,"exposure":1,
+                               "source":"GameOptions defaults; present-check does not vary weather"],
+                    "lightning":false,"features":featureFlags,
+                    "renderer":"window-async","clock":"host uptime + presentedTime"] as Report
+            ]
+            try JSONSerialization.data(withJSONObject:meta,options:[.prettyPrinted,.sortedKeys])
+                .write(to:request.output.appendingPathComponent("meta.json"),options:.atomic)
             print(stamp.id,complete ? "OK":"INCOMPLETE",request.output.path)
             print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:.sortedKeys),as:UTF8.self))
             if let fault {print("ERROR",fault); exit(1)}

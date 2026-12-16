@@ -1,12 +1,14 @@
 // Development tool only. Compile via pass-timing.mjs, never with production Renderer.swift.
 // W=1920 H=1080 LEVEL=2 VIEWS=1,2,3,6,9 WARMUP_FRAMES=24 FRAMES=60 PASS_MODE=auto
-// FRAMES is per view. PASS_MODE can also force counter or split. Native scale only.
+// FRAMES is per view. PASS_MODE can also force counter or split.
+// SCALE defaults to 1 (native). SCALE=0.5...1 enables the MetalFX path, adding
+// magnify (spatial filter) and copy (tail blit) stages; LEVEL=0/1 are supported.
 import Foundation
 import Metal
 import CryptoKit
 
 enum PassStage: String, CaseIterable {
-    case bendRefit, rings, opaque, gather, filter, illumination, rain, glass, film, temporal, halation, develop
+    case bend, refit, tlas, rings, opaque, gather, filter, illumination, rain, glass, film, temporal, halation, develop, magnify, copy
 }
 
 private struct CounterFault: Error, CustomStringConvertible {
@@ -103,6 +105,7 @@ final class PassCommand {
         self.clock=clock
         self.queue=queue
     }
+    var device: MTLDevice { queue.device }
 
     func stage(_ next: PassStage) throws {
         if clock.buffer == nil {try flush()}
@@ -167,6 +170,59 @@ final class PassCommand {
         return try encoder(cmd.makeAccelerationStructureCommandEncoder(descriptor:desc))
     }
 
+    // Runs work that encodes directly into a command buffer, such as MetalFX.
+    // Split mode isolates it in its own synchronously waited buffer; counter
+    // mode brackets it with two empty blit encoders that sample the stage
+    // boundary just before and just after the work (MetalFX has no encoder of
+    // its own to carry sample attachments). Keeping this separate lets
+    // magnify and the tail copy be timed as distinct stages.
+    @discardableResult
+    func direct<T>(_ body: (MTLCommandBuffer) throws -> T) throws -> T {
+        guard let stageName else {throw Failure("Unmarked direct pass")}
+        if let buffer=clock.buffer {
+            let cmd=try command()
+            let start=try pair("direct")
+            try boundarySample(cmd,buffer,index:start,atStart:false)
+            let value=try body(cmd)
+            try boundarySample(cmd,buffer,index:start+1,atStart:true)
+            return value
+        }
+        if raw != nil {try flush()}
+        let cmd=try checked(queue.makeCommandBuffer(),"Diagnostic command buffer")
+        cmd.label=stageName.rawValue
+        let value=try body(cmd)
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        if let error=cmd.error {throw error}
+        guard cmd.status == .completed else {throw Failure("Incomplete diagnostic command")}
+        let begin=cmd.gpuStartTime, end=cmd.gpuEndTime
+        guard begin.isFinite,end.isFinite,begin>0,end>=begin else {
+            throw Failure("Invalid command buffer timing for \(stageName.rawValue)")
+        }
+        result.append(PassSpan(stage:stageName,encoder:"commandBuffer",
+                               start:UInt64((begin*1e9).rounded()),end:UInt64((end*1e9).rounded())))
+        return value
+    }
+
+    private func boundarySample(_ cmd: MTLCommandBuffer,_ buffer: MTLCounterSampleBuffer,
+                                index: Int, atStart: Bool) throws {
+        let desc=MTLBlitPassDescriptor()
+        let attachment=desc.sampleBufferAttachments[0]!
+        attachment.sampleBuffer=buffer
+        if atStart {
+            attachment.startOfEncoderSampleIndex=index
+            attachment.endOfEncoderSampleIndex=MTLCounterDontSample
+        }else{
+            attachment.startOfEncoderSampleIndex=MTLCounterDontSample
+            attachment.endOfEncoderSampleIndex=index
+        }
+        guard let blit=cmd.makeBlitCommandEncoder(descriptor:desc) else {
+            throw CounterFault("Metal rejected the stage-boundary counter encoder")
+        }
+        blit.label="Stage boundary sampler"
+        blit.endEncoding()
+    }
+
     func makeRenderCommandEncoder(descriptor: MTLRenderPassDescriptor) throws -> MTLRenderCommandEncoder? {
         let cmd=try command()
         if let buffer=clock.buffer {
@@ -219,6 +275,7 @@ private typealias Report = [String:Any]
 private struct Request {
     let root, output: URL
     let width, height, quality, warmup, frames: Int
+    let scale: Float
     let mode: String
     let views: [Int]
     let time: Float = 4.735
@@ -244,9 +301,14 @@ private struct Request {
         quality=try number("LEVEL",2,0...3)
         warmup=try number("WARMUP_FRAMES",24,1...10000)
         frames=try number("FRAMES",60,1...10000)
+        if let text=env["SCALE"] {
+            guard let value=Float(text),value.isFinite,(0.5...1).contains(value) else {
+                throw Failure("Invalid SCALE (use 0.5...1; the renderer clamps to the same range)")
+            }
+            scale=value
+        }else{scale=1}
         guard !views.isEmpty, Set(views).count==views.count, width*height<=34_000_000,
               views.count*frames<=100_000 else {throw Failure("Invalid dimensions or frame batch")}
-        if let scale=env["SCALE"], Float(scale) != 1 {throw Failure("Pass timing requires native SCALE=1")}
         for file in ["passes.json","passes.csv","intervals.csv","passes.md"] {
             if FileManager.default.fileExists(atPath:output.appendingPathComponent(file).path) {
                 throw Failure("Choose a fresh diagnostic output directory")
@@ -266,12 +328,16 @@ private struct BatchResult {
     let names: [Int:String]
     let mode: String
     let msPerTick: Double
+    let inputWidth, inputHeight: Int
 }
 
 private func measure(_ options: Request, gpu: MTLDevice, source: String, counters: Bool) throws -> BatchResult {
     let world=try World(gpu,path:options.root)
     guard options.views.allSatisfy({$0<=world.config.locations.count}) else {throw Failure("Unknown view")}
     let renderer=try Renderer(world,source:source)
+    if options.scale < 1 && !renderer.supportsMetalFX {
+        throw Failure("MetalFX spatial scaling is unavailable for SCALE=\(options.scale)")
+    }
     let target=try texture(gpu,options.width,options.height,.bgra8Unorm,"Stage diagnostic",usage:[.shaderRead,.shaderWrite])
     let clock=try PassClock(gpu,counters:counters)
     renderer.passClock=clock
@@ -280,7 +346,8 @@ private func measure(_ options: Request, gpu: MTLDevice, source: String, counter
     for view in options.views {
         let player=try Player(at:world.path)
         player.settings.quality=options.quality
-        player.settings.renderScale=1
+        player.settings.renderScale=options.scale
+        player.settings.dynamicScale=false
         player.settings.lightning=false
         guard player.action("snap",view-1) else {throw Failure("Cannot snap to view \(view)")}
         player.setTime(options.time)
@@ -296,10 +363,14 @@ private func measure(_ options: Request, gpu: MTLDevice, source: String, counter
             }
         }
     }
-    guard let input=renderer.attachments, input.width==target.width, input.height==target.height else {
-        throw Failure("Diagnostic input size mismatch")
+    let expectedWidth=max(1,Int((Float(options.width)*options.scale).rounded()))
+    let expectedHeight=max(1,Int((Float(options.height)*options.scale).rounded()))
+    guard let input=renderer.attachments, input.width==expectedWidth, input.height==expectedHeight,
+          target.width==options.width, target.height==options.height else {
+        throw Failure("Diagnostic input size mismatch (expected \(expectedWidth) x \(expectedHeight))")
     }
-    return BatchResult(rows:rows,names:names,mode:counters ? "counter":"split",msPerTick:try clock.msPerTick())
+    return BatchResult(rows:rows,names:names,mode:counters ? "counter":"split",
+                       msPerTick:try clock.msPerTick(),inputWidth:input.width,inputHeight:input.height)
 }
 
 private struct StageSummary {
@@ -330,11 +401,15 @@ private func publish(_ batch: BatchResult, options: Request, metadata: Report) t
     report["diagnosticOnly"]=true
     report["warning"]=warning
     report["mode"]=batch.mode
+    report["scale"]=options.scale
+    report["inputWidth"]=batch.inputWidth
+    report["inputHeight"]=batch.inputHeight
+    report["upscaler"]=options.scale < 1 ? "MetalFX spatial" : "none"
     report["msPerTick"]=batch.msPerTick
     report["method"]=batch.mode=="counter"
-        ? "Metal stage boundary timestamps. Union of encoder intervals per stage, including vertex and fragment. GPU ticks calibrated against monotonic wall time over the run."
+        ? "Metal stage boundary timestamps. Union of encoder intervals per stage, including vertex and fragment. magnify is bracketed by two empty blit encoders that sample the boundary before and after MetalFX; copy uses the tail blit encoder. GPU ticks calibrated against monotonic wall time over the run."
         : "One command buffer per nonempty stage with a synchronous wait after every commit. Ticks are rounded gpuStartTime and gpuEndTime in nanoseconds."
-    report["stats"]="Means use every sampled frame including skipped stages. Percentiles cover active frames only. All-skipped stages have null timings. Empty CSV fields mean skipped."
+    report["stats"]="Means use every sampled frame including skipped stages. Percentiles cover active frames only. All-skipped stages have null timings. Empty CSV fields mean skipped. magnify and copy only run when SCALE < 1."
     var raw="view,frame,simulation_s,"+PassStage.allCases.map{$0.rawValue+"_ms"}.joined(separator:",")+"\n"
     var intervals="view,frame,stage,encoder,start_tick,end_tick\n"
     var byView=[Int:[[PassStage:Double]]]()
@@ -355,9 +430,9 @@ private func publish(_ batch: BatchResult, options: Request, metadata: Report) t
 
     **\(warning)**
 
-    构建 \(metadata["build"] ?? "development") · \(metadata["gpu"] ?? "") · \(options.width) × \(options.height) · 画质 \(options.quality) · \(batch.mode)
+    构建 \(metadata["build"] ?? "development") · \(metadata["gpu"] ?? "") · \(options.width) × \(options.height)\(options.scale < 1 ? "（内部 \(batch.inputWidth) × \(batch.inputHeight)，MetalFX \(String(format:"%.4f",options.scale))）" : "") · 画质 \(options.quality) · \(batch.mode)
 
-    \(note) 每个固定机位预热 \(options.warmup) 帧，之后采样 \(options.frames) 帧。平均耗时按全部采样帧分摊，P50 和 P95 仅计算该阶段实际执行的帧。全程跳过的阶段显示为横线。
+    \(note) 每个固定机位预热 \(options.warmup) 帧，之后采样 \(options.frames) 帧。平均耗时按全部采样帧分摊，P50 和 P95 仅计算该阶段实际执行的帧。全程跳过的阶段显示为横线。bend / refit / tlas 分别对应风动写回、底层 BLAS 更新与顶层实例重建；magnify / copy 仅在 MetalFX 放大路径执行（SCALE < 1）。旧版 bendRefit 数据不可与新拆分直接比较。
 
     """
     if let reason=metadata["fallbackReason"] as? String {
@@ -425,7 +500,7 @@ private struct BuildInfo: Decodable {
             "thermalStart":info.thermalState.rawValue, "requestedMode":request.mode,
             "width":request.width, "height":request.height, "quality":request.quality,
             "warmupFramesPerView":request.warmup, "framesPerView":request.frames,
-            "dt":request.dt, "timeAtSnap":request.time, "scale":1, "lightning":false
+            "dt":request.dt, "timeAtSnap":request.time, "scale":request.scale, "lightning":false
         ]
         print(warning)
         func sample(_ counters: Bool) throws -> BatchResult {

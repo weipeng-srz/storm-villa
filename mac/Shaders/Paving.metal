@@ -63,9 +63,22 @@ inline float rainOnStone(float3 p,constant Frame &f){
     float damp=smoothstep(-1.13f,-.15f,edge);
     float outside=smoothstep(-11.35f,-11.12f,p.z)*(1.f-smoothstep(15.42f,15.66f,p.x))*
                   (1.f-smoothstep(18.32f,18.60f,p.z));
-    return moisture*outside*mix(.028f+.122f*damp,1.f,exposure);
+    // Exposed, raised stone sheds its film at the estate rate. Sheltered
+    // shoulders, gutters and damp edges lag behind, so the paving does not
+    // dry as one sheet after the rain stops.
+    float lag=(1.f-moisture)*damp*.5f*(1.f-.35f*exposure);
+    float retained=min(1.f,moisture+lag);
+    return retained*outside*mix(.028f+.122f*damp,1.f,exposure);
 }
 
+// The four drainage slots (two threshold channels and the cross channels)
+// where standing water is carried away. Splashes and crowns read the same
+// field as the water level so rings cannot vanish inside a gutter.
+inline float pavingDrain(float2 xz){
+    float drain=max(.42f-xz.x,min(max(abs(xz.y+9.968f),xz.x-15.12f),
+                                  max(abs(xz.y-17.057f),xz.x-12.16f)));
+    return 1.f-smoothstep(.022f,.068f,drain);
+}
 // Water level relative to the average cut. Crown splashes use this
 // coarse field too, without any fragment derivatives or texture taps.
 inline float pavingDepth(float2 xz,float wetness,float resolved){
@@ -78,15 +91,24 @@ inline float pavingDepth(float2 xz,float wetness,float resolved){
                                   max(abs(xz.y-17.057f),xz.x-12.16f)));
     float shoulder=smoothstep(.022f,.09f,drain)*(1.f-smoothstep(.108f,.36f,drain));
     float hollow=.438f*broad+.354f*mid+.208f*mix(.5f,grain,resolved)+shoulder*(.046f+.033f*mid)
-                 -.129f*(1.f-smoothstep(.022f,.068f,drain));
-    return hollow-(.792f-.278f*wetness);
+                 -.129f*pavingDrain(xz);
+    // As the estate dries the water table falls further on the crowns than
+    // in the hollows and gutters, so exposed stone loses its film first and
+    // the low spots keep their reflection longer. Nothing runs uphill; only
+    // the local fall of the level is slowed where the hollow holds water.
+    float hold=saturate(.36f+.9f*hollow);
+    float level=.792f-.278f*wetness*(1.f-.55f*(1.f-wetness)*hold);
+    return hollow-level;
 }
 inline float pavingFill(float depth,float wetness){
     float filled=smoothstep(-.131f,.137f,depth);
     return (.026f+.974f*filled)*smoothstep(.15f,.74f,wetness);
 }
 inline float pavingBasin(float2 xz,float wetness){
-    return pavingFill(pavingDepth(xz,wetness,1.f),wetness);
+    // A gutter is running water even where its shallow crown would read
+    // dry, so the splash film stays continuous along the drain.
+    return max(pavingFill(pavingDepth(xz,wetness,1.f),wetness),
+               .85f*pavingDrain(xz)*smoothstep(.15f,.74f,wetness));
 }
 
 // Both tilt components come from the derivative of a single smooth
@@ -170,10 +192,19 @@ inline float terraceGlint(float3 n,float3 v,float3 l,float range,float rough,flo
     float distribution=mix(1.f,(.707f+rim.x*strength)/normalizer,oblique);
     float bank=smoothstep(.000046f,.00032f,dot(n.xz,n.xz));
     float width=1.f+oblique*(.83f*smoothstep(.32f,.81f,nl)+film*(.46f*bank-.22f));
-    float2 q=float2(crossTrack,.78f*(reflected.y-l.y))/
-             float2(width*(.016f+.032f*blur+.027f*footprint),.16f+.09f*blur+.081f*footprint);
+    // The opal diffuser stands above the flagstones. Beyond the point
+    // mirror the reflected ray leaves the stone higher than the lamp, so
+    // the image lengthens toward the viewer: widen only that along-track
+    // mismatch, and let the far tail carry the post energy that the point
+    // mirror drops. The cross-track width is unchanged, so the streak
+    // stays narrow enough to break on mortar and relief instead of
+    // becoming a broad sheen.
+    float stretch=smoothstep(.07f,.235f,reflected.y-l.y);
+    float2 q=float2(crossTrack,.62f*(reflected.y-l.y))/
+             float2(width*(.016f+.032f*blur+.027f*footprint)*(1.f+.5f*stretch),
+                    .22f+.09f*blur+.081f*footprint);
     float lobe=1.f/(1.f+dot(q,q));
-    return gate*mix(4.87f,1.62f,blur)*(distribution/width)*lobe*lobe;
+    return gate*mix(4.6f,1.52f,blur)*(distribution/width)*lobe*lobe*(1.f+1.5f*stretch);
 }
 
 inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture2d<float> slate){
@@ -210,6 +241,8 @@ inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture
     float3 albedo=mix(raw,value,.46f)*float3(.896,.913,.945)*(.884f+.232f*quarry);
     float water=rainOnStone(i.w,f);
     float wet=water,film=0.f;
+    // 0 = exposed joint, 1 = groove submerged by a filling puddle.
+    float fill=1.f;
     float supply=water*saturate(.18f*water+.82f*f.climate.x);
     float3 streams=stair?stepRunoff(i.w,top,i.fx.x<0.f,abs(i.fx.x),supply,f):float3(0);
     float2 slope=0.f;
@@ -222,6 +255,8 @@ inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture
                    +.213f*clamp(stone.height-.31f,-.11f,.14f);
         float resolved=1.f-smoothstep(.025f,.109f,max(pixel.x,pixel.y));
         float basin=pavingFill(pavingDepth(uv,water,resolved)-ridge,water);
+        // A filled gutter keeps film and coat along its length.
+        basin=max(basin,.85f*pavingDrain(uv)*smoothstep(.2f,.7f,water));
         // The tread drains down its forward edge. Narrow capillary
         // channels stay smooth along wet joints, even between puddles.
         float2 channel=stoneLine(distance,pixel,.011f);
@@ -229,13 +264,20 @@ inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture
         float travel=channel.x>channel.y?f.door.w:f.door.z;
         float bead=.64f+.36f*sin(25.f*along-3.71f*travel);
         float joint=max(channel.x,channel.y)*supply*bead;
+        // A groove only holds standing capillary water once the stone is
+        // nearly filled; a deeper puddle submerges it. An exposed joint
+        // therefore opens a dark break in the mirror image, while water
+        // covering the seam keeps the reflection continuous across it.
+        fill=smoothstep(.30f,.80f,basin);
+        float jointFilm=joint*(.22f+.78f*fill);
         film=water*(stair?.254f+.55f*basin:.16f+.81f*basin);
-        film=mix(film,.956f,saturate(.83f*joint+streams.x));
+        film=mix(film,.956f,saturate(.83f*jointFilm+streams.x));
         wet=water*(.831f+.169f*basin);
         // Capillary water darkens the grain before it covers the high
         // points. Only a connected film carries a sharp reflection.
         float connected=smoothstep(.176f,.454f,film+(stair?.18f*water:0.f));
         s.coat=mix(.017f*water,film,connected);
+        s.coat*=1.f-.58f*seam*(1.f-fill);
         float2 sheet=pavingSlope((uv-.031f*f.door.zw)*float2(5.31,7.76));
         float ripple=s.coat*(.012f*supply+(.005f+.006f*f.weather.w)*f.climate.y);
         slope=sheet*(ripple*resolved)-tilt*(.014f*(1.f-.84f*film));
@@ -259,7 +301,8 @@ inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture
     s.normal=tangentNormal(n,i.w,uv,slope);
     s.albedo=albedo*(1.f-.244f*wet-.079f*film-.161f*streams.x)*mix(1.f,.279f,seam);
     s.ao=.985f*(1.f-.28f*seam);
-    s.rough=clamp(s.rough+.027f*relief*(1.f-detail)+.048f*trim+(.168f-.139f*film)*seam,.123f,.786f);
+    s.rough=clamp(s.rough+.027f*relief*(1.f-detail)+.048f*trim+(.168f-.139f*film)*seam
+                  +.22f*seam*(1.f-fill),.123f,.786f);
 }
 
 // The rolled lip is always wet, even after rainfall stops. The upper few

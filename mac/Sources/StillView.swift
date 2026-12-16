@@ -197,8 +197,12 @@ final class StillView {
     func prepare(_ f: FrameData, _ rigs: [Rig], wakes: [Vec4]) {
         guard enabled else { return }
         let fixed=rigs.prefix(World.vegetation)
-        let identity=fixed.first?.matrix==I4
-        let safe=identity && (0...2).contains(f.climate.y) && (0...2).contains(f.environment.y) &&
+        // Door/window rigs are exact keys in `poses`/`changed`; the static
+        // panels reaching `covered` are rig 0 only, so a moving door never
+        // invalidates water culling. The previous `fixed.first?.matrix == I4`
+        // test read only rig 0 and was therefore always true; the weather
+        // bounds here are what actually scope the pool and sea sweep.
+        let safe=(0...2).contains(f.climate.y) && (0...2).contains(f.environment.y) &&
                  abs(f.weather.x)<=1.01 && abs(f.weather.y)<=1.01
         // wavePoolAt: .02 m for wind and weir, then per wake at most
         // 1/31 + .38/47 + .075 + .37/31 < .128 times its amplitude.
@@ -228,7 +232,7 @@ final class StillView {
             selected.removeAll(keepingCapacity:true)
             compact.removeAll(keepingCapacity:true)
             let frustum=Frustum(f.viewProj)
-            hasReceiver=unknownReceiver || !identity || paving.contains { frustum.sees($0) && !hidden($0) }
+            hasReceiver=unknownReceiver || paving.contains { frustum.sees($0) && !hidden($0) }
             for batch in water {
                 guard safeWater && (!batch.pool || validPool) else {
                     if batch.pool { hasReceiver=true }

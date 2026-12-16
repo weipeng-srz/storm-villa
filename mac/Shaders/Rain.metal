@@ -116,7 +116,11 @@ fragment half4 rainRingFragment(RainRing i [[stage_in]],constant Frame &f [[buff
     float tail=cos(phase*(1.76f+i.state.w*.25f))*exp(-.221f*phase*phase);
     float uneven=.84f+.21f*dot(dir,f.weather.xy)+.41f*irregular;
     float packet=(crest+(.102f+.128f*i.state.w)*tail)*smoothstep(0.f,.004f,rad)*uneven;
-    float decay=exp(-(3.14f+.82f*i.state.w)*age)*(1.f-smoothstep(.36f,.498f,age));
+    // Large impacts keep their crest longer; small drops fade at the old
+    // rate so only a few heavy rings carry a long bright arc.
+    float big=i.returnWave.w;
+    float decayRate=3.14f+.82f*i.state.w-1.22f*big;
+    float decay=exp(-decayRate*age)*(1.f-smoothstep(.36f+.06f*big,.498f,age));
     float2 slope=dir*packet*decay*.73f;
     if(age<.146f){
         float cavity=rad*rsqrt(.000073f+.000116f*smoothstep(0.f,.044f,age)+variance);
@@ -139,8 +143,17 @@ fragment half4 rainRingFragment(RainRing i [[stage_in]],constant Frame &f [[buff
     // opposing slopes away. Its broken arcs stay visible across the basin.
     float2 lightAxis=normalize(breakDirection.xz+(.31f*i.state.w-.15f)*f.weather.xy);
     float arc=smoothstep(.06f,.88f,irregular+.97f*dot(dir,lightAxis));
-    float glint=max(0.f,crest)*(.036f+.964f*arc)*decay*impulse;
-    float rim=glint*(.39f+.57f*i.state.w)*(1.14f-.98f*smoothstep(.049f,.257f,age));
+    // Wind streaks interrupt the lit side into separate arcs instead of a
+    // uniform double ring.
+    float2 crossWind=float2(-f.weather.y,f.weather.x);
+    float streak=sin(dot(i.offset,f.weather.xy)*43.f+age*7.1f+i.state.w*17.f)
+                *sin(dot(i.offset,crossWind)*31.f-age*4.3f+i.state.w*9.f);
+    float broken=.66f+.34f*smoothstep(-.46f,.32f,streak);
+    float glint=max(0.f,crest)*(.036f+.964f*arc*broken)*decay*impulse;
+    // Concentrate the explicit lip on heavy drops and let their arc survive
+    // past the old .257 s cutoff; light drops keep low contrast.
+    float rimLife=1.26f-.98f*smoothstep(.049f+.085f*big,.257f+.18f*big,age);
+    float rim=glint*(.30f+.70f*i.state.w)*(.22f+.78f*big)*rimLife;
     return half4(half2(slope),half(dot(slope,slope)),half(rim));
 }
 inline float4 rainSample(float2 xz,texture2d<float> rings) {
@@ -153,30 +166,38 @@ inline float4 rainSample(float2 xz,texture2d<float> rings) {
     float footprint=max(length(dfdx(xz)),length(dfdy(xz)));
     float resolved=1.f-smoothstep(.009f,.058f,footprint);
     r.xy*=.32f+.68f*resolved;
-    r.w*=resolved;
+    // Keep the lip energy here; the receiver weights it and turns the
+    // unresolved part into roughness instead of discarding it.
     return r;
 }
 inline float2 rainSlope(float4 field,float amplitude) {
-    return field.xy*(amplitude/(1.f+.91f*length(field.xy)));
+    return waveRainSlope(field,amplitude);
 }
 // Apply the basin impulse before tracing the tiled floor. Both the Snell
 // transmission and deferred reflection now use one and the same normal.
 // The pool's otherwise unused fx carries the filtered packet to the finish.
 inline void rainPoolNormal(thread VertexOut &i,constant Frame &f,texture2d<float> rings) {
-    if(f.climate.x<=0.f)return;
+    // Store the filtered ring field only. Water.metal folds the ring slope
+    // into the surface normal after the cove projection filter, so a ring
+    // cannot bypass the same coverage that capillary waves receive.
+    if(f.climate.x<=0.f){i.fx=float4(0.f);return;}
     i.fx=rainSample(i.w.xz,rings);
-    i.n.xz+=rainSlope(i.fx,.48f)*max(.2f,i.n.y);
 }
 inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2d<float> rings) {
     if((i.family!=8u && i.family!=0u) || f.climate.x<=0.f)return;
     bool pool=i.family==8u;
     float4 r=pool?i.fx:rainSample(i.w.xz,rings);
     if(!pool && (i.n.y<.72f || rainSheltered(i.w,f)))return;
+    float footprint=max(length(dfdx(i.w.xz)),length(dfdy(i.w.xz)));
+    float resolved=1.f-smoothstep(.009f,.058f,footprint);
     float strength=pool?1.f:smoothstep(.08f,.72f,s.coat)*.72f;
     float2 slope=rainSlope(r,strength*(pool?.48f:.28f));
     if(!pool)s.normal=safeUnit(s.normal+float3(slope.x,0,slope.y));
+    // Unresolved slope and lip energy do not vanish at distance; they turn
+    // into roughness and a fainter, broader lip.
     float unresolved=sqrt(max(r.z-dot(r.xy,r.xy),0.f))*strength;
-    s.rough=min(.88f,s.rough+.31f*unresolved);
+    float lostGlint=max(0.f,r.w)*(1.f-resolved)*strength;
+    s.rough=min(.88f,s.rough+.31f*unresolved+.14f*lostGlint);
     // Foam is confined to the young, steep cavities. Older packets only
     // catch the sky on their facing side, avoiding uniformly outlined rings.
     float3 view=safeUnit(f.eye.xyz-i.w);
@@ -187,10 +208,18 @@ inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2
     float facing=max(0.f,-dot(slope,source));
     float foam=smoothstep(.09f,.36f,r.z)*strength;
     float glints=side*(.012f*unresolved+.34f*facing+.009f*foam);
-    glints+=r.w*strength*(pool?.52f:.19f)*(.12f+.88f*side);
+    glints+=r.w*(.40f+.60f*resolved)*strength*(pool?.52f:.19f)*(.12f+.88f*side);
     glints*=.43f+.81f*grazing;
     float3 skyLight=coldSun*(f.skyTint.rgb*f.climate.z+1.21f*f.air.x);
-    s.emission+=skyLight*glints*(pool?1.18f:.54f);
+    if(pool){
+        // Keep a smaller refracted share for top-down views and hand the
+        // grazing share to the deferred reflection (properties.w), where
+        // Fresnel weights it instead of extinguishing it with (1-Fresnel).
+        s.emission+=skyLight*glints*.92f;
+        s.coat=saturate(glints);
+    }else{
+        s.emission+=skyLight*glints*.54f;
+    }
 }
 
 // One compute thread per site, rather than recomputing wave height and lighting
@@ -354,10 +383,10 @@ inline void rainVolume(uint id,uint stratum,constant Frame &f,thread const RainB
     rainStreak(p,velocity,size,gate*sqrt(rain)*weight,0.f,f,b);
 }
 
-inline float rainTeeth(float r){return 4.f+floor(7.f*fract(7.73f*r));}
+inline float rainTeeth(float r,float size){return 4.f+floor(7.f*fract(7.73f*r+.31f*size));}
 inline float rainFirst(float phase,float r){return tau*fract(11.326f*phase+.731f*r);}
-inline float rainLobe(float angle,float phase,float r) {
-    float stepAngle=(angle-rainFirst(phase,r))*rainTeeth(r);
+inline float rainLobe(float angle,float phase,float r,float size) {
+    float stepAngle=(angle-rainFirst(phase,r))*rainTeeth(r,size);
     float a=.5f+.5f*cos(stepAngle);
     // Differentiate the ejecta without moving the attachment points of
     // the ballistically simulated beads away from the rim.
@@ -367,7 +396,7 @@ inline float rainLobe(float angle,float phase,float r) {
 inline float3 rainRimPoint(float angle,float v,float age,float size,float phase,float r,float2 wind) {
     float2 axis=rainAxis(angle);
     float gust=dot(axis,wind);
-    float lobe=rainLobe(angle,phase,r);
+    float lobe=rainLobe(angle,phase,r,size);
     float tilt=sin(angle+phase*tau);
     float asym=.84f+.21f*tilt+.12f*sin(3.f*angle+r*tau)+.11f*gust;
     float swell=sin(pi*age)*(.81f+.37f*fract(4.13f*r));
@@ -442,7 +471,7 @@ inline void rainContact(device const float *s,constant Frame &f,thread const Rai
         }else if(pool && size>.61f){
             float when=.31f+.26f*z;
             sec=age-when*life;
-            float teeth=rainTeeth(r);
+            float teeth=rainTeeth(r,size);
             angle=rainFirst(phase,r)+tau*floor(float(k-1)*teeth*.25f)/teeth;
             origin+=rainRimPoint(angle,1.f,when,size,phase,r,wind);
             radial=rainAxis(angle)*(.117f+.218f*a);speed=.21f+.32f*z;
@@ -700,7 +729,7 @@ vertex RainFlare rainSheetVertex(uint id [[vertex_id]],uint n [[instance_id]],
     float2 axis=rainAxis(angle);
     float age=sh.anchor.w,size=sh.event.x,phase=sh.event.y,r=sh.event.z;
     bool jet=sh.motion.w>.5f, wake=sh.event.w>1.5f, pool=sh.event.w>.5f;
-    float energy=1.f,tooth=rainLobe(angle,phase,r),taper=.54f-v*(.83f+.38f*tooth);
+    float energy=1.f,tooth=rainLobe(angle,phase,r,size),taper=.54f-v*(.83f+.38f*tooth);
     float3 pos=sh.anchor.xyz;
     if(wake) {
         float broken=.46f+.19f*sin(11.f*angle+phase)+.17f*cos(5.f*angle-r)+.15f*sin(19.f*angle)

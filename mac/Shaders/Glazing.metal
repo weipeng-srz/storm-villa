@@ -110,11 +110,27 @@ kernel void film(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buffer(1)]
        // At grazing angles a visible facet cannot reflect behind the wall.
        tilt*=min(1.f,.39f*ci*rsqrt(max(1e-14f,dot(tilt,tilt))));
        float3 R=reflect(-v,safeUnit(N+tilt));
-       float3 exitPoint=w+(ci*N-v)*(2.f*paneThickness*sheet.rearFraction/(glassIndex*sheet.cosGlass));
-       Horizon env={pano,shore,sea,sky,boards,slate,foliage,gallery};
-       Geometry scene={pts,indices,rigs,lights,cells,wind};
-       float3 ref=secondary(exitPoint+N*.002f,R,tree,scene,f,env,true);
-       c+=paneReflection(ref,ci,damp,outside)*sheet.reflection;
+        float3 exitPoint=w+(ci*N-v)*(2.f*paneThickness*sheet.rearFraction/(glassIndex*sheet.cosGlass));
+        Horizon env={pano,shore,sea,sky,boards,slate,foliage,gallery};
+        Geometry scene={pts,indices,rigs,lights,cells,wind};
+        float3 ref=secondary(exitPoint+N*.002f,R,tree,scene,f,env,true);
+        // An exterior pane facing the garden mirrors the low sky behind
+        // the reflected trees. The horizon integration fades its sky ramp
+        // below a few degrees, so restore only the unoccluded part of that
+        // low cloud deck: foliage and walls stay dark and read as separate
+        // crowns, the fill follows the reflected ray as the viewer moves,
+        // and an already bright reflected sea/sky is left alone.
+        if(outside && R.y>-.01f && R.y<.30f){
+            float lift=smoothstep(0.f,.075f,R.y)*(1.f-smoothstep(.12f,.30f,R.y));
+            if(lift>.001f && dot(ref,float3(.2126f,.7152f,.0722f))<.10f){
+                float clear=visibility(tree,exitPoint+N*.002f,R,120.f);
+                if(clear>.0f){
+                    float3 high=normalize(float3(R.x,max(R.y,.18f),R.z));
+                    ref+=horizonLight(high,f,env,.37f,false)*(lift*clear*1.35f);
+                }
+            }
+        }
+        c+=paneReflection(ref,ci,damp,outside)*sheet.reflection;
     }
     out.write(float4(clamp(c,0.f,24.f),g.w>0.f?g.w:sampleHDR.a-1.f),id);
 }

@@ -30,10 +30,38 @@ struct GameOptions:Codable,Equatable {
         return [rain,wind,swell,mist,lamplight,motion,lightningRate,oceanVolume,rainVolume,
                 windVolume,roomVolume,stepVolume,thunderVolume].allSatisfy{(0...2).contains($0)}
     }
-    static func read(_ store:UserDefaults = .standard)->Self {
+    // Returns nil until a valid preference has been written, so the game can
+    // distinguish "never chosen" from an explicit saved choice on first launch.
+    static func saved(_ store:UserDefaults = .standard)->Self? {
         guard let data=store.data(forKey:key),let value=try? JSONDecoder().decode(Self.self,from:data),
-              value.valid else{return Self()}
+              value.valid else{return nil}
         return value
+    }
+    static func read(_ store:UserDefaults = .standard)->Self {
+        saved(store) ?? Self()
+    }
+    // First-launch policy for the interactive window. The baseline M4 16 GB /
+    // 24 GB working-set tier ran quality 2 at 4.44 FPS in 1080p, far outside a
+    // 60 Hz budget, while quality 0 + MetalFX balanced (2/3, 1280x720 -> 1080p)
+    // was 40.65 FPS and quality 1 native was 22.51 FPS in the same 1080p
+    // offscreen runs. Low-memory or non-Max/Ultra GPUs therefore start fluid
+    // with a fixed 2/3 scale (not dynamic scaling, whose first slow frames can
+    // oscillate the render size and rebuild targets); large unified-memory
+    // Max/Ultra GPUs start at quality 1 native. A saved choice always wins:
+    // this function is only consulted when no valid preference exists.
+    static func adaptiveDefault(workingSetBytes: UInt64, deviceName: String, metalFX: Bool) -> Self {
+        let highMemory = workingSetBytes >= (24 << 30)
+        let premium = deviceName.contains("Max") || deviceName.contains("Ultra")
+        var options = Self()
+        options.dynamicScale = false
+        if highMemory && premium {
+            options.quality = 1
+            options.renderScale = 1
+        } else {
+            options.quality = 0
+            options.renderScale = metalFX ? 2.0 / 3.0 : 1
+        }
+        return options
     }
     func save(_ store:UserDefaults = .standard){
         if valid,let data=try? JSONEncoder().encode(self) {store.set(data,forKey:Self.key)}
@@ -190,6 +218,11 @@ final class Player {
     private var instantExposure=true
     private var historyLength:UInt32=0
     private var lastJitter=SIMD2<Float>.zero
+    private var lastCameraPosition:Vec3?
+    private var lastCameraFov:Float?
+    private var lastCameraAspect:Float?
+    private var lastCameraYaw:Float?
+    private var lastCameraPitch:Float?
     private var nextWake=0
     private var nextFlash:Float=11
     private var lastFlash:Float = -10
@@ -226,7 +259,17 @@ final class Player {
                                  motion:settings.motion,inertia:settings.inertia)
         state.baseFov=mixed.fov
         input.pan=0;input.tilt=0
-        if state.events & 64 != 0 { disturb(state.position.x,state.position.z) }
+        if state.events & 64 != 0 {
+            // Footfall wakes follow the footstep event (emitted after contact),
+            // so a splash never precedes the foot landing. Power scales with
+            // surface wetness and stride pace and fades in dry interiors;
+            // static players emit no events, so nothing retriggers at rest.
+            let pace=min(1.6,max(0.35,state.pace))
+            let wet=max(0.05,min(1,wetness))
+            let shelter=max(0,min(1,state.air.y))
+            let power=0.055+(0.185-0.055)*wet*(1-0.72*shelter)*(0.72+0.28*pace)
+            disturb(state.position.x,state.position.z,power)
+        }
         if !settings.lightning {nextFlash=11}
         else if elapsed>0 {
             nextFlash-=elapsed*settings.lightningRate
@@ -289,6 +332,25 @@ final class Player {
         let jitter=tripod ? SIMD2<Float>(halton(2),halton(3)):.zero
         data.optics=Vec4(adaptation,mixed.exposure,0,tripod ? 1:0)
         let lens=camera
+        // History invalidation is tied to the projection, not only to explicit
+        // `changed` flags. A teleport, aspect change, sudden FOV/zoom jump or
+        // very large turn starts a fresh history; smooth movement, walking and
+        // continuous zooming keep reprojecting from the previous view-projection
+        // (the shader also shifts by the jitter delta). Door movement is left to
+        // the temporal pass, which already rejects only the moving door region.
+        let aspect=Float(w)/Float(h)
+        let fov=lens.fov
+        var projectionCut=false
+        if let op=lastCameraPosition,let of=lastCameraFov,let oa=lastCameraAspect,
+           let oy=lastCameraYaw,let ot=lastCameraPitch {
+            let moved=length(lens.position-op)
+            projectionCut = moved>1.5 || abs(aspect-oa)>0.003
+                || abs(fov-of)>max(0.10,of*0.12)
+                || abs(lens.yaw-oy)>0.7 || abs(lens.pitch-ot)>0.5
+        }
+        lastCameraPosition=lens.position;lastCameraFov=fov;lastCameraAspect=aspect
+        lastCameraYaw=lens.yaw;lastCameraPitch=lens.pitch
+        let validHistory=history && !changed && !projectionCut
         data.viewProj=lens.matrix(w,h,jitter)
         data.invViewProj=data.viewProj.inverse
         data.prevViewProj=previous
@@ -300,7 +362,7 @@ final class Player {
         let daylight=mixed.daylight*sky.w*(0.987+0.049*sin(front)+0.032*sin(2.16*front+0.27))
         data.climate=Vec4(mixed.rain*(cover ? 0.95:1),mixed.wind,daylight,mixed.lamplight*(cover ? 1.30:1))
         data.air=state.air
-        data.lens=Vec4(mixed.exposure*adaptation*(cover ? 1.065:1),Float(settings.quality),history && !changed ? 1:0,travel)
+        data.lens=Vec4(mixed.exposure*adaptation*(cover ? 1.065:1),Float(settings.quality),validHistory ? 1:0,travel)
         data.door=Vec4(state.entry.x,state.entry.y,drift.x,drift.y)
         data.environment=Vec4(mixed.clouds,mixed.swell,mixed.mist,mixed.hour)
         data.skyTint=Vec4(sky.x,sky.y,sky.z,min(1,state.air.x*3))
@@ -308,7 +370,7 @@ final class Player {
         let swell:Float=0.49+0.31*sin(phase*0.61)+0.20*cos(phase*1.71+2.1)
         let pulse:Float=0.14+0.73*swell+0.136*sin(phase*3.05)
         data.weather=Vec4(mixed.direction.x,mixed.direction.y,wetness,pulse)
-        if changed || !history { historyLength=0 }
+        if !validHistory { historyLength=0 }
         let shift = (lastJitter - jitter) * SIMD2<Float>(1,-1)
         let packed = UInt32(Float16(shift.x).bitPattern) | UInt32(Float16(shift.y).bitPattern)<<16
         data.stats=UVec(UInt32(truncatingIfNeeded:n),UInt32(lightCount),historyLength,packed)

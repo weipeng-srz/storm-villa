@@ -3,7 +3,7 @@
 # manifest so a developer rendering cannot be mistaken for a release test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$PWD/mac/Build/岬雨.app"
+app="$(bash mac/Tools/app-path.sh --require)"
 export CAPE_RESOURCES="$app/Contents/Resources"
 verify_release(){
   codesign --verify --deep --strict "$app"
@@ -21,7 +21,7 @@ out="mac/Proof/$id/$label"
 mkdir "$out"
 printf 'Testing %s in %s\n' "$id" "$out"
 compiler=(swiftc -target arm64-apple-macos14.0 -module-cache-path "$PWD/.mac-build/modules" -swift-version 5 -O)
-actors=(mac/Sources/{World,AssetCatalog,Forest,ForestPanels,ForestStill,Rest,Navigation,Player}.swift)
+actors=(mac/Sources/{World,AssetCatalog,AssetValidation,Forest,ForestPanels,ForestStill,Rest,Navigation,Player}.swift)
 compile_check(){
   local tool="$1"
   shift

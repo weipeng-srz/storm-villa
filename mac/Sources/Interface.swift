@@ -154,7 +154,7 @@ final class Overlay:NSView {
             button(settings.muted ? "打开环境声":"静音",.init(x:x+24+cw*2,y:y+height-55,width:cw-8,height:36),83)
         }else if mode==7 {
             let lines=[("W A S D   /   方向键","移动，按住 Shift 加快脚步"),("移动鼠标   /   滚轮","环顾与变焦，Esc 释放鼠标"),
-              ("1 – 9   /   Q  E","直达地点或切换到相邻地点"),("X   /   I","切换超分模式、显示帧率与分辨率"),
+              ("1 – 9   /   Q  E","直达地点或切换到相邻地点"),("X   /   I","切换超分模式、显示实际呈现帧率与分辨率"),
               ("单击水面   /   Z","激起涟漪、就近坐下或起身"),("B   /   M","切换步行起伏与环境声"),
               ("T   /   R   /   G","自动漫步、回露台、去健身房"),("F   /   H","切换全屏、隐藏或恢复提示"),
               ("P   /   V","拍摄当前视角、导出竖屏壁纸"),("空格   /   Tab","暂停风雨与海浪、打开菜单")]
@@ -213,6 +213,7 @@ final class Overlay:NSView {
                 group(["流畅","高画质","极致光追","摄影"],0.47,210,settings.quality)
                 rule("显示分辨率",1.65)
                 group(GameOptions.resolutionNames,2.13,240,settings.resolution)
+                label("首次启动按设备自动选择默认档；重置设置恢复默认。",x+36,y+82+step*0.47+37,11,.mist)
                 rule("渲染比例",3.3)
                 if metalFX {
                     let option=settings.dynamicScale ? 3:settings.renderScale>0.9 ? 0:settings.renderScale>0.70 ? 1:2
