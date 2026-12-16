@@ -241,6 +241,11 @@ final class Player {
     private var nextWake=0
     private var nextFlash:Float=11
     private var lastFlash:Float = -10
+    // 100: the event's cloud-source range/energy in metres. Sound.Listener
+    // derives its strike from the same breakDirection*range and the same
+    // sqrt(760/max(470,m)) energy, so picture and thunder share one event.
+    private(set) var flashRange:Float=880
+    private(set) var flashEnergy:Float=1
     init(at url:URL) throws {
         simulation=try Navigation(at:url)
         advance(0)
@@ -318,12 +323,18 @@ final class Player {
                 lastFlash=time
                 flashIndex+=1
                 nextFlash=17+26*abs(sin(Float(flashIndex)*91.713))
+                // 100: one event carries position (breakDirection*range) and
+                // energy. Matches Sound.Listener's strike formula exactly:
+                // range = 880+239*sin(.757*t)+61*cos(1.761*t), energy =
+                // sqrt(760/max(470,range)). Closer strikes flash brighter.
+                flashRange=880+239*sin(0.757*time)+61*cos(1.761*time)
+                flashEnergy=sqrt(760/max(470,flashRange))
                 state.events |= 128
             }
         }
         let age=time-lastFlash
         if age>=0 && age<2 {
-            state.air.x=0.33*exp(-age*6)+0.127*exp(-abs(age-0.26)*15)
+            state.air.x=flashEnergy*(0.33*exp(-age*6)+0.127*exp(-abs(age-0.26)*15))
         }
         let target=min(1,max(0,mixed.rain))
         let sun=mixed.sky.w*mixed.daylight
@@ -345,6 +356,7 @@ final class Player {
         shot.wetness=wetness
         shot.cover=wallpaper
         shot.time=time;shot.travel=travel;shot.wakeClock=wakeClock;shot.wakes=wakes
+        shot.flashRange=flashRange;shot.flashEnergy=flashEnergy
         if wallpaper {
             shot.action("snap",0);shot.advance(0)
             shot.state.air.x=state.air.x
@@ -359,6 +371,7 @@ final class Player {
         mixed=settings;time=t;travel=t*settings.wind*2.45;drift=travel*mixed.direction
         wakeClock=max(wakeClock,t)
         nextFlash=11;lastFlash = -10;flashIndex=0
+        flashRange=880;flashEnergy=1
         wetness=min(1,max(0,settings.rain));instantExposure=true;changed=true
     }
     func frame(width w:Int,height h:Int, count n:Int, previous:Mat4,history:Bool,dt:Float,lightCount:Int,tripod:Bool=false)->FrameData{
@@ -373,12 +386,14 @@ final class Player {
         // A live camera stays on fixed pixel centres, even on its first frame.
         let jit=(tripod || temporalSampling) ? SIMD2<Float>(halton(2),halton(3)):.zero
         jitter=jit
-        // optics.x is the real-time wake clock consumed by Water/Rain for wake
-        // ageing (paused clicks and footfalls still expand); optics.y is unused
-        // by shaders (exposure enters via lens.x), z is direct-cache reuse and
-        // w is the fixed-tripod/photo mode. `data.optics` never fed adaptation
-        // to the GPU, so this does not change live exposure.
-        data.optics=Vec4(wakeClock,mixed.exposure,0,tripod ? 1:0)
+        // optics.x = real-time wake clock consumed by Water/Rain for wake
+        // ageing (paused clicks and footfalls still expand); optics.y = 100
+        // flash range in metres while a flash is lighting the scene (0 when
+        // idle, so stills/tools and non-flash live frames stay bit-identical);
+        // z = direct-cache reuse; w = fixed-tripod/photo mode. Exposure enters
+        // via lens.x and never fed adaptation from here.
+        let flashActive = !tripod && state.air.x > 0.0002
+        data.optics=Vec4(wakeClock,flashActive ? flashRange : 0,0,tripod ? 1:0)
         let lens=camera
         // History invalidation is tied to the projection, not only to explicit
         // `changed` flags. A teleport, aspect change, sudden FOV/zoom jump or

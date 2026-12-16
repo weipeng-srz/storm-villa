@@ -125,6 +125,34 @@ import simd
             route.insert(game.state.place)
         }
         guard route == Set(0...5) && !game.state.touring else { throw Failure("Tour incomplete " + String(describing: route)) }
+        // 100: one lightning event feeds picture and thunder. The range/energy
+        // must match Sound.Listener's strike formula; the frame exposes the
+        // event range only while the flash is active, and photo/tripod frames
+        // keep optics.y == 0 so stills stay bit-identical.
+        game.settings.lightning = true
+        game.settings.lightningRate = 1
+        game.action("snap", 0)
+        game.advance(0)
+        var flashSeen = false
+        for _ in 0..<1500 {
+            game.advance(1 / 60)
+            if game.state.events & 128 != 0 { flashSeen = true; break }
+        }
+        guard flashSeen else { throw Failure("No lightning event") }
+        let eventRange = game.flashRange, eventEnergy = game.flashEnergy
+        let soundRange = 880 + 239 * sin(0.757 * game.time) + 61 * cos(1.761 * game.time)
+        let soundEnergy = sqrt(760 / max(470, eventRange))
+        guard abs(eventRange - soundRange) < 0.5 && abs(eventEnergy - soundEnergy) < 0.0001 &&
+              eventRange > 470 && eventRange < 1180 else { throw Failure("100 event range/energy") }
+        let flashAir = eventEnergy * (0.33 + 0.127 * exp(-0.26 * 15))
+        guard abs(game.state.air.x - flashAir) < 0.002 else { throw Failure("100 flash energy scaling") }
+        let liveFlash = game.frame(width: 1920, height: 1080, count: 0, previous: I4, history: false, dt: 0, lightCount: 0)
+        let photoFlash = game.frame(width: 1920, height: 1080, count: 0, previous: I4, history: false, dt: 0, lightCount: 0, tripod: true)
+        guard liveFlash.optics.y == eventRange && photoFlash.optics.y == 0 else { throw Failure("100 flash range in frame") }
+        for _ in 0..<180 { game.advance(1 / 60) }
+        let liveQuiet = game.frame(width: 1920, height: 1080, count: 0, previous: I4, history: false, dt: 0, lightCount: 0)
+        guard game.state.air.x < 0.0002 && liveQuiet.optics.y == 0 else { throw Failure("100 flash off after decay") }
+        print("100 flash range/energy/picture link verified")
         print(locations.count, "positions (0..<\(expectedPlaces)), wet film, exposure, both photo lenses, fixed live samples and the 82s route verified")
     }
 }

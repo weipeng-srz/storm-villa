@@ -26,7 +26,7 @@ struct Frame {
     float4 door;      // terrace, main entrance, integrated XZ wind drift
     float4 weather;   // unit wind XZ, retained surface wetness, gust at the estate
     uint4 stats;      // frame, lightCount, history age, history pixel offset (half2)
-    float4 optics;    // wake clock (real time), exposure gain (unused), direct reuse, fixed-tripod mode
+    float4 optics;    // wake clock (real time), 100 flash range (0=no flash; tools/photo=0), direct reuse, fixed-tripod mode
     float4 environment; // cloud cover, swell energy, sea mist, solar hour
     float4 skyTint;     // spectral daylight balance, flash pulse
     float4 wakes[12]; // x,z,t,amplitude
@@ -237,6 +237,23 @@ inline float noise2(float2 p){
     float2 a=floor(p),f=fract(p); f=f*f*(3.f-2.f*f);
     return mix(mix(hash21(a),hash21(a+float2(1,0)),f.x),
                mix(hash21(a+float2(0,1)),hash21(a+1.f),f.x),f.y);
+}
+// 100: one lightning event shared by picture and thunder. Player stores the
+// event range (metres) in optics.y; Sound.Listener uses breakDirection*range
+// for the strike, the delay and the energy, so cloud core, lit faces, pool
+// reflection and thunder all come from the same event. optics.y==0 keeps the
+// old world-locked path exactly (offline captures, photo/tripod frames).
+inline float3 flashSource(constant Frame &f) {
+    return breakDirection*max(0.f,f.optics.y);
+}
+// Directional weight for surfaces lit by the flash: faces toward the sea
+// source catch more, the lee side less (mean 1.0 over orientations; range
+// .667..1.333), so the existing uniform flash calibration is preserved on
+// average. No flash (optics.y==0) returns exactly 1.
+inline float flashFacing(float3 p,float3 n,constant Frame &f) {
+    if(f.optics.y<=0.f)return 1.f;
+    float3 L=normalize(flashSource(f)-p);
+    return .6667f+.6667f*saturate(dot(n,L)*.5f+.5f);
 }
 inline float3 reconstruct(float2 uv,float depth,float4x4 inverse){
     float4 h=inverse*float4(uv*float2(2,-2)+float2(-1,1),depth,1);

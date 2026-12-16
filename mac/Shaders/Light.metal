@@ -48,7 +48,10 @@ inline float3 irradiance(float3 p,float3 n,float inside,constant Frame &f){
     float3 opening=p.z< -11.35f?float3(0,0,1):
         p.z>18.6f&&p.x<12.56f?float3(0,0,-1):float3(-1,0,0);
     interior+=window*(.015f+.045f*saturate(dot(n,opening)))*float3(.41f,.752f,1.13f)*f.climate.z*f.skyTint.rgb;
-    return mix(outside,interior,inside)+f.air.x*coldSun*(.86f-.48f*inside);
+    // 100: the flash comes from the sea break (breakDirection*range); faces
+    // toward it catch more, the lee side less. No flash keeps the uniform
+    // factor exactly (flashFacing returns 1 when optics.y==0).
+    return mix(outside,interior,inside)+f.air.x*coldSun*(.86f-.48f*inside)*flashFacing(p,n,f);
 }
 inline float visibility(instance_acceleration_structure tree,float3 p,float3 d,float maxd){
     ray r;r.origin=p;r.direction=d;r.min_distance=.002f;r.max_distance=max(.003f,maxd);

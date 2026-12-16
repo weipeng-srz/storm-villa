@@ -67,7 +67,15 @@ inline float skyBreakPower(constant Frame &f) {
 
 // Angular source shared by cloud transmission and the ocean's reflection.
 inline float stormCore(float3 d,constant Frame &f) {
+    // 100: during a flash the cloud core sits at the event's source position
+    // (breakDirection*optics.y, the same strike Sound uses); without a flash
+    // (optics.y==0) keep the old world-locked cell exactly.
     float3 cell=normalize(breakDirection+float3(.296f,.144f,-.311f));
+    if(f.optics.y>0.f){
+        float range=max(470.f,f.optics.y);
+        float3 src=breakDirection*range+float3(.296f,.144f,-.311f)*(range/880.f);
+        cell=normalize(src-f.eye.xyz);
+    }
     return powr(saturate(dot(d,cell)),13.f)*(.71f+.39f*f.skyTint.w);
 }
 
