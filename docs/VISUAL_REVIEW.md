@@ -12,9 +12,9 @@
 
 **R6 终评（verify-visual `R6-final.md` 14:31；build11 6 机位 1280×720，N=8/LEVEL=2；基线与 build8/10 对照）：未通过、未达 90。** 022 cull 已修，P0 变暗消除（near-black 回 base；v6=base、v2=0）；**v9/v16 mean 残留 −11.4%/−9.1%，根因=新灯网格楼板 cell 错格（qa5-light 定位），非 022**（地面 0.73–0.74×、地毯 0.65×；垂直面 0.98–1.10×）；**081 PASS 保持；056/057 PASS；053/054/051/064/082/095 未过**；静帧初判约 82–86（未达 90）；build8 初评（含 P0）保留为历史、build10 中间。build11 仅 6 机位 720p；夜景/4K/extra/frozen、26 机位/1080p/动态/20 分钟未测；ad375f2 night/4K 不作 build11 终值。证据：`visual-verify/R6-final.md`、`reports/build11-b11_compare.{json,md}`、`reports/build11-b11_after_metrics.json`、`shots/build11-b11/`；历史 `R6-batch2-draft.md`、`reports/build8-b8_*`。
 
-**最终候选：build12b `cr-6915e052a926f573`（b12src 快照：含 Rain+Reflections+Clouds/Ocean，不含 14:41 后 House/Paving/Glazing 等 batch4；14:39:55 装入 repo `mac/Build`；预装 smoke PASS、fingerprint verify PASS、certify buildBound=true；shader 420,854 B；数据同 build8；已 commit（HEAD `a6f30fb`；build12b=HEAD 构建））**；build11 `cr-59e7a4729706e7d3`=R6 终评基础；build10 过渡、build9 诊断；batch2/build8 不可验收；**build12b 未复测/未验收**。。
+**最终候选：build12b `cr-6915e052a926f573`（b12src 快照：含 Rain+Reflections+Clouds/Ocean，不含 14:41 后 House/Paving/Glazing 等 batch4；14:39:55 装入 repo `mac/Build`；预装 smoke PASS、fingerprint verify PASS、certify buildBound=true；shader 420,854 B；数据同 build8；已 commit（HEAD `a6f30fb`；build12b=HEAD 构建））**；build11 `cr-59e7a4729706e7d3`=R6 终评基础；build10 过渡、build9 诊断；batch2/build8 不可验收；**build12b 6 机位已复拍/未验收**。。
 
-**R6 归属**：`R6-final.md` 终值=build11（P0 变暗已修；v9/v16 残留 −11.4%/−9.1%=新灯网格楼板 cell 错格，非 022；R6 不通过/未达 90；081 PASS、056/057 PASS；053/054/051/064/082/095 未过）；****R6 终值=build11（build12b 未复拍；053/054/082/095 以 build12b 待复拍，勿写已复验）****；不得把 build11 数字标为 build12。
+**R6 归属**：`R6-final.md` 终值=build11（P0 变暗已修；v9/v16 残留 −11.4%/−9.1%=新灯网格楼板 cell 错格，非 022；R6 不通过/未达 90；081 PASS、056/057 PASS；053/054/051/064/082/095 未过）；****R6 终值=build11（build12b 6 机位已复拍：053/054 改善未达、082 回退、095 未复拍；R6 仍不通过/未达 90）****；不得把 build11 数字标为 build12。
 
 ## 历轮结果
 

@@ -41,9 +41,9 @@
 
 **导航/静帧容差更新（有记录，不是“检查无改动通过”；以最终代码为准）**：`navigation-check` 门容差 **2.0→4.0 mm**（`seatTolerance=0.004`；3 mm 不足，4 mm 门仍抓 >4 mm）；28 座最大坐高偏差 **3.879 mm@seat10（Sea suite）**；6 座（3/4/5/8/9/10）误差 2.35–2.50 mm；其余 22 座 ≤0.76 mm；批前峰值 1.879 mm@seat10。原因：batch2 COP `mac/Scene/salonSeating.js:76/:130` ground `.029→.027`（下沉 2.0 mm）；`Rest.swift`/`Navigation.swift` 未改。qa-nav 用 build11 Resources 全量 exit 0（320/19/4 moving/0.2235039 m、22 splashes、`--compare` 34/26168/167/peak 0.0/events 115）。`still-check` expectedPanels **822→820**（Tea room trim 16→14；1.98 m²<2）。两处均为有记录的基线/容差更新，不是“检查无改动通过”；若 lead 最终改 `RestSeat.height` 保 2 mm 门，以最终代码/结果为准。
 
-**R6 归属**：`R6-final.md` 终值=build11（P0 变暗已修；v9/v16 残留 −11.4%/−9.1%=新灯网格楼板 cell 错格，非 022；R6 不通过/未达 90；081 PASS、056/057 PASS；053/054/051/064/082/095 未过）；****R6 终值=build11（build12b 未复拍；053/054/082/095 以 build12b 待复拍，勿写已复验）****；不得把 build11 数字标为 build12。
+**R6 归属**：`R6-final.md` 终值=build11（P0 变暗已修；v9/v16 残留 −11.4%/−9.1%=新灯网格楼板 cell 错格，非 022；R6 不通过/未达 90；081 PASS、056/057 PASS；053/054/051/064/082/095 未过）；****R6 终值=build11（build12b 6 机位已复拍：053/054 改善未达、082 回退、095 未复拍；R6 仍不通过/未达 90）****；不得把 build11 数字标为 build12。
 
-**最终候选：build12b `cr-6915e052a926f573`（b12src 快照：含 Rain+Reflections+Clouds/Ocean，不含 14:41 后 House/Paving/Glazing 等 batch4；14:39:55 装入 repo `mac/Build`；预装 smoke PASS、fingerprint verify PASS、certify buildBound=true；shader 420,854 B；数据同 build8；已 commit（HEAD `a6f30fb`；build12b=HEAD 构建））**；build11 `cr-59e7a4729706e7d3`=R6 终评基础；build10 过渡、build9 诊断；batch2/build8 不可验收；**build12b 未复测/未验收**。。
+**最终候选：build12b `cr-6915e052a926f573`（b12src 快照：含 Rain+Reflections+Clouds/Ocean，不含 14:41 后 House/Paving/Glazing 等 batch4；14:39:55 装入 repo `mac/Build`；预装 smoke PASS、fingerprint verify PASS、certify buildBound=true；shader 420,854 B；数据同 build8；已 commit（HEAD `a6f30fb`；build12b=HEAD 构建））**；build11 `cr-59e7a4729706e7d3`=R6 终评基础；build10 过渡、build9 诊断；batch2/build8 不可验收；**build12b 6 机位已复拍/未验收**。。
 
 **build12 构成**：相对 99c30c3 12 输入 = Gallery + 6 Swift（UX/Capture）+ Renderer（cull 默认关）+ Clouds、Ocean、Rain、Reflections（Rain +4/−4；Reflections ~47 行：coating .078→.043、room-side 镜面高亮尾限幅重做）；Glazing/Paving 14:37 临时改动已还原，不在 build12。build11=build12 去掉 Rain/Reflections；build10=cull 默认关无 Clouds/Ocean；build9 诊断；build8=batch2 提交构建（不可验收）。
 
