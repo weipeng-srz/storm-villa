@@ -1,0 +1,172 @@
+48000 Hz native sound setup (ms) 50
+Scene         RMS      Peak     L-R   Treble  Stereo   MaxΔ
+terrace        -37.2    -22.5     1.8     -9.3    0.72   0.028
+cliff          -45.8    -28.3     6.8    -13.6    0.96   0.007
+turned         -43.7    -28.1    -6.6    -11.3    0.97   0.009
+pool           -30.8    -16.6    -0.4    -11.4    0.92   0.045
+courtClosed    -50.6    -35.9     3.0    -20.4    0.79   0.002
+courtOpen      -39.7    -24.8    -0.4    -10.5    0.74   0.025
+master         -48.4    -30.8     0.8    -20.0    0.85   0.004
+orchids        -37.1    -21.4    -0.3     -9.1    0.74   0.033
+orchidsDry     -47.1    -32.0    -6.1    -11.4    0.96   0.007
+dryTerrace     -48.1    -31.5     4.1    -13.5    0.93   0.006
+stone          -38.0    -20.0     1.5    -13.0    0.93   0.024
+Output one-pole: 7178 Hz (-3 dB), stone treble -12.96 dB at 48000 Hz
+glassDoors     -41.5    -23.3    -0.5    -12.7    0.97   0.016
+gym            -51.8    -36.1     0.2    -21.3    0.87   0.002
+gymWest        -48.4    -31.7     2.2    -19.3    0.85   0.004
+gymWestTurn    -47.3    -32.8    -2.1    -19.2    0.87   0.004
+gymSouth       -46.2    -31.7     1.8    -19.5    0.88   0.005
+gymSouthTurn   -45.4    -28.1    -1.9    -19.4    0.88   0.005
+limestone      -43.7    -22.1    -0.2    -19.8    0.98   0.011
+rubber         -44.5    -25.2     0.3    -26.7    0.98   0.004
+windowStrip    -43.9    -22.0    -0.2    -18.9    0.98   0.012
+wind           -39.2    -23.6     6.0    -13.6    0.98   0.015
+windTurn       -39.7    -25.2    -5.6    -14.3    0.99   0.011
+storm          -22.4     -6.2     1.9    -12.8    0.89   0.128
+mute          -180.0   -180.0  -180.0   -180.0    0.00   0.000
+resume         -36.7    -22.0     1.6     -9.2    0.75   0.032
+walkOutside    -36.0    -17.1     0.3    -10.2    0.79   0.040
+beforeStop     -27.4    -13.6     1.9     -9.5    0.76   0.068
+afterStop      -66.5    -51.0    -2.0    -26.8    0.69   0.000
+deckClosed     -47.4    -31.4     1.1    -20.1    0.84   0.004
+deckHalf       -44.2    -28.0     2.3    -13.8    0.73   0.009
+deckOpen       -41.2    -25.2     2.2    -11.2    0.68   0.017
+underEave      -40.8    -25.3     2.7    -12.4    0.84   0.015
+still10s       -36.4    -19.7     1.8     -9.4    0.74   0.040
+turnStep       -38.2    -21.3    -0.5     -9.4    0.72   0.030
+returnInside   -37.4    -19.8     0.8    -11.8    0.84   0.028
+walk56s        -36.7    -16.1     1.5    -10.1    0.78   0.039
+All frames peak -6.18 dBFS, largest step 0.1277
+Rendered 267.71666666666664 seconds in 0.8846490383148193 seconds
+44100 Hz native sound setup (ms) 23
+Scene         RMS      Peak     L-R   Treble  Stereo   MaxΔ
+terrace        -37.2    -22.6     1.8     -8.7    0.72   0.026
+cliff          -45.8    -28.4     6.8    -13.1    0.96   0.008
+turned         -43.7    -28.1    -6.6    -10.8    0.97   0.010
+pool           -30.8    -16.7    -0.4    -10.8    0.92   0.049
+courtClosed    -50.6    -35.9     3.0    -19.7    0.79   0.002
+courtOpen      -39.7    -24.6    -0.4     -9.9    0.74   0.028
+master         -48.4    -30.8     0.8    -19.2    0.85   0.004
+orchids        -37.1    -21.3    -0.3     -8.5    0.74   0.036
+orchidsDry     -47.1    -32.0    -6.1    -10.9    0.96   0.007
+dryTerrace     -48.1    -31.5     4.1    -13.0    0.93   0.007
+stone          -38.0    -20.0     1.5    -12.4    0.93   0.027
+Output one-pole: 7178 Hz (-3 dB), stone treble -12.40 dB at 44100 Hz
+glassDoors     -41.5    -23.3    -0.5    -12.1    0.97   0.018
+gym            -51.8    -36.1     0.2    -20.6    0.87   0.003
+gymWest        -48.4    -31.7     2.2    -18.6    0.85   0.004
+gymWestTurn    -47.3    -32.9    -2.1    -18.5    0.87   0.005
+gymSouth       -46.2    -31.7     1.8    -18.8    0.88   0.006
+gymSouthTurn   -45.4    -28.1    -1.9    -18.7    0.88   0.005
+limestone      -43.7    -22.1    -0.2    -19.1    0.98   0.012
+rubber         -44.5    -25.2     0.3    -25.9    0.98   0.004
+windowStrip    -43.9    -22.1    -0.2    -18.2    0.98   0.013
+wind           -39.2    -23.6     6.0    -13.1    0.98   0.016
+windTurn       -39.7    -25.2    -5.6    -13.7    0.99   0.012
+storm          -22.4     -6.2     1.9    -12.2    0.89   0.142
+mute          -180.0   -180.0  -180.0   -180.0    0.00   0.000
+resume         -36.7    -22.3     1.6     -8.6    0.75   0.034
+walkOutside    -36.0    -17.2     0.3     -9.6    0.79   0.047
+beforeStop     -27.4    -13.6     1.9     -8.9    0.76   0.072
+afterStop      -66.5    -51.0    -2.0    -26.1    0.69   0.000
+deckClosed     -47.4    -31.4     1.1    -19.4    0.84   0.004
+deckHalf       -44.2    -28.0     2.3    -13.1    0.73   0.010
+deckOpen       -41.2    -25.2     2.2    -10.5    0.68   0.018
+underEave      -40.8    -25.2     2.7    -11.7    0.84   0.016
+still10s       -36.4    -19.7     1.8     -8.8    0.74   0.047
+turnStep       -38.2    -21.3    -0.5     -8.8    0.72   0.030
+returnInside   -37.4    -19.8     0.8    -11.2    0.84   0.029
+walk56s        -36.7    -16.1     1.5     -9.5    0.78   0.043
+All frames peak -6.21 dBFS, largest step 0.1419
+Rendered 267.71666666666664 seconds in 0.9093749523162842 seconds
+44100 Hz mixer, heading 0.00  RMS -45.5  L-R 6.0
+44100 Hz mixer, heading 3.14  RMS -47.0  L-R -4.4
+96000 Hz native sound setup (ms) 23
+Scene         RMS      Peak     L-R   Treble  Stereo   MaxΔ
+terrace        -37.2    -22.6     1.8    -15.1    0.72   0.014
+cliff          -45.8    -28.3     6.8    -19.5    0.96   0.004
+turned         -43.7    -28.1    -6.6    -17.2    0.97   0.005
+pool           -30.8    -16.5    -0.4    -17.3    0.92   0.023
+courtClosed    -50.6    -35.9     3.0    -26.4    0.79   0.001
+courtOpen      -39.7    -24.6    -0.4    -16.4    0.74   0.013
+master         -48.4    -30.8     0.8    -25.9    0.85   0.002
+orchids        -37.1    -21.3    -0.3    -15.0    0.74   0.017
+orchidsDry     -47.1    -31.9    -6.1    -17.2    0.96   0.004
+dryTerrace     -48.1    -31.5     4.1    -19.4    0.93   0.003
+stone          -38.0    -20.0     1.5    -18.8    0.93   0.012
+Output one-pole: 7178 Hz (-3 dB), stone treble -18.78 dB at 96000 Hz
+glassDoors     -41.5    -23.3    -0.5    -18.6    0.97   0.009
+gym            -51.8    -36.1     0.2    -27.2    0.87   0.001
+gymWest        -48.4    -31.7     2.2    -25.3    0.85   0.002
+gymWestTurn    -47.3    -32.9    -2.1    -25.2    0.87   0.002
+gymSouth       -46.2    -31.7     1.8    -25.4    0.88   0.003
+gymSouthTurn   -45.4    -28.1    -1.9    -25.4    0.88   0.003
+limestone      -43.7    -22.1    -0.2    -25.7    0.98   0.006
+rubber         -44.5    -25.2     0.3    -32.7    0.98   0.002
+windowStrip    -43.9    -22.0    -0.2    -24.8    0.98   0.006
+wind           -39.2    -23.6     6.0    -19.5    0.98   0.008
+windTurn       -39.7    -25.2    -5.6    -20.2    0.99   0.006
+storm          -22.4     -6.2     1.9    -18.7    0.89   0.066
+mute          -180.0   -180.0  -180.0   -180.0    0.00   0.000
+resume         -36.7    -22.0     1.6    -15.0    0.75   0.016
+walkOutside    -36.0    -17.1     0.3    -16.1    0.79   0.022
+beforeStop     -27.4    -13.6     1.9    -15.3    0.76   0.036
+afterStop      -66.5    -51.0    -2.0    -32.8    0.69   0.000
+deckClosed     -47.4    -31.4     1.1    -26.1    0.84   0.002
+deckHalf       -44.2    -28.0     2.3    -19.7    0.73   0.004
+deckOpen       -41.2    -25.2     2.2    -17.1    0.68   0.008
+underEave      -40.8    -25.2     2.7    -18.2    0.84   0.008
+still10s       -36.4    -19.6     1.8    -15.3    0.74   0.022
+turnStep       -38.2    -21.3    -0.5    -15.2    0.72   0.016
+returnInside   -37.4    -19.8     0.8    -17.7    0.84   0.015
+walk56s        -36.7    -16.0     1.5    -15.9    0.78   0.021
+All frames peak -6.18 dBFS, largest step 0.0657
+Rendered 267.71666666666664 seconds in 1.0431220531463623 seconds
+96000 Hz mixer, heading 0.00  RMS -45.5  L-R 6.0
+96000 Hz mixer, heading 3.14  RMS -47.0  L-R -4.4
+Faders off RMS -180.00 dBFS, L-R -180.00 dB, peak -180.00 dBFS
+Rain RMS -38.87 dBFS, L-R 0.48 dB, peak -22.22 dBFS
+Rain indoors RMS -50.75 dBFS, L-R -0.07 dB, peak -31.89 dBFS
+Rain half RMS -44.89 dBFS, L-R 0.48 dB, peak -28.24 dBFS
+Calm surf RMS -55.67 dBFS, L-R 5.72 dB, peak -36.50 dBFS
+Heavy surf RMS -43.27 dBFS, L-R 6.14 dB, peak -27.74 dBFS
+Indoor surf RMS -59.66 dBFS, L-R 6.11 dB, peak -44.21 dBFS
+Wind from west RMS -46.46 dBFS, L-R 5.99 dB, peak -31.62 dBFS
+Wind from east RMS -46.18 dBFS, L-R -5.86 dB, peak -31.41 dBFS
+Windward pane RMS -48.02 dBFS, L-R 1.94 dB, peak -30.74 dBFS
+Leeward pane RMS -49.69 dBFS, L-R 0.57 dB, peak -33.95 dBFS
+Room tone RMS -71.31 dBFS, L-R 0.01 dB, peak -58.17 dBFS
+Door only RMS -54.79 dBFS, L-R -0.00 dB, peak -31.05 dBFS
+Steps only RMS -41.47 dBFS, L-R -0.01 dB, peak -21.73 dBFS
+Door on step RMS -180.00 dBFS, L-R -180.00 dB, peak -180.00 dBFS
+Step on room RMS -180.00 dBFS, L-R -180.00 dB, peak -180.00 dBFS
+Foam on step RMS -59.66 dBFS, L-R 1.22 dB, peak -31.21 dBFS
+Foam on room RMS -180.00 dBFS, L-R -180.00 dB, peak -180.00 dBFS
+Eave rain RMS -44.01 dBFS, L-R 0.48 dB, peak -25.33 dBFS
+Eave non-rain RMS -180.00 dBFS, L-R -180.00 dB, peak -180.00 dBFS
+Tiled decay RMS -90.59 dBFS, L-R -0.72 dB, peak -71.89 dBFS
+Lined decay RMS -135.77 dBFS, L-R -1.09 dB, peak -118.03 dBFS
+Thunder RMS -31.49 dBFS, L-R 3.41 dB, peak -13.96 dBFS
+Thunder turned RMS -31.31 dBFS, L-R -3.47 dB, peak -12.93 dBFS
+Faded before arrival RMS -180.00 dBFS, L-R -180.00 dB, peak -180.00 dBFS
+Thunder arrival 2.74350 s, 34.3 m differential 0.10000 s
+Player flash to thunder 3.37440 s
+Device/sample-rate recovery: failed restart reported, retry restored audio
+Master 0.5: RMS -37.53 dBFS, delta -6.02 dB (expected -6.02)
+Master 0.1: RMS -51.51 dBFS, delta -20.00 dB (expected -20.00)
+Mute mid-playback: on -31.46 dBFS, muted peak -180.00 dBFS, resumed -31.96 dBFS, max step 0.0553
+Surf 0.4 s window spread: running 1.94 dB, paused 0.21 dB
+Rain running -31.49 dBFS peak -15.19 step 0.0553; paused -38.06 dBFS peak -25.88 step 0.0181
+Pause/resume: before -31.28 dBFS, paused -38.14 dBFS, resumed -30.87 dBFS
+Auto-frozen clock vs explicit pause: max sample diff 0
+Wetness rain=0: pane -50.71 dBFS, eave -54.83 dBFS, dry peak -180.00 dBFS
+Wetness drying windows: -51.02 -135.48 -180.00
+Rain on gym west: wet -41.53 dBFS, dry -44.32 dBFS
+Callback 800 reference: 144000 samples
+Callback 128x6+32                vs 800: max sample diff 0
+Callback 511+289                 vs 800: max sample diff 0
+Callback 1,127,128,129,256,159   vs 800: max sample diff 0
+Callback 100,200,300,200         vs 800: max sample diff 0
+Framing invariance (normal and wet/frozen timelines): all callback plans identical
+Native stereo audio checks passed

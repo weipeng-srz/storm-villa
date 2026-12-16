@@ -1,0 +1,7 @@
+Gym walk 24 Hz walking 3353 frames 167 m
+Gym walk 24 Hz running 1593 frames 166 m
+Gym walk 60 Hz walking 8386 frames 167 m
+Gym walk 60 Hz running 4003 frames 167 m
+Gym walk 144 Hz walking 20122 frames 167 m
+Gym walk 144 Hz running 9601 frames 167 m
+Baked entry 156 clear probes and 4 blocked controls, 234 clear court probes
