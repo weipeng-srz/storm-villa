@@ -311,7 +311,11 @@ function leafCutoutProof(vb,ib,n,base,family){
     if(attr[a]!==attr[b]||attr[a]!==attr[c])risk[find(a)]=1
   }
   for(let i=0;i<n;i++)risk[i]=risk[find(i)]
-  for(let j=0;j<ib.length;j+=3)risk[ib[j]-base]?cut++:safe++
+  for(let j=0;j<ib.length;j+=3){
+    const ra=risk[ib[j]-base],rb=risk[ib[j+1]-base],rc=risk[ib[j+2]-base]
+    if(ra!==rb||ra!==rc)fail('leaf cutout proof: triangle crosses the safe/cut boundary')
+    if(ra)cut++;else safe++
+  }
   return {risk,safe,cut}
 }
 
