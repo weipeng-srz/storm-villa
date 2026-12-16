@@ -198,3 +198,12 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 - **015 已提交**（4 Sources；R6 diff=0；交互/边界功能待 015 专项验证）；**计数 66 已提交（build33 含）/17 部分/17 未做/0 验证；可独立生效 64**；R 118/8/2/4/31。
 - 排序：**b33 71–72 ≈ b30 视觉基准/回退 ≈ b32 71.5（A20 无效，历史）> b28 71（回退候选）> b26 70（次级回退）> b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31 历史；旧目标 84–86 仅参考。
 - 残余同 b30：051 FAIL、053 ridge 2/109+灰 14.27、054 12/558、053/054 v16 44/840px、082 PARTIAL、081 FAIL/PARTIAL（主簇 322/pool_right 329/p99 205.3）、095 4K 9.67、house 平、v9/v16 过暖；性能仅窗口3 build20、build21–33 未测。
+
+
+---
+
+## ⑮ round51 / build34 候选未采纳（20:00，历史）
+
+- 候选：build34 `cr-a25d82122be764f4`（源 `f197016`，=b33 + a01 镜像叶 winding / a07 2F 灯格 y+0.10 / a08 测试 / a11 lounge inset 18.82；4 新 tests → 122）；分支 `round51-build34` 留档，`final-apps/build34.app`/`/tmp/caperain-r2` 备查。
+- 结果：**check34 红**（`[revision] canopy count 96210 != source reference 96250`，CHECK_EXIT=1；a01 winding 使 bake cull 40 片镜像背壳/−1,071 顶点，botany 源参考为 cull 前 96250）；R6 ≈ 71–72 ≈ b33 无档位提升；按规则不采纳 → `git reset --hard be3092a`；repo app 恢复 build33；a43-19 仅备查。
+- 最终仍为 **build33 `cr-d3469b9d6b4f51b8`（HEAD `be3092a`）**；b30 视觉基准/回退；b28 71 回退、b26 70 次级；build32/b31 历史；性能仅窗口3 build20、build21–34 未测；60 FPS 未达。
