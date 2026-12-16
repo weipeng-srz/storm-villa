@@ -98,6 +98,12 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     float3 haze=float3(.098f,.17f,.249f);
     if(amount<=.001f)return float4(mix(clearSky,haze,low*saturate(.31f+.63f*mist)),0.f);
     float2 drift=f.door.zw*.001f;
+    // Every deck rides the same integrated wind travel at its own rate, so a
+    // wind turn stays continuous while the layers shear and fold independently
+    // of each other. All offsets are world-anchored; the camera never moves
+    // the cloud field.
+    float2 sway=float2(sin(f.door.zw.x*.083f+f.door.zw.y*.041f),
+                       cos(f.door.zw.y*.071f-f.door.zw.x*.047f));
     // Below the ceiling the view runs through an offshore bank. Stop the
     // ray at its back rather than stretching a horizontal slice to infinity.
     float overhead=smoothstep(.164f,.519f,d.y);
@@ -106,11 +112,9 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     float3 top=mix(eye+d*1.792f,cloudPierce(d,.285f,f.eye.xyz),overhead);
     float3 deck=mix(eye+d*3.681f,cloudPierce(d,.893f,f.eye.xyz),overhead);
     float bankDepth=length(top-bottom);
-    deck.xz-=drift*1.97f;
-    bottom.xz-=drift*3.17f;
-    // Bound the shear so the sampling interval cannot stretch without
-    // limit during a long walk. Each deck retains its own advection rate.
-    top.xz-=drift*3.17f+.013f*sin(f.door.zw*.0184f);
+    deck.xz-=drift*5.6f+.030f*sway;
+    bottom.xz-=drift*2.35f+.018f*sway.yx;
+    top.xz-=drift*3.9f-.024f*sway;
     float high=humidityAt(tex,deck*float3(.314f,.52f,.314f));
     float scales=humidityAt(tex,deck*.974f+float3(.11f,.625f,.718f));
     float3 lower=bottom*float3(.694f,1.43f,.694f);
@@ -130,7 +134,10 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     float side=dot(d.xz,float2(-breakDirection.z,breakDirection.x));
     float slope=d.y-breakDirection.y+.006f+.04f*ragged+.011f*(shoulder-.5f)+.018f*(tufts-.5f);
     float toward=smoothstep(.73f,.975f,dot(d,breakDirection));
-    float illumination=exp2(-side*side*13.4f)*toward;
+    // The opening is narrow: a broad glow washes the whole western sky to
+    // grey, so keep the soft lip close to the slit and let the sharp core
+    // carry the light.
+    float illumination=exp2(-side*side*24.f)*toward;
     float overcast=illumination*exp2(-slope*slope*664.f);
     // Ragged lower and upper lips intercept different parts of the source.
     // The narrow opening follows their overlap as the banks shear apart.
@@ -139,10 +146,13 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     float offset=side+.0021f+.005f*(scales-.5f);
     float aperture=exp2(-offset*offset*706.f)*slit*toward*storm;
     float source=skyBreakPower(f);
-    float incoming=source*(.124f*overcast+.657f*aperture);
+    float incoming=source*(.042f*overcast+.40f*aperture);
     float bright=saturate(.24f+.49f*high+.29f*scales+.48f*(amount-.87f));
-    float3 skylight=mix(float3(.101f,.185f,.275f),float3(.026f,.069f,.125f),bright);
-    skylight*=1.f-.33f*bank;
+    // Mid-tone storm cloud is a deeper blue than the old near-black base;
+    // the dense base still falls toward the dark end of the ramp.
+    float3 skylight=mix(float3(.165f,.260f,.368f),float3(.078f,.152f,.255f),bright);
+    // Cloud bases sit in their own shadow unless the gap lights them.
+    skylight*=1.f-.33f*bank-.14f*bank*(1.f-.75f*illumination);
     skylight+=float3(.705f,.871f,1.f)*incoming*(1.27f-.78f*scales);
     skylight=mix(clearSky,skylight,storm);
 
@@ -170,6 +180,11 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
         float coverage=1.f-exp2(-rho*tauStep);
         float3 interior=mix(float3(.014f,.037f,.069f),float3(.091f,.161f,.229f),silver);
         interior*=1.29f-.41f*base+.18f*(erosion-.5f);
+        // Density and light direction darken the underside of thick bases
+        // while the gap-facing tops keep their silver.
+        float shade=1.f-.34f*smoothstep(.32f,.72f,base)*(1.f-.72f*illumination)
+                       *(1.f-.35f*k);
+        interior*=shade;
         interior+=float3(.85f,.944f,1.f)*(incoming*(.097f+.873f*silver));
         scatter+=interior*(coverage*through);
         through*=1.f-coverage;
@@ -202,7 +217,13 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
         float3 scatterLight=float3(.58f,.808f,1.f)*sheet+float3(.828f,.915f,.991f)*(5.51f*silver);
         cloud+=source*storm*(ambient*vault+scatterLight*facing);
     }
-    cloud*=mix(1.f,clamp(.973f+.446f*ragged+.24f*(scud-.5f)+.41f*(veil-.5f),.65f,1.39f),storm);
+    cloud*=mix(1.f,clamp(.973f+.446f*ragged+.24f*(scud-.5f)+.41f*(veil-.5f),.78f,1.30f),storm);
+    // Thin translucent sheets drift across the opening at different depths
+    // and dim it, so the tear keeps layered edges instead of reading as a
+    // flat white cut-out.
+    float wisp=smoothstep(.38f,.56f,veil)*(1.f-smoothstep(.58f,.74f,veil));
+    float tear=smoothstep(.06f,.42f,overcast+.7f*aperture);
+    cloud=mix(cloud,cloud*.82f,wisp*tear*.32f);
     if(d.y<.368f){
         float fringe=smoothstep(.236f,.715f,.47f*high+.33f*tatters+.2f*scales);
         cloud+=float3(.955f,.964f,.989f)*aperture*source*(.093f+.209f*torn);
@@ -256,20 +277,27 @@ inline float3 capeMist(float3 colour,float3 d,float2 coast,float range,
     float gust=weatherGust(f.eye.w,q*.063f,f.weather.xy);
     // A slow bank clings to the slopes. Faster, vertically stretched rain
     // curtains cross it at a different depth in the valley.
-    float altitude=1.f-smoothstep(16.f,142.f,q.y+26.f);
+    float altitude=1.f-smoothstep(14.f,128.f,q.y+26.f);
     q.xz-=f.door.zw*1.36f;
     float3 p=q*float3(.0024f,.0041f,.0024f);
     float patch=humidityAt(tex,p);
     float3 current=p*float3(3.45f,1.15f,3.9f)+.3f;
     current.xz-=f.door.zw*.0067f;
     float strip=full?humidityAt(tex,current):patch;
-    float shaft=saturate(.67f*patch+.33f*strip-.07f+.104f*gust);
+    // A finer humidity sample breaks the fog into banks: some spurs stand
+    // clear while the next ridge sinks into the layer.
+    float local=humidityAt(tex,p*float3(1.83f,3.11f,1.83f)+float3(.37f,.61f,.19f));
+    float bank=smoothstep(.34f,.72f,.52f*patch+.28f*strip+.36f*local);
+    float shaft=saturate(.58f*patch+.42f*strip-.08f+.11f*gust);
     float height=coast.y-capeLine(coast.x)+.064f+.029f*(patch-.5f);
     float valley=exp2(-height*height*284.f)*altitude;
     float rainy=saturate(.164f+.49f*f.climate.x+.232f*f.weather.z);
-    float depth=mist*(.054f+.68f*distance*distance+.28f*valley)*(.28f+.87f*shaft);
-    float density=1.f-exp2(-depth-.36f*rainy*strip*distance);
-    float3 haze=mix(float3(.044f,.084f,.128f),float3(.099f,.162f,.223f),shaft);
+    // Fog hugs the bay (low altitude) and the ridge folds; the open slopes
+    // and far crests stay clearer so successive ridges read separately.
+    float low=altitude*altitude;
+    float depth=mist*(.024f+.50f*distance*distance+.52f*valley+.34f*bank*(.35f+.65f*low))*(.17f+.96f*shaft);
+    float density=1.f-exp2(-depth-.30f*rainy*strip*distance);
+    float3 haze=mix(float3(.040f,.076f,.118f),float3(.105f,.17f,.232f),shaft);
     // The inherited shore has bright spray in its recessed folds. Keep
     // the breaking surf outside the lee shadow of the headland.
     float hills=smoothstep(.36f,.437f,coast.x)*smoothstep(.556f,.651f,coast.y);
@@ -327,7 +355,7 @@ inline float3 horizonLight(float3 dir,constant Frame &f,thread const Horizon &en
         float4 layer=clouds(dir,jitter,f,env.humidity,full);
         float height=coast.y-crest;
         float haze=land*smoothstep(.231f,.43f,coast.x)*exp2(-height*height*732.f);
-        float3 skyLight=mix(layer.rgb,float3(.079f,.154f,.217f),haze*(1.f-exp2(-mist)));
+        float3 skyLight=mix(layer.rgb,float3(.072f,.142f,.206f),haze*(1.f-exp2(-mist))*.7f);
         colour=mix(colour,skyLight,sky);
         lightning=mix(lightning,.15f+layer.w,sky);
     }

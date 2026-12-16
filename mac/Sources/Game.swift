@@ -833,7 +833,12 @@ final class GameView: MTKView, MTKViewDelegate {
         // arrive as notifications; the HUD error page consumes the copy.
         failureObserver=NotificationCenter.default.addObserver(forName:.capeFailure,object:nil,queue:.main){ [weak self] note in
             guard let self else{return}
-            if let copy=note.userInfo?["copy"] as? FailureCopy {self.hud.failure=copy}
+            if let copy=note.userInfo?["copy"] as? FailureCopy {
+                self.hud.failure=copy
+                // Focus the Retry button so Return/Enter retries and Tab reaches
+                // the log/quit actions (the error page is keyboard reachable).
+                self.hud.focus = 900
+            }
             self.hud.needsDisplay=true
         }
         photoCancelObserver=NotificationCenter.default.addObserver(forName:.capePhotoCancel,object:nil,queue:.main){ [weak self] _ in
@@ -1104,14 +1109,17 @@ final class GameView: MTKView, MTKViewDelegate {
         let copy=FailureLog.report(kind:.render,error:error,stage:"渲染",build:buildID)
         hud.failure=copy
         hud.failed=true;hud.loading=copy.hudText;hud.needsDisplay=true
-        hud.focus = -1;hud.resetArmed=false
+        hud.focus = 900;hud.resetArmed=false
         presentFailureAlert(copy,on:window)
     }
     // --smoke writes ui1..ui8.png into an explicit folder. Never overwrite a
     // non-empty user folder: Capture.prepareSmokeDirectory allows a new/empty
     // directory and (only with CAPE_CAPTURE_FORCE=1) a previous smoke run.
     func exercise()throws{
-        let destination=CommandLine.arguments.count>2 ? URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true):nil
+        // --smoke takes exactly one folder. Extra arguments used to be ignored
+        // silently, which could make a mistyped run write somewhere unexpected.
+        guard CommandLine.arguments.count==3 else{throw Failure("Usage: --smoke <folder>")}
+        let destination:URL?=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
         if let destination {
             try prepareSmokeDirectory(destination,force:try captureForceFlag())
         }
@@ -1121,6 +1129,15 @@ final class GameView: MTKView, MTKViewDelegate {
             if let destination {discardSmokeOutput(destination)}
             throw error
         }
+    }
+    // UI snapshots are written atomically; a read-only/denied folder reports
+    // the path and a readable reason instead of a bare NSCocoaErrorDomain dump.
+    private func writeSmokePNG(_ bitmap:NSBitmapImageRep,to url:URL)throws{
+        guard let data=bitmap.representation(using:.png,properties:[:]) else{
+            throw Failure("PNG 编码失败：\(url.path)")
+        }
+        do {try data.write(to:url,options:.atomic)}
+        catch {throw Failure("写入失败：\(url.path)（\(error.localizedDescription)）")}
     }
     private func exerciseBody(destination:URL?)throws{
         let engine=try checked(renderer,"No renderer")
@@ -1182,9 +1199,16 @@ final class GameView: MTKView, MTKViewDelegate {
                 hud.displayIfNeeded()
                 guard let bitmap=hud.bitmapImageRepForCachingDisplay(in:hud.bounds) else{throw Failure("Overlay surface")}
                 hud.cacheDisplay(in:hud.bounds,to:bitmap)
-                let expected=[0,1,30,21,23][i]
-                guard hud.clicks.count>=expected else{throw Failure("Menu missing at \(i)")}
-                if let destination {try bitmap.representation(using:.png,properties:[:])?.write(to:destination.appendingPathComponent("ui\(i).png"))}
+                // mode 0: Tab pill (smoke never locks the pointer);
+                // mode 1: 7 tabs + return + 20 places + auto-walk + mute = 30;
+                // mode 2: 8 chrome + 10 sliders + 3 actions = 21;
+                // mode 3: 8 + 4 quality + 5 resolution + 4 render modes (MetalFX
+                // only) + 3 actions = 24, or 20 without MetalFX.
+                let expected=[0,1,30,21,hud.metalFX ? 24 : 20][i]
+                guard hud.clicks.count>=expected else{
+                    throw Failure("Menu missing at \(i): clicks=\(hud.clicks.count) expected>=\(expected) mode=\(hud.mode) tip=\(hud.tipUntil>CACurrentMediaTime()) folder=\(destination?.path ?? "-")")
+                }
+                if let destination {try writeSmokePNG(bitmap,to:destination.appendingPathComponent("ui\(i).png"))}
             }
         }
         guard p.state.place==19 && !p.settings.headBob && p.settings.quality==2 else{
@@ -1192,11 +1216,14 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         for tab in 4...7 {
             menu(tab);draw();hud.displayIfNeeded()
+            let need=[16,17,21,8][tab-4]
             guard let bitmap=hud.bitmapImageRepForCachingDisplay(in:hud.bounds),
-                  hud.clicks.count>=[16,17,21,8][tab-4] else{throw Failure("Missing advanced controls")}
+                  hud.clicks.count>=need else{
+                throw Failure("Missing advanced controls at mode \(tab): clicks=\(hud.clicks.count) expected>=\(need) folder=\(destination?.path ?? "-")")
+            }
             hud.cacheDisplay(in:hud.bounds,to:bitmap)
             if let destination {
-                try bitmap.representation(using:.png,properties:[:])?.write(to:destination.appendingPathComponent("ui\(tab+1).png"))
+                try writeSmokePNG(bitmap,to:destination.appendingPathComponent("ui\(tab+1).png"))
             }
         }
         menu(0)
@@ -1322,13 +1349,18 @@ final class GameView: MTKView, MTKViewDelegate {
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             var failure:FailureCopy?
             var cancelled=false
+            // Stage names the real failing step in failure.log: allocation of the
+            // capture targets, the render loop, or PNG encode/write.
+            var stage="目录"
             do {
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
                 // Interactive drawing is suspended (photographing=true). Wait for
                 // in-flight frames and release live targets/upscaler/idle/room
                 // caches so the 8K capture targets do not peak on top of them.
+                stage="分配"
                 engine.prepareOffscreenCapture()
                 let target=try texture(engine.device,w,h,.bgra8Unorm,"Photo",usage:[.shaderRead,.shaderWrite],shared:true)
+                stage="渲染"
                 for i in 0..<count {
                     if self?.photoCancelWanted() == true {cancelled=true;break}
                     _ = try engine.draw(shot,0,to:target,sync:true)
@@ -1339,9 +1371,12 @@ final class GameView: MTKView, MTKViewDelegate {
                     DispatchQueue.main.async {self?.hud.say(text,duration:300)}
                 }
                 if self?.photoCancelWanted() == true {cancelled=true}
-                if !cancelled {try saveFrame(target,to:file)}
+                if !cancelled {
+                    stage="写入"
+                    try saveFrame(target,to:file)
+                }
             }catch {
-                let copy=FailureLog.report(kind:.photo,error:error,stage:"渲染",build:buildID)
+                let copy=FailureLog.report(kind:.photo,error:error,stage:stage,build:buildID)
                 failure=copy
                 NSLog("Photo %@",String(describing:error))
             }
@@ -1367,10 +1402,20 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
     func menu(_ target:Int){
-        guard let p=player else{return}
+        guard let p=player,!hud.failed else{return}
+        // While a photo is rendering the menu must not open (menu-bar shortcuts
+        // call menu() directly); closing to roam (0) is still allowed.
+        if photographing && target != 0 {return}
         keys.removeAll();fast=false;p.input=Inputs()
         if dirtySettings {persist()}
-        if target != 0 {resetConfirm.cancel()}
+        if target != 0 {
+            resetConfirm.cancel()
+            // Drop residual look inertia so the camera does not keep turning in
+            // the menu background. A tour is paused by `held` and must survive;
+            // while touring, mouse look already cancelled the tour, so clearing
+            // via `stop` here cannot lose an active tour.
+            if !p.state.touring {_=p.action("stop")}
+        }
         hud.mode=target
         pointer(target==0)
         hud.hover = -1
@@ -1478,6 +1523,7 @@ final class GameView: MTKView, MTKViewDelegate {
     @discardableResult
     private func applyAdjustment(_ id:Int,nudge:Int)->Bool {
         guard hud.mode>0,!photographing,!hud.failed,let p=player,let item=Adjustment(rawValue:id) else{return false}
+        if resetConfirm.isArmed(.all,now:CACurrentMediaTime()) {resetConfirm.cancel();hud.resetArmed=false}
         item.nudge(&p.settings,by:nudge)
         dirtySettings=true
         persist()
@@ -1500,9 +1546,14 @@ final class GameView: MTKView, MTKViewDelegate {
         case 53:
             resetConfirm.cancel();menu(0);return true
         case 36,76:
+            // Key repeat must never re-activate the focused control: holding
+            // Return/Space on "重置所有设置" would otherwise arm and confirm the
+            // two-step reset within the 4 s window (and toggle other actions).
+            if event.isARepeat {return true}
             if hud.focus >= 0 {perform(hud.focus)} else {menu(0)}
             return true
         case 49:
+            if event.isARepeat {return true}
             if hud.focus >= 0 {perform(hud.focus)}
             return true
         case 123,124:
@@ -1530,9 +1581,25 @@ final class GameView: MTKView, MTKViewDelegate {
         // selects fast walking.
         if !mods.isDisjoint(with:[.command,.option,.control]) {return}
         if hud.failed {
-            if !event.isARepeat {
-                if event.keyCode==15 {perform(900)}
-                else if event.keyCode==37 {perform(901)}
+            // Error page keyboard: R retries, L reveals the log, Tab/arrows move
+            // the focus ring between Retry/Log/Quit, Return/Space activates.
+            let k=event.keyCode
+            if event.isARepeat {return}
+            switch k {
+            case 15: perform(900)
+            case 37: perform(901)
+            case 48:
+                _=hud.cycleFocus(event.modifierFlags.contains(.shift) ? -1:1)
+                overlay(CACurrentMediaTime(),true)
+            case 123,124:
+                _=hud.moveFocus(k==124 ? 1:-1,0)
+                overlay(CACurrentMediaTime(),true)
+            case 125,126:
+                _=hud.moveFocus(0,k==125 ? 1:-1)
+                overlay(CACurrentMediaTime(),true)
+            case 36,49,76:
+                if hud.focus>=0 {perform(hud.focus)}
+            default: break
             }
             return
         }
@@ -1589,8 +1656,13 @@ final class GameView: MTKView, MTKViewDelegate {
         player?.action("zoom",-event.magnification*240)
     }
     override func mouseMoved(with event:NSEvent){
-        guard !photographing,!hud.failed,activeGame || smokeTest else{return}
+        guard !photographing,activeGame || smokeTest || hud.failed else{return}
         let pos=hud.convert(event.locationInWindow,from:nil)
+        if hud.failed {
+            let id=hud.id(at:pos)
+            if id != hud.hover {hud.hover=id;hud.needsDisplay=true}
+            return
+        }
         if hud.mode==0 {
             if pointerLocked {look(event.deltaX,event.deltaY);return}
             // With a free cursor the Tab pill is a real control: hover it and
@@ -1617,7 +1689,14 @@ final class GameView: MTKView, MTKViewDelegate {
         if hud.failed {dragID=hud.id(at:dragStart);distance=0;return}
         guard !photographing else{dragID = -1;distance=0;return}
         dragID=pointerLocked ? -1:hud.id(at:dragStart);distance=0
-        if hud.mode>0, hud.focus != dragID {hud.focus=dragID;hud.needsDisplay=true}
+        if hud.mode>0 {
+            // Any click on something other than the armed reset button (slider,
+            // other control, panel blank) disarms the confirmation.
+            if dragID != 223, resetConfirm.isArmed(.all,now:CACurrentMediaTime()) {
+                resetConfirm.cancel();hud.resetArmed=false;hud.needsDisplay=true
+            }
+            if hud.focus != dragID {hud.focus=dragID;hud.needsDisplay=true}
+        }
         slider(dragID,dragStart)
     }
     override func mouseDragged(with event:NSEvent) {

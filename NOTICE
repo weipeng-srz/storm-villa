@@ -1,0 +1,76 @@
+# NOTICE
+
+岬雨 · Cape Rain 1.5（27）
+
+本仓库包含项目原创内容、第三方开源组件、馆藏开放图像、AI 生成内容和参考图。它们的权利与许可状态不同；使用、复制、修改或再分发前，请先阅读本文件与[来源、生成与许可说明](docs/SOURCE_PROVENANCE.md)。
+
+## 1. 项目原创内容
+
+除下文列明的第三方组件、馆藏开放图像与生成内容外，本仓库的代码、着色器、模型生成器、工具、测试、文档与参考图由项目作者创作。项目名称为“岬雨 · CAPE RAIN”；版权行暂记为 `© 2026 岬雨 · CAPE RAIN`，权利人与年份以权利人的正式声明为准。
+
+截至本文件写入时，仓库**没有根级 `LICENSE`**，也未在 `package.json` 中声明 `license`。除适用法律允许或权利人另行书面许可外，不授予任何使用、复制、修改或再分发项目原创内容的权利。是否采用以及采用何种开源许可证由权利人决定；许可证文本与本文件不一致时，以许可证文本为准。
+
+## 2. 第三方开源组件
+
+### Three.js 0.180.0
+
+离线几何生成使用 [Three.js](https://threejs.org/) 0.180.0，按 [MIT License](https://github.com/mrdoob/three.js/blob/r180/LICENSE) 授权。源码依赖中的 `node_modules/three/LICENSE` 与构建产物中的 `Contents/Resources/THREE-LICENSE.txt` 保留完整许可文本（`mac/build.sh` 复制）。该项目仅通过离线构建使用 Three.js，运行中的应用不包含 JavaScript 运行时。
+
+```text
+The MIT License
+
+Copyright © 2010-2025 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+除 Three.js 外，运行时与构建期未使用其他第三方开源库。
+
+## 3. 馆藏开放图像
+
+`mac/Resources/Gallery.png` 由 23 件馆藏开放图像经色彩空间转换、裁切、缩放、留边与拼版制作，随应用分发；`mac/Resources/Gallery.md` 随包保留逐件题名、作者、馆藏号、馆方署名、开放状态、原图地址及裁切/拼版坐标。
+
+- **克利夫兰艺术博物馆（CMA）**：编号 0，《睡莲（百子莲）》，馆藏号 1960.81；`share_license_status = CC0`，适用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 与 [CMA Open Access](https://www.clevelandart.org/open-access)。
+- **纽约大都会艺术博物馆（The Met）**：编号 1–22，馆方记录 `isPublicDomain = true`，适用 [The Met Open Access](https://www.metmuseum.org/hubs/open-access) 与[图像与数据政策](https://www.metmuseum.org/policies/image-resources)；开放标记仅适用于入选图像。
+- 原图 XMP `dc:creator` 中的摄影者或馆方记录（编号 2、3、5、6、8、12、14、21 等）不是画家署名；各原图作者与馆方署名以 `Gallery.md` 为准。
+- 项目对入选图像做了裁切、缩放、留边与拼版；图集内矩形按比例重采样，场景内再按画框比例还原显示。馆方署名保留在随包清单中。
+- 拼版图集 `Gallery.png` 自身的许可尚未单独声明；源图均为 CC0 或公有领域，但本文件不把项目原创代码、环境纹理或生成图并入 CC0。
+
+## 4. AI 生成内容与不可见水印
+
+以下文件由 **ChatGPT / gpt-image（OpenAI Media Service API）** 生成，文件内嵌 C2PA 2.2 清单（`caBX`）与不可见水印（清单动作 `c2pa.watermarked.unbound`）：
+
+- `assets/pano.png`、`assets/slate.png`、`assets/sea.png`、`assets/shore.png`、`assets/finishes.png`、`assets/botany.png`（生成于 2026-12-14，UTC）；
+- `CapeRain-Codex/02-target.png`（生成于 2026-12-15，UTC；不进入应用包）。
+
+这些文件**不是 CC0，也不是公有领域**。仓库没有为它们另行声明开源许可；使用、再分发或商用前，请确认生成工具条款与权利人的意见。`bake.mjs`（构建时调用）按字节复制 PNG，C2PA 清单随应用包保留；请勿重新编码、裁切或剥离元数据，否则可能破坏清单哈希绑定。本仓库未运行 C2PA 验签或水印检测，详见[来源、生成与许可说明](docs/SOURCE_PROVENANCE.md)。
+
+2026-12-16 优化轮实际对照的另一张目标图位于仓库外，未随仓库分发；其生成时间与 C2PA 字段同属 OpenAI Media Service，是否入库与如何署名待权利人决定。
+
+## 5. 参考图
+
+`CapeRain-Codex/01-current.webp`（旧版应用截图）与 `CapeRain-Codex/02-target.png`（目标参考图）不进入应用包。生成提示词在 `pano`、`sea`、`shore` 三节引用了输入图（“Image 1”/“the supplied image”）；该输入图的身份尚未确认（最可能为 `01-current.webp`，也不排除未入库的外部照片，详见来源说明）。两张参考图不得作为整图贴图或固定机位合成素材使用；项目自身对参考图的使用范围与许可待权利人确认。
+
+## 6. 声音、程序场与图标
+
+声场由 `mac/Sources/Sound.swift` 实时合成；云湿度、海面微观场、降雨接触点等由代码生成；应用图标由 `mac/Tools/Icon.swift` 绘制。未使用第三方音频采样、字体、模型、材质库或外部纹理。
+
+## 7. 版本与变更
+
+本文件对应版本 1.5（27）。新增或替换素材、依赖、馆藏图像或参考图时，请同步更新本文件、`docs/SOURCE_PROVENANCE.md`、`docs/prompts.md` 与 `mac/Resources/Gallery.md`，并运行构建指纹与资源校验。

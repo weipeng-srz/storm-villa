@@ -1,6 +1,6 @@
 # 岬雨 · 室内画作
 
-23 件馆藏作品来自 20 位艺术家。33 个画面中有 4 组双联和 3 组三联，每组使用一件作品。联画按整组画框的宽高取景，保留各画面之间的实际间距。中文标题便于在别墅内查找，点击可查看馆方记录。年代和英文题名以馆方登记为准。
+23 件馆藏作品来自 20 位艺术家。33 个画面中有 4 组双联和 3 组三联，每组使用一件作品。联画按整组画框的宽高取景，保留各画面之间的实际间距。中文标题便于在别墅内查找；在支持 Markdown 链接的查看器中打开本文件，点击中文标题可打开馆方记录。应用内不提供馆藏链接或说明界面。年代和英文题名以馆方登记为准。
 
 | 编号 | 位置 | 作品 | 作者 | 年代 | 馆藏题名 |
 | ---: | --- | --- | --- | --- | --- |
@@ -9,7 +9,7 @@
 | 2 | 雨庭会客厅 · 沙发旁 | [持水罐的年轻女子](https://www.metmuseum.org/art/collection/search/437881) | Johannes Vermeer | ca. 1662 | Young Woman with a Water Pitcher |
 | 3 | 雨庭会客厅 · 玄关 | [有柏树的麦田](https://www.metmuseum.org/art/collection/search/436535) | Vincent van Gogh | 1889 | Wheat Field with Cypresses |
 | 4 | 雨庭会客厅 · 主墙 | [安第斯山之心](https://www.metmuseum.org/art/collection/search/10481) | Frederic Edwin Church | 1859 | Heart of the Andes |
-| 5 | 临海主卧 · 床头 | [芦雁与月下柳树](https://www.metmuseum.org/art/collection/search/671024) | Maruyama Ōkyo 円山応挙 | right screen: 1774 / left screen: 1793 | Goose and Reeds; Willows in the Moonlight |
+| 5 | 临海主卧 · 床头 | [芦雁与月下柳树](https://www.metmuseum.org/art/collection/search/671024) | Maruyama Ōkyo 円山応挙 | right screen: 1774；left screen: 1793 | Goose and Reeds; Willows in the Moonlight |
 | 6 | 临海主卧 · 侧墙 | [粉色与绿色的舞者](https://www.metmuseum.org/art/collection/search/436140) | Edgar Degas | ca. 1890 | Dancers, Pink and Green |
 | 7 | 一层画廊 · 岛台厨房外 | [神奈川冲浪里](https://www.metmuseum.org/art/collection/search/56353) | Katsushika Hokusai | ca. 1830–32 | Under the Wave off Kanagawa (Kanagawa oki nami ura), also known as The Great Wave, from the series Thirty-six Views of Mount Fuji (Fugaku sanjūrokkei) |
 | 8 | 一层画廊 · 海景餐厅外（三联） | [雷雨后的牛轭湖](https://www.metmuseum.org/art/collection/search/10497) | Thomas Cole | 1836 | View from Mount Holyoke, Northampton, Massachusetts, after a Thunderstorm—The Oxbow |
@@ -26,15 +26,16 @@
 | 19 | 海风画室 · 左联（双联） | [八桥燕子花图](https://www.metmuseum.org/art/collection/search/39664) | Ogata Kōrin | after 1709 | Irises at Yatsuhashi (Eight Bridges) |
 | 20 | 海风画室 · 右联（双联） | [翁弗勒尔](https://www.metmuseum.org/art/collection/search/436785) | Johan Barthold Jongkind | 1865 | Honfleur |
 | 21 | 海风画室 · 对墙 | [苹果与梨的静物](https://www.metmuseum.org/art/collection/search/435883) | Paul Cézanne | ca. 1891–92 | Still Life with Apples and Pears |
-| 22 | 听雨客厅 · 展柜上方 | [东北风](https://www.metmuseum.org/art/collection/search/11130) | Winslow Homer | 1895 / reworked by 1901 | Northeaster |
+| 22 | 听雨客厅 · 展柜上方 | [东北风](https://www.metmuseum.org/art/collection/search/11130) | Winslow Homer | 1895；reworked by 1901 | Northeaster |
 
 ## 图像来源和使用声明
 
-2026 年 12 月 15 日逐件核对。下列图像均采用 [CC0 1.0 公有领域贡献声明](https://creativecommons.org/publicdomain/zero/1.0/)。表中列出馆藏编号和馆方署名。每行均可查阅馆方接口中的开放状态和下载所用的原始图像。
+2026 年 12 月 15 日逐件核对；2026 年 12 月 16 日只读复核时 23 件仍为开放状态。下列图像均采用 [CC0 1.0 公有领域贡献声明](https://creativecommons.org/publicdomain/zero/1.0/)。表中列出馆藏编号和馆方署名。每行均可查阅馆方接口中的开放状态和下载所用的原始图像。核对时保存的 23 条馆方接口响应、原图字节哈希与图集重建脚本未随仓库分发；本表链接可用于复查。
 
 - **CMA** 为克利夫兰艺术博物馆（The Cleveland Museum of Art）。编号 0 的记录中，`share_license_status` 为 `CC0`，使用 `images.print` 的馆方照片。见 [CMA Open Access](https://www.clevelandart.org/open-access)。
-- **The Met** 为纽约大都会艺术博物馆（The Metropolitan Museum of Art）。编号 1 至 22 的记录中，`isPublicDomain` 均为 `true`，使用 `primaryImage` 的馆方照片。见 [The Met Open Access](https://www.metmuseum.org/hubs/open-access) 和 [图像与数据政策](https://www.metmuseum.org/policies/image-resources)。
-- 编号 3 和 14 的源文件还分别将图像作者记为 Juan Trujillo 和 Trujillo Juan。屏风、手卷等多件或长卷作品采用馆方主图所示的一扇或局部。
+- **The Met** 为纽约大都会艺术博物馆（The Metropolitan Museum of Art）。编号 1 至 22 的记录中，`isPublicDomain` 均为 `true`，使用 `primaryImage` 的馆方照片。见 [The Met Open Access](https://www.metmuseum.org/hubs/open-access) 和 [图像与数据政策](https://www.metmuseum.org/policies/image-resources)。Met 行的“CC0 记录”链接指向馆方 API JSON；该接口字段为 `isPublicDomain`，并不直接返回 CC0 字段；CC0 依据为馆方开放获取政策与原图 XMP。
+- 原图 XMP `dc:creator` 记录的是摄影者或馆方，不是画家。可读取的原图元数据中：编号 2、12 为 The Metropolitan Museum of Art；3 为 Juan Trujillo；5 为 Lee Oi-Cheong；6、8、14、21 为 Trujillo Juan；0（CMA）为 Cleveland Museum of Art。编号 3 和 14 的源文件分别将图像作者记为 Juan Trujillo 和 Trujillo Juan。编号 10 未能在复核时重新取到、编号 22 原图无 XMP，均以馆方 API 为准。可读取的 21 张原图 XMP 带 `dc:rights` CC0 声明。
+- 屏风、手卷等多件或长卷作品采用馆方主图所示的一扇或局部。
 
 | 编号 | 藏馆与编号 | 馆方署名 | 开放状态 | 图像与像素尺寸 |
 | ---: | --- | --- | --- | --- |
@@ -64,7 +65,9 @@
 
 ## 离线图集
 
-`Gallery.png` 为 6144 × 4608 像素的 sRGB 图集。处理限于色彩空间转换、裁切、缩放、留边和拼版。原图裁框从左上角起算，图集矩形从左下角起算，两者都按横坐标、纵坐标、宽、高列出，单位为像素。每个矩形外有 32 像素的边缘延伸，防止远处采样混入相邻作品。图集按画框重新采样，最终比例以场景内各组画框为准。
+`Gallery.png` 为 6144 × 4608 像素的 sRGB 图集。处理限于色彩空间转换、裁切、缩放、留边和拼版。原图裁框从左上角起算，图集矩形从左下角起算，两者都按横坐标、纵坐标、宽、高列出，单位为像素。每个矩形外有 32 像素的边缘延伸，防止远处采样混入相邻作品。
+
+图集矩形内为填满矩形所做的重采样**不是等比缩放**；场景内 [Gallery.js](../../mac/Models/Gallery.js) 按整组画框重新归一化 UV，23 件作品的最终显示宽高比与原图裁框比例偏差不超过约 0.11%，以场景内各组画框为准。编号 1、2 为留边内嵌，其余为满幅。
 
 | 编号 | 原图裁框 | 图集矩形 | 矩形内的画面 |
 | ---: | --- | --- | --- |

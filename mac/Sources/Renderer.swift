@@ -447,7 +447,11 @@ final class Renderer {
     private let scaleCacheEnabled:Bool
     private let scaleCacheBudget:Int
     // Single-sided shells may be drawn with back-face culling when the bake
-    // provides validated cull runs; CAPE_CULL=0 restores the old all-.none path.
+    // P1-022 single-sided cull runs are opt-in: the batch2 audit found closed
+    // interior wall/floor/ceiling batches classified single-sided, which hid
+    // room surfaces (views 6/9/16 mean -29%, view 2 stone wall -77%) whenever
+    // the runs reached the builder. CAPE_CULL=1 enables them for A/B after the
+    // winding audit; the default stays on the old all-.none path.
     private let cullEnabled:Bool
     private var idleUpscalers=[Upscaler]()
     private var idleTargets=[Targets]()
@@ -499,7 +503,7 @@ final class Renderer {
         let gpu=world.device
         let env=ProcessInfo.processInfo.environment
         scaleCacheEnabled=env["CAPE_NO_SCALE_CACHE"] != "1"
-        cullEnabled=env["CAPE_CULL"] != "0"
+        cullEnabled=env["CAPE_CULL"] == "1"
         let recommended=RenderBudget.gpuLimit(gpu)
         gpuLimitBytes=recommended
         scaleCacheBudget=min(384<<20,max(64<<20,recommended/10))

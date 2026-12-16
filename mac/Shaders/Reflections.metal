@@ -33,11 +33,7 @@ inline PaneOptics paneOptics(float ci,float wet,bool outside){
     // Its through coefficient is the same in either direction, and the
     // cavity still sees the inner face. Oblique sky and foliage gain
     // contrast without also brightening the room-side lamp reflections.
-    // The garden side sees the sky, tree crowns and terrace lamps in the
-    // pane. A slightly stronger solar-control return keeps those images
-    // readable against the transmitted room; the emitter limiter below
-    // removes the lamp peaks that the extra return would otherwise raise.
-    float coating=(.078f+.050f*sin2)*(1.f-outer)*(1.f-outer)*(1.f-.30f*wet);
+    float coating=(.043f+.042f*sin2)*(1.f-outer)*(1.f-outer)*(1.f-.36f*wet);
     float surface=outer+coating;
     float front=outside?surface:bare,back=outside?bare:outer;
     float3 path=exp(-float3(5.9f,2.3f,1.85f)*(paneThickness/ct));
@@ -46,21 +42,38 @@ inline PaneOptics paneOptics(float ci,float wet,bool outside){
     return {front+rear,(1.f-bare)*(1.f-surface)*path*gain,rear.g/(front+rear.g),ct};
 }
 
-// A reflected lamp, cove or narrow reveal can be far brighter than the
-// sky, foliage or room surface it crosses, while occupying much less than
-// one pixel. Limit only that high-radiance tail; broad reflections below
-// the knee pass unchanged, so sky, tree crowns, curtains and furniture
-// keep their contrast and a common gain preserves the emitter's colour.
-// The room side sees ceiling coves through a weak front surface; the
-// garden side also sees terrace posts and lit rooms. Near-normal views
-// keep more of the emitter than grazing views, and damp panes diffuse it.
+// A reflected strip, lamp or bright interior patch can be far brighter
+// than the sky, foliage or room surface it crosses. The room side mirrors
+// the lit interior (niche, print, shades): limit that upper range so a
+// warm patch no longer washes over the ridge, while walls, curtains and
+// furniture stay. The garden side mirrors the cloud deck, tree crowns
+// and the rooms across the terrace: keep that image and trim only true
+// emitters (terrace posts, lit strips). Near-normal views keep more of
+// the emitter than grazing ones, and damp panes diffuse it.
 inline float3 paneReflection(float3 radiance,float ci,float damp,bool outside){
     float flux=dot(radiance,float3(.2126f,.7152f,.0722f));
     float head=smoothstep(.10f,.80f,ci);
-    float spread=(outside?.75f:1.0f)+(outside?1.10f:1.70f)*head+.12f*damp;
-    float knee=outside?.50f:.46f;
+    // Garden-side image gain below the emitter knee: restores the reflected
+    // sky/trees/rooms without touching the transmitted room.
+    float boost=outside?mix(1.45f,1.f,smoothstep(.85f,1.25f,flux)):1.f;
+    float spread=outside?.85f*head+.35f:6.0f*head+1.2f;
+    float knee=outside?1.05f:.50f;
     float over=max(0.f,flux-knee);
-    return radiance/(1.f+spread*over*over);
+    return radiance*boost/(1.f+spread*over*over);
+}
+
+// A reflected shelf strip, cove or downlight can cover much less than one
+// pixel: its energy passes under the flux knee above and still draws a
+// bright warm line across the view. Cap the emitter's own linear radiance
+// softly; the coverage/width integration (stripe, tap.x) and the pane
+// reflectance still set the energy and its view dependence.
+inline float3 paneEmitter(float3 radiance){
+    float l=dot(radiance,float3(.2126f,.7152f,.0722f));
+    if(l<=0.f)return radiance;
+    float knee=.08f,soft=.07f;
+    float over=max(0.f,l-knee);
+    float capped=knee+soft*over/(soft+over);
+    return radiance*(capped/l);
 }
 
 // Material evaluation for a secondary hit. Ray kernels have no screen
@@ -318,6 +331,7 @@ inline float3 reflectedInterior(float3 color,uint k,float2 st,float3 w,float3 n,
         color*=.086f;
         if(throughPane || fromPool)reflectedCove(color,add,k,fx,w,n,origin,direction,f);
         else add*=frameLampCoverage(origin,w,abs(fx-.98f)<.001f?.034f:.078f);
+        if(throughPane || fromPool)add=paneEmitter(add);
         return color;
     }
     if(k==14u||k==15u){
@@ -363,6 +377,7 @@ inline float3 reflectedInterior(float3 color,uint k,float2 st,float3 w,float3 n,
     }else if(k==19 || k==4) color*=.21f;
     if(throughPane || fromPool){
         if(k==0u || k==3u)reflectedCove(color,add,k,fx,w,n,origin,direction,f);
+        add=paneEmitter(add);
     }else if(k==16u)add*=frameLampCoverage(origin,w,fx>3.f?.0154f:.0136f);
     return min(color,1.f);
 }

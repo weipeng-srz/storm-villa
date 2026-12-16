@@ -3,6 +3,9 @@
 // FRAMES is per view. PASS_MODE can also force counter or split.
 // SCALE defaults to 1 (native). SCALE=0.5...1 enables the MetalFX path, adding
 // magnify (spatial filter) and copy (tail blit) stages; LEVEL=0/1 are supported.
+// WARMUP_FRAMES=0 samples the first frame after the camera snap (cut-frame cost).
+// SNAP_KEEP_TIME=1 keeps the player clock instead of setTime(4.735), separating
+// a normal camera cut from a time-jump resync.
 import Foundation
 import Metal
 import CryptoKit
@@ -100,6 +103,10 @@ final class PassCommand {
     private var stageName: PassStage?
     private var labels = [(PassStage,String)]()
     private var result = [PassSpan]()
+    // Non-empty work for the two boundary blit encoders that bracket MetalFX.
+    // Empty encoders may not emit stage-boundary samples (QA-P-12).
+    private var boundarySource: MTLBuffer?
+    private var boundaryTarget: MTLBuffer?
 
     init(_ clock: PassClock, _ queue: MTLCommandQueue) {
         self.clock=clock
@@ -216,10 +223,18 @@ final class PassCommand {
             attachment.startOfEncoderSampleIndex=MTLCounterDontSample
             attachment.endOfEncoderSampleIndex=index
         }
-        guard let blit=cmd.makeBlitCommandEncoder(descriptor:desc) else {
+        if boundarySource == nil {
+            boundarySource=queue.device.makeBuffer(length:16,options:.storageModePrivate)
+            boundaryTarget=queue.device.makeBuffer(length:16,options:.storageModePrivate)
+        }
+        guard let boundarySource,let boundaryTarget,
+              let blit=cmd.makeBlitCommandEncoder(descriptor:desc) else {
             throw CounterFault("Metal rejected the stage-boundary counter encoder")
         }
         blit.label="Stage boundary sampler"
+        // A real 16-byte copy forces the encoder to execute so its boundary
+        // timestamp is written; it touches no render target.
+        blit.copy(from:boundarySource,sourceOffset:0,to:boundaryTarget,destinationOffset:0,size:16)
         blit.endEncoding()
     }
 
@@ -276,6 +291,7 @@ private struct Request {
     let root, output: URL
     let width, height, quality, warmup, frames: Int
     let scale: Float
+    let keepTime: Bool
     let mode: String
     let views: [Int]
     let time: Float = 4.735
@@ -299,8 +315,9 @@ private struct Request {
         width=try number("W",1920,16...8192)
         height=try number("H",1080,16...8192)
         quality=try number("LEVEL",2,0...3)
-        warmup=try number("WARMUP_FRAMES",24,1...10000)
+        warmup=try number("WARMUP_FRAMES",24,0...10000)
         frames=try number("FRAMES",60,1...10000)
+        keepTime=env["SNAP_KEEP_TIME"] == "1" || env["PASS_KEEP_TIME"] == "1"
         if let text=env["SCALE"] {
             guard let value=Float(text),value.isFinite,(0.5...1).contains(value) else {
                 throw Failure("Invalid SCALE (use 0.5...1; the renderer clamps to the same range)")
@@ -350,7 +367,7 @@ private func measure(_ options: Request, gpu: MTLDevice, source: String, counter
         player.settings.dynamicScale=false
         player.settings.lightning=false
         guard player.action("snap",view-1) else {throw Failure("Cannot snap to view \(view)")}
-        player.setTime(options.time)
+        if !options.keepTime { player.setTime(options.time) }
         names[view]=world.config.locations[view-1].name
         print("View",view,names[view] ?? "",counters ? "counter":"split")
         for i in 0..<(options.warmup+options.frames) {
@@ -405,9 +422,10 @@ private func publish(_ batch: BatchResult, options: Request, metadata: Report) t
     report["inputWidth"]=batch.inputWidth
     report["inputHeight"]=batch.inputHeight
     report["upscaler"]=options.scale < 1 ? "MetalFX spatial" : "none"
+    report["keepTimeAtSnap"]=options.keepTime
     report["msPerTick"]=batch.msPerTick
     report["method"]=batch.mode=="counter"
-        ? "Metal stage boundary timestamps. Union of encoder intervals per stage, including vertex and fragment. magnify is bracketed by two empty blit encoders that sample the boundary before and after MetalFX; copy uses the tail blit encoder. GPU ticks calibrated against monotonic wall time over the run."
+        ? "Metal stage boundary timestamps. Union of encoder intervals per stage, including vertex and fragment. magnify is bracketed by two boundary blit encoders (each performs a 16-byte copy so it cannot be elided) that sample the boundary before and after MetalFX; copy uses the tail blit encoder. GPU ticks calibrated against monotonic wall time over the run."
         : "One command buffer per nonempty stage with a synchronous wait after every commit. Ticks are rounded gpuStartTime and gpuEndTime in nanoseconds."
     report["stats"]="Means use every sampled frame including skipped stages. Percentiles cover active frames only. All-skipped stages have null timings. Empty CSV fields mean skipped. magnify and copy only run when SCALE < 1."
     var raw="view,frame,simulation_s,"+PassStage.allCases.map{$0.rawValue+"_ms"}.joined(separator:",")+"\n"
@@ -500,7 +518,8 @@ private struct BuildInfo: Decodable {
             "thermalStart":info.thermalState.rawValue, "requestedMode":request.mode,
             "width":request.width, "height":request.height, "quality":request.quality,
             "warmupFramesPerView":request.warmup, "framesPerView":request.frames,
-            "dt":request.dt, "timeAtSnap":request.time, "scale":request.scale, "lightning":false
+            "dt":request.dt, "timeAtSnap":request.time, "keepTimeAtSnap":request.keepTime,
+            "scale":request.scale, "lightning":false
         ]
         print(warning)
         func sample(_ counters: Bool) throws -> BatchResult {

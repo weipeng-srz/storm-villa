@@ -265,6 +265,10 @@ final class Player {
     }
     // Pause only the world's clock. Framing and exposure remain live.
     var frozen=false
+    // Weather/sea envelopes that must hold still while `frozen` is set.
+    private static let frozenWeather:[WritableKeyPath<GameOptions,Float>]=[
+        \.rain,\.wind,\.windAngle,\.hour,\.clouds,\.mist,\.swell,\.daylight,\.lamplight
+    ]
     var canRest:Bool {simulation.canRest}
     private(set) var mixed=GameOptions()
     fileprivate var drift=SIMD2<Float>.zero
@@ -276,7 +280,17 @@ final class Player {
         let step=max(0,dt), elapsed=frozen ? 0:step
         let paused=frozen || held
         let initial=mixed.direction*mixed.wind
-        mixed.blend(towards:settings,dt:step)
+        if frozen {
+            // A frozen world keeps its weather/sea envelopes exactly where the
+            // pause caught them (fix-audio freezes the sound field's weather on
+            // the same flag); only exposure, FOV and volume keep following the
+            // sliders so framing and sound preview remain live while paused.
+            let before=mixed
+            mixed.blend(towards:settings,dt:step)
+            for path in Self.frozenWeather {mixed[keyPath:path]=before[keyPath:path]}
+        }else{
+            mixed.blend(towards:settings,dt:step)
+        }
         let distance=elapsed*2.45
         drift+=(initial+mixed.direction*mixed.wind)*(distance*0.5)
         time+=elapsed

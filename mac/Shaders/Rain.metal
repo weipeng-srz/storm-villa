@@ -155,12 +155,12 @@ fragment half4 rainRingFragment(RainRing i [[stage_in]],constant Frame &f [[buff
     float2 crossWind=float2(-f.weather.y,f.weather.x);
     float streak=sin(dot(i.offset,f.weather.xy)*43.f+age*7.1f+i.state.w*17.f)
                 *sin(dot(i.offset,crossWind)*31.f-age*4.3f+i.state.w*9.f);
-    float broken=.66f+.34f*smoothstep(-.46f,.32f,streak);
+    float broken=.82f+.18f*smoothstep(-.46f,.32f,streak);
     float glint=max(0.f,crest)*(.036f+.964f*arc*broken)*decay*impulse;
     // Concentrate the explicit lip on heavy drops and let their arc survive
     // past the old .257 s cutoff; light drops keep low contrast.
     float rimLife=1.26f-.98f*smoothstep(.049f+.085f*big,.257f+.18f*big,age);
-    float rim=glint*(.30f+.70f*i.state.w)*(.22f+.78f*big)*rimLife;
+    float rim=glint*(.30f+.70f*i.state.w)*(.50f+.50f*big)*rimLife;
     return half4(half2(slope),half(dot(slope,slope)),half(rim));
 }
 inline float4 rainSample(float2 xz,texture2d<float> rings) {
@@ -265,7 +265,7 @@ inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2
     float facing=max(0.f,-dot(slope,source));
     float foam=smoothstep(.09f,.36f,r.z)*strength;
     float glints=side*(.012f*unresolved+.34f*facing+.009f*foam);
-    glints+=r.w*(.40f+.60f*resolved)*strength*(pool?.52f:.19f)*(.12f+.88f*side);
+    glints+=r.w*(.86f+.14f*resolved)*strength*(pool?.52f:.19f)*(.12f+.88f*side);
     glints*=.43f+.81f*grazing;
     // Low daylight leaves the sky term almost black; the same arcs and foam
     // are lit by the lamps instead, through one broad warm fill shared with
@@ -275,7 +275,7 @@ inline void rainRipples(thread Surface &s,VertexOut i,constant Frame &f,texture2
         // Keep a smaller refracted share for top-down views and hand the
         // grazing share to the deferred reflection (properties.w), where
         // Fresnel weights it instead of extinguishing it with (1-Fresnel).
-        s.emission+=ringLight*glints*.92f;
+        s.emission+=ringLight*glints*1.10f;
         s.coat=saturate(glints);
     }else{
         s.emission+=ringLight*glints*.54f;

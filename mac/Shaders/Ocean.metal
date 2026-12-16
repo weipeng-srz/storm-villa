@@ -74,25 +74,36 @@ inline float3 farSea(float3 background,float3 dir,float2 coast,float2 west,
     float range=clamp(26.f+f.eye.y,21.f,36.f)/max(.002f,below);
     float2 p=f.eye.xz+dir.xz*range;
     float footprint=range/(max(.002f,below)*max(540.f,.94f*f.viewport.y));
-    float resolved=1.f-smoothstep(8.f,36.f,footprint);
     float2 phase=float2(dot(p,waveBands[0].dir),dot(p,waveBands[8].dir))*
                  float2(waveBands[0].k,waveBands[8].k)-
                  t*float2(waveBands[0].omega,waveBands[8].omega)+float2(waveBands[0].phase,waveBands[8].phase);
-    // At the join, resolve decametre facets. Toward the horizon average
-    // the wave spectrum into broad, foreshortened bands of scattered light.
+    // World-anchored far-field groups. An angular cell slid like a sky box
+    // when the camera moved; these coordinates travel with the band 0 group
+    // speed instead, so the band tracks the same crests as the mesh.
     float2 bearing=normalize(dir.xz);
-    float2 m=float2(atan2(dir.z,-dir.x),below);
-    float2 cell=m*float2(62.f,504.f);
+    float2 along=float2(dot(p,waveBands[0].dir),dot(p,float2(-waveBands[0].dir.y,waveBands[0].dir.x)));
+    float2 cell=along*float2(.031f,.049f);
     float amplitude=waveAmplitude(f);
     float windLimit=clamp(f.climate.y,0.f,1.5f);
-    float2 drift=float2(dot(f.door.zw,float2(dir.z,-dir.x))*(.31f/waveReferenceSpeed),(.29f-.73f*dir.x)*t);
-    float2 advected=cell-drift;
+    // Group-speed flow plus a slow cross-wind drift, in world metres per
+    // second, so the noise cells travel with the same groups as the mesh.
+    float2 flow=waveBands[0].dir*(.5f*waveBands[0].omega/waveBands[0].k)
+               +float2(.42f,-.17f)*clamp(f.climate.y,0.f,1.5f);
+    float2 flowAlong=float2(dot(flow,waveBands[0].dir),dot(flow,float2(-waveBands[0].dir.y,waveBands[0].dir.x)));
+    float2 advected=cell-flowAlong*float2(.031f,.049f)*t;
     float group=noise2(advected*float2(.42f,.67f)+float2(.021f,-.004f)*f.lens.w);
     float wind=noise2(advected+float2(.71f,-.41f)*group);
-    float fold=noise2(cell*float2(2.31f,1.77f)-drift*1.46f+1.49f*group);
-    float crest=wind-.5f+.61f*(fold-.5f)+resolved*.22f*dot(sin(phase),float2(1,.57f));
+    float fold=noise2(advected*float2(2.31f,1.77f)+float2(3.1f,-1.7f)+1.49f*group);
+    // Share the mesh's two longest trains: same world position, phase and
+    // slope. Close to the join the resolved swell drives the crest and tilt;
+    // toward the horizon its subpixel pattern hands over to the average.
+    float longVis=1.f-smoothstep(18.f,70.f,footprint);
+    float hn=(sin(phase.x)+.57f*sin(phase.y))/1.57f;
+    float2 gLong=waveBands[0].k*waveBands[0].dir*cos(phase.x)
+                +.57f*waveBands[8].k*waveBands[8].dir*cos(phase.y);
+    float crest=wind-.5f+.61f*(fold-.5f)*(1.f-.35f*longVis)+longVis*.38f*hn*amplitude;
     float spray=smoothstep(.400f,.850f,crest+.35f*(group-.5f))*(.49f+.51f*windLimit)*waveAeration(amplitude);
-    float detail=full?noise2(cell*float2(5.62f,2.28f)-drift*1.71f+.84f*fold):.5f;
+    float detail=full?noise2(advected*float2(5.62f,2.28f)+float2(1.9f,-.6f)+.84f*fold):.5f;
     float h=smoothstep(.003f,.057f,below);
     float mist=clamp(f.environment.z,0.f,2.f)-1.f;
     float contrast=(.18f+.82f*amplitude)*(1.f-.24f*mist);
@@ -106,7 +117,8 @@ inline float3 farSea(float3 background,float3 dir,float2 coast,float2 west,
                                saturate(h*(1.f-.25f*mist))));
     float3 colour=fog*(1.f+contrast*(.226f*crest+.124f*(group-.5f)+.105f*(detail-.5f)));
     colour+=float3(.119,.14,.162)*spray;
-    float2 tilt=bearing*(.108f*crest+.041f*(detail-.5f)+.026f*(group-.5f));
+    float2 tilt=bearing*(.108f*crest+.041f*(detail-.5f)+.026f*(group-.5f))*(1.f-.55f*longVis)
+              -gLong*(.315f*longVis);
     float glint=waveSilver(dir,tilt*amplitude,f)*(.292f+1.02f*fold+.478f*detail)*(1.f-.28f*mist);
     colour=displaySRGB(linearize(colour)+float3(.568,.583,.606)*glint);
     return mix(background,colour,extent);
@@ -326,6 +338,9 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
     float white=smoothstep(.183f,.57f,1.f-n.y)*smoothstep(-.19f,1.45f,upSpeed);
     float spray=white*(.47f+.53f*wind)*(.31f+.69f*off)*(.61f+.71f*gust);
     spray*=waveAeration(amplitude)*(1.f+.25f*saturate(reef.z));
+    // Blown spray belongs to the near-shore breakers; offshore it dissolves
+    // into the sea mist instead of dotting the far water.
+    spray*=.34f+.66f*shelf;
     float turbulent=noise2((p-.63f*f.door.zw)*float2(.54f,.937f));
     i.w+=movement+float3(.426f*air.x,.44f,.426f*air.y)*(spray*turbulent);
     i.aux.w+=spray*turbulent*1.42f;
@@ -414,7 +429,9 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float4 detail=cos(phase)*attenuation*float4(.037,.022,.015,.009)*ripple;
     float2 wavelets=float2(dot(detail,kx),dot(detail,kz));
     float resolved=1.f-smoothstep(126.f,497.f,d);
-    float2 chopSlope=(small*chop+wavelets*(.49f+.57f*wind)*gust)*(.37f+.63f*resolved);
+    // Subpixel wind chop fades earlier offshore and its variance moves into
+    // the reflection roughness instead of shimmering as resolved slope.
+    float2 chopSlope=(small*chop+wavelets*(.49f+.57f*wind)*gust)*(.27f+.73f*resolved);
     float3 meanN=safeUnit(i.n);
     float3 n=safeUnit(meanN+float3(chopSlope.x,0,chopSlope.y));
     float compression=i.aux.x, height=i.aux.y, shelf=i.aux.z, rising=i.aux.w;
@@ -537,6 +554,10 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float scud=smoothstep(.078f,.272f,shortFace+.31f*compression+.33f*breakup);
     float silverCap=scud*(.058f+.312f*mesh+.298f*web)*(.36f+.64f*shoulder);
     froth=saturate((froth+silverCap*resolved)*shoreAeration);
+    // The reference storm keeps its white water on the shelf; offshore the
+    // same pattern reads as scattered caps. Weight the froth toward the
+    // shore without touching the near-surf density.
+    froth*=.60f+.40f*shelf;
     float3 open=mix(deep,linearize(white),froth*(.51f+.49f*froth));
     float foam=froth,opacity=coverage;
     if(tide>0.f || beach>.01f){
@@ -566,6 +587,12 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
         float3 reef=waveReefs(point);
         float impact=saturate(reef.z);
         float2 shoreward=mix(float2(1.f,0.f),float2(.836f,-.548f),shoreW);
+        // The reef gradient points at the rock centre, so its shoreward
+        // component is positive on the wave-facing side and negative in the
+        // lee. Breaking foam piles up on the face; the lee stays briefly calm.
+        float2 rockN=reef.xy/max(.001f,length(reef.xy));
+        float face=dot(rockN,shoreward);
+        float lee=smoothstep(.12f,.72f,-face)*impact;
         float2 split=reef.xy-shoreward*dot(reef.xy,shoreward);
         float2 curl=float2(reef.y,-reef.x)*(.94f+2.7f*velocity)+split*(3.1f*spill-2.4f*ebb);
         float2 flow=point-shoreward*(amplitude*(1.71f*arrival-.89f*ebb)+.26f*t)
@@ -579,17 +606,28 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
         float undertow=bar*(.46f*(1.f-spill)+.72f*ebb)*(.47f+.53f*saturate(.86f*mesh+.61f*rip.b));
         float breaker=bar*surge*(.44f+.43f*spill+.672f*mesh)+.44f*undertow;
         float collision=impact*(.57f*surge+.63f*spill+.21f*ebb)*(.27f+.73f*bubble);
+        collision*=.62f+1.05f*max(0.f,face);
         float swash=saturate(apron+.12f*breaker+.28f*undertow+.52f*collision);
+        swash*=1.f-.42f*lee;
         swash*=.71f+.29f*saturate(.39f*ragged+.41f*rip.a+.37f*filament+.58f*grains);
         swash*=saturate(.055f+.945f*shoreAeration)*(.74f+.26f*saturate(.57f*push+.47f*spill+.69f*mesh+.18f*ebb));
         // Replace the pre-existing bright line with dark wet sand when
         // backwash exposes a patch. Dark rock remains as an occluder.
+        // The previous crest leaves a wet band that drains slower than the
+        // current waterline: it reaches to the lagged run-up and is exposed
+        // whenever the swash has not yet covered it again.
+        float waterlineOld=edge+amplitude*((spill-.42f)*8.4f+breakupEdge);
+        float soak=smoothstep(-10.f,-3.f,edge)*(1.f-smoothstep(1.8f,5.5f,edge))
+                  *smoothstep(-1.5f,1.3f,waterlineOld);
         float strand=smoothstep(-8.f,-1.8f,edge)*(1.f-smoothstep(1.5f,5.f,edge));
         float wet=strand*shoreW*blue*(1.f-front);
+        wet=max(wet,soak*shoreW*blue*(1.f-.45f*front));
         float weight=reach*(1.f-opacity)*saturate(.08f+.92f*front+.86f*wet);
         float3 shallow=float3(.159,.306,.423)+float3(.001f,.044f,.039f)*(ebb+.48f*impact);
         float3 wash=mix(shallow,white,swash);
-        float3 sand=float3(.324f,.339f,.376f)*(.81f+.28f*ragged+.11f*grains);
+        float3 sand=float3(.260f,.272f,.300f)*(.80f+.30f*ragged+.12f*grains);
+        // A sheen of broken sky light stays on the wet film between grains.
+        sand+=float3(.024f,.031f,.038f)*wet*(.35f+.65f*saturate(.7f*ragged+.5f*grains));
         wash=mix(wash,sand,wet);
         opacity+=weight;
         float cover=front*inner*(.49f+.27f*push+.33f*aged+.24f*impact);
@@ -620,7 +658,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     }
     s.normal=faceViewer(n,-ray);
     s.emission=color;
-    s.rough=clamp(.078f+.065f*wind*gust+.031f*rain+.37f*foam,.071f,.64f);
+    s.rough=clamp(.078f+.065f*wind*gust+.031f*rain+.37f*foam+.11f*(1.f-resolved),.071f,.64f);
     // Below the local horizon the adjacent swell occludes the sky. This
     // soft visibility cone also removes the thin bright outline otherwise
     // produced by a grazing Fresnel ray seeing a second distant whitecap.

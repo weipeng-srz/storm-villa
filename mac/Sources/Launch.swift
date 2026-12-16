@@ -371,6 +371,11 @@ final class CapeApp:NSObject,NSApplicationDelegate,NSWindowDelegate {
             alert.addButton(withTitle:"取消拍摄并关闭")
             if alert.runModal() != .alertSecondButtonReturn { return false }
             NotificationCenter.default.post(name:.capePhotoCancel,object:nil)
+            // The user already chose "cancel photo and close"; clearing the
+            // in-flight flag here prevents applicationShouldTerminate (run as
+            // the last window closes) from asking a second time while the
+            // background sample is still unwinding.
+            photoInFlight=false
         }
         _ = fullScreen.handle(.shouldClose)
         saveWindowFrameNow()
@@ -390,6 +395,7 @@ final class CapeApp:NSObject,NSApplicationDelegate,NSWindowDelegate {
             alert.addButton(withTitle:"退出并放弃照片")
             if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
             NotificationCenter.default.post(name:.capePhotoCancel,object:nil)
+            photoInFlight=false
         }
         saveWindowFrameNow()
         if let preference=fullScreen.handle(.shouldTerminate) {

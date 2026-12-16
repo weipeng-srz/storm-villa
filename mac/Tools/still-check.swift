@@ -228,7 +228,14 @@ import simd
     // Baseline panel count of the cooked estate (23 candidate groups). Update
     // only with a documented geometry change after checking ForestPanels'
     // panelCount on the new bake; never relax to hide a misaligned extraction.
-    static let expectedPanels=822
+    // Build10 cooked scene (7db57cf0, Gym/architecture/salon geometry) keeps
+    // all 23 candidate groups but "Tea room walls, coves and floor" drops from
+    // 16 to 14 panels: its cove top moved 4.39 -> 4.33 m and five old rectangles
+    // became three at the new height, so two end panels no longer exist. The
+    // shipped 6-block scan and the order-independent extraction both report 820
+    // (shuffle/drop checks agree); the 41-group cull audit is unchanged. Update
+    // only with a documented geometry change; never relax to hide misalignment.
+    static let expectedPanels=820
 
     // Settle boundary: StillView must not filter water, paving or contact
     // sites before 0.4 s of unchanged camera. A changed matrix, door pose or

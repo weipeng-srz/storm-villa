@@ -91,7 +91,7 @@ final class Overlay:NSView {
         return Adjustment(rawValue:focus)
     }
     @discardableResult func cycleFocus(_ direction:Int)->Bool {
-        guard mode>0,!clicks.isEmpty else{return false}
+        guard mode>0 || failed,!clicks.isEmpty else{return false}
         if let i=clicks.firstIndex(where:{$0.1==focus}) {
             let n=(i+direction+clicks.count)%clicks.count
             focus=clicks[n].1
@@ -104,7 +104,7 @@ final class Overlay:NSView {
     // Move to the nearest control in the pressed arrow direction. Up/Down
     // follow rows of the place grid and sliders; Left/Right walk a row.
     @discardableResult func moveFocus(_ dx:Int,_ dy:Int)->Bool {
-        guard mode>0,!clicks.isEmpty else{return false}
+        guard mode>0 || failed,!clicks.isEmpty else{return false}
         guard let current=clicks.first(where:{$0.1==focus}) else {
             // First arrow press: enter the page content (tabs + return are chrome).
             let content=clicks.dropFirst(min(8,clicks.count))
@@ -188,6 +188,9 @@ final class Overlay:NSView {
         box(rect,.abyss,17,border:NSColor.white.withAlphaComponent(0.146))
         NSGraphicsContext.restoreGraphicsState()
     }
+    private func axNote(_ text:String,_ x:CGFloat,_ y:CGFloat,_ width:CGFloat){
+        axText(text,NSRect(x:x,y:y,width:min(width,640),height:16))
+    }
     private func axText(_ text:String,_ rect:NSRect){
         guard !text.isEmpty else{return}
         axItems.append(AXItem(rect:rect,id:-1,role:.staticText,label:text,value:nil,hint:"",adjustment:nil))
@@ -248,7 +251,11 @@ final class Overlay:NSView {
         return result
     }
     private func postAXIfNeeded(){
-        let signature="\(failed)|\(loading.isEmpty)|\(mode)|\(clean)|\(focus)|\(resetArmed)|\(frozen)|\(statsOn)|\(audioUnavailable)|\(canRest)|\(state.place)|\(state.seated)|\(state.touring)|\(settings.quality)|\(settings.renderMode.rawValue)|\(settings.fullScreen)|\(settings.muted)|\(settings.photoSize)|\(settings.photoSamples)|\(settings.lightning)|\(settings.headBob)|\(axItems.count)"
+        // Include every value a VoiceOver element can expose so a slider drag
+        // (mouse), a loading-text change, a new error copy or a toast updates
+        // the accessibility tree instead of leaving stale AXValue/labels.
+        let sliders=Adjustment.allCases.map{String(format:"%.3f",settings[keyPath:$0.control.path])}.joined(separator:",")
+        let signature="\(failed)|\(loading)|\(failure?.title ?? "")|\(failure?.summary ?? "")|\(failure?.detail ?? "")|\(hint)|\(mode)|\(clean)|\(focus)|\(resetArmed)|\(frozen)|\(statsOn)|\(audioUnavailable)|\(canRest)|\(state.place)|\(state.seated)|\(state.touring)|\(settings.quality)|\(settings.renderMode.rawValue)|\(settings.fullScreen)|\(settings.muted)|\(settings.photoSize)|\(settings.photoSamples)|\(settings.lightning)|\(settings.headBob)|\(sliders)|\(axItems.count)"
         guard signature != axState else{return}
         axState=signature
         if NSWorkspace.shared.isVoiceOverEnabled {
@@ -321,9 +328,15 @@ final class Overlay:NSView {
         let totalW=CGFloat(buttons.count)*bw+CGFloat(max(0,buttons.count-1))*gap
         let buttonsY=max(top+12,h-56)
         var bx=cx-totalW/2
+        let buttonHints:[Int:String]=[900:"重试载入（R）",901:"在 Finder 中显示日志（L）",902:"退出应用"]
         for (title,id) in buttons {
-            button(title,NSRect(x:bx,y:buttonsY,width:bw,height:bh),id,mid:true)
+            button(title,NSRect(x:bx,y:buttonsY,width:bw,height:bh),id,mid:true,
+                   hint:buttonHints[id] ?? "按回车或空格激活")
             bx+=bw+gap
+        }
+        if buttonsY+38<=h-18 {
+            label("Tab / 方向键 选择   ·   回车 / 空格 激活   ·   R 重试   ·   L 显示日志",
+                  cx,h-17,9.5,.mist,track:0.3,center:true)
         }
         let boxTop=top
         let boxBottom=max(boxTop+34,buttonsY-12)
@@ -553,10 +566,12 @@ final class Overlay:NSView {
             group(["8 次","16 次","32 次","64 次"],3.52,260,[8,16,32,64].firstIndex(of:settings.photoSamples) ?? 1,
                   hint:"每张照片累积的采样次数")
             label(UXCopy.photoNote,x+36,y+82+step*4.12,11,.mist)
-            label("8K 照片峰值约需 3.5–4 GB 显存/内存；渲染中按 Esc 或 P 取消。",x+36,y+82+step*4.38,11,.mist)
+            label(UXCopy.photoMemoryPrefix+"；渲染中按 Esc 或 P 取消。",x+36,y+82+step*4.38,11,.mist)
             actions([(settings.photoLabel+"  切换尺寸",229,false),
                      (frozen ? UXCopy.resumeWorld:UXCopy.pauseWorld,227,frozen),
                      ("P  拍摄",228,false),("V  封面竖屏",84,false),("隐藏界面",230,false)])
+            axNote("P："+UXCopy.photoBanner+"；V："+UXCopy.photoCover,x+36,y+82+step*4.12,width-72)
+            axNote(UXCopy.hideInterfaceHelp,x+36,y+height-72,width-72)
         case 7:
             let lines=[("W A S D   /   方向键","移动；按住 Shift 加快脚步"),
               ("移动鼠标   /   滚轮","环顾与变焦；Esc 释放鼠标"),
@@ -569,7 +584,7 @@ final class Overlay:NSView {
               ("P   /   V","拍摄当前取景；封面竖屏壁纸（固定机位）"),
               ("空格   /   Tab",UXCopy.spaceHelp),
               ("菜单内键盘","Tab/方向键选择，回车或空格激活，←→调滑块，Esc 返回"),
-              ("菜单栏快捷键","⌘1–4 页签 · ⌘L ⌘, ⌘/ ⌘0")]
+              ("菜单栏快捷键",UXCopy.menuShortcuts)]
             let rows=max(1,(lines.count+1)/2)
             let rowStep=(height-102)/CGFloat(rows)
             let colW=(width-43)/2-24
@@ -592,6 +607,9 @@ final class Overlay:NSView {
             label("Tab / 方向键 选择   ·   回车 / 空格 激活   ·   ← → 调滑块   ·   Esc 返回",
                   cx,y+height-15,9.5,.mist,track:0.3,center:true)
         }
-        if messageUntil>now && !hint.isEmpty {drawToast(hint,h-46,w,cx,34)}
+        if messageUntil>now && !hint.isEmpty {
+            if h>=584 {drawToast(hint,h-46,w,cx,34)}
+            else {drawToast(hint,h-26,w,cx,23)}
+        }
     }
 }

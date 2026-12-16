@@ -763,10 +763,10 @@ enum PhotoBudget {
         guard longEdge >= 7680 else { return nil }
         if physicalMemory < (24 << 30) {
             let gb=max(1,Int(physicalMemory >> 30))
-            return "8K 照片峰值约需 3.5–4 GB 显存/内存，当前设备 \(gb) GB；建议改用 4K 或减少累积采样。仍可继续，按 Esc 可取消。"
+            return "8K 照片峰值约需 3.5–4 GB 显存/内存，当前设备 \(gb) GB；建议改用 4K 或减少累积采样。仍可继续，按 Esc 或 P 取消。"
         }
         if samples >= 64 {
-            return "8K × 64 次采样耗时较长，拍摄期间视角固定，可按 Esc 取消。"
+            return "8K × 64 次采样耗时较长，拍摄期间视角固定，按 Esc 或 P 取消。"
         }
         return nil
     }
@@ -777,7 +777,7 @@ enum PhotoBudget {
             let remaining=elapsed/Double(step)*Double(total-step)
             if remaining >= 1 { text+=String(format:" · 预计还需 %.0f 秒",remaining) }
         }
-        return text+" · 按 Esc 取消"
+        return text+" · 按 Esc 取消（或按 P）"
     }
 }
 
@@ -810,12 +810,12 @@ enum UXCopy {
     static let photoBanner="拍摄当前取景"
     static let photoCover="封面竖屏壁纸（固定机位）"
     static let photoNote="P 始终以摄影档、16:9 输出当前取景；V 使用固定封面机位输出 9:16 竖屏。"
-    static let menuShortcuts="⌘1 画质  ·  ⌘2 天气与时间  ·  ⌘3 漫游  ·  ⌘4 摄影  ·  ⌘0 返回漫游"
+    static let menuShortcuts="⌘L 地点 · ⌘, 天气 · ⌘1 画质 · ⌘2 漫游 · ⌘3 声音 · ⌘4 摄影 · ⌘/ 操作 · ⌘0 返回"
     static let loadingLong="仍在准备场景…\n已超过 120 秒，可继续等待，或按 ⌘Q 退出后重新启动。"
     static let startFailureAlert="可在错误页查看详情，或把日志发给开发者。"
     static let photoSaved="已保存到「图片 / 岬雨」"
     static let photoCancelled="已取消拍摄"
-    static let photoBusy="正在渲染照片，按 Esc 取消"
+    static let photoBusy="正在渲染照片，按 Esc 取消（或按 P）"
     static let seatNoneHint="走近沙发或座椅，再按 Z 坐下"
     static let seatTourHint="自动漫步中：先按 T 结束漫步，再按 Z 坐下"
     static let menuPauseNote="打开菜单时暂停移动、入座与自动漫步；风雨与声音继续"
