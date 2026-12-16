@@ -1,4 +1,4 @@
-> **【20:2x 更新：build33 转回退候选（`4891999`/源 `779cb66`）；最终=build34，见 `R6-build34s-diff.md`/`ROUND50 §⑯`】**
+> **【20:2x 更新：build33 转回退候选（`4891999`/源 `779cb66`）；现最终=build38（R7，item 100），见 `R7-build38.md`/`ROUND50 §⑱`；build34s=前一版/直接回退，见 `R6-build34s-diff.md`/§⑯】**
 
 # build33 vs build30 图像 diff 结论（`cr-d3469b9d6b4f51b8`）— 015 次级门控接线（Swift-only）
 

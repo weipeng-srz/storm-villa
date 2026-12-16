@@ -202,7 +202,7 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 
 ---
 
-## ⑮ round51 / build34（real-node 未采纳 → shim 重烘采纳）
+## ⑮ round51 / build34（real-node 未采纳 → shim 重烘采纳；build38 最终见 §⑱）
 
 - **real-node b34 `cr-a25d82122be764f4`（源 `f197016`）未采纳**：check34 红（canopy 96210≠96250）根因 = **Node/V8 运行时差异**（real Node V8 13.6→96210、shim V8 15.2→96250；同运行时一致；a01 不改 counts；非代码缺陷）；a43-19 仅备查。
 - **B-shim 重烘 build34 `cr-9f615dabb8d66519` 采纳**：check34s 绿（canopy 96250；CHECK_EXIT=0）；capture34s 完成；R6-build34s-diff 无可见回归；a43-20；源 `ade0290`；**运行时 pin 列长期项**（bake/check 同 Node/V8 并写入 build.json/fingerprint）。
@@ -234,8 +234,8 @@ qa5-light 按其独立 ROI 复算（`FINDINGS §12–§17`）与我的目标/构
 ## ⑱ R7/build38 终审与最终交付（21:30）
 
 - **最终交付候选 = build38 `cr-8d2258d42f25e622`（R7/item 100 闪电来源/能量/方向与雷声同一事件）；R6 = 71–72/100（取 71.5；范围 70–72；静态与 build34s 实质相同）→ 不验收**（`docs/R7-build38.md`；20 机位中 17 个仅 0.001–0.012% 像素差、max 15、>2=0.000%、3 个逐位相同（`lens/9`、`extra/poolDown`、`frozen/9`）；仅闪电帧才变；`docs/R6-build34s-diff.md` 保持历史）。
-- 构成：build34s + **item 100**（`Player.flashRange/flashEnergy` 由 `Sound.Listener` 同 strike 公式；energy 缩放；`Frame.optics.y` 仅 live flash 非 0；`Shared.flashSource/flashFacing`，`optics.y==0` 旧路径逐位不变；`Clouds.stormCore` 居中 `breakDirection*range`；`Light` 迎海/背风差异；player-check 断言）；**源 commit `cd19995`（父 `2a472c1`；5 文件 +80/−9：Shared/Clouds/Light.metal、Player.swift、player-check.swift）**；**Proof commit `a7836bd`**；source `9b1b42fa29b2c3e0976fa54f9085f60a8fab1306cfe215fa6850b57955d16716`；**a43-21**（4 输入；7,524B/138 行/sha `c2b9980f…f407`；回执见 trace）；**checks-b38 全绿**（CHECK_EXIT=0；still 820/nav 3.879mm/trace 34/26168/gym 156/4/234/gate 16384/shader 24/24；Proof 16 文件+log，**tracked Proof=96**）；repo app=build38；tests **122/122/0/0（25 文件）**。
-- **item 100 未做→已提交**（此前为部分/WIP）；**计数 67 已提交/16 部分/17 未做/0 验证；可独立生效 65；R 118/8/2/4/31**；部分 16=022/023/031/032/046/048/065/075/076/077/078/090/091/092/094/098；未做 17=016/024/026/027/028/035/037/041/042/049/050/084/088/089/093/096/099（不含 100）；015 已提交；a01/a07/a08/a11 9/9 不计入。
+- 构成：build34s + **item 100**（`Player.flashRange/flashEnergy` 由 `Sound.Listener` 同 strike 公式；energy 缩放；`Frame.optics.y` 仅 live flash 非 0；`Shared.flashSource/flashFacing`，`optics.y==0` 走旧逻辑（非闪电 day 帧受 shader 重编译有 ≤15/255 稀疏差，见 `R7-build38.md`）；`Clouds.stormCore` 居中 `breakDirection*range`；`Light` 迎海/背风差异；player-check 断言）；**源 commit `cd19995`（父 `2a472c1`；5 文件 +80/−9：Shared/Clouds/Light.metal、Player.swift、player-check.swift）**；**Proof commit `a7836bd`**；source `9b1b42fa29b2c3e0976fa54f9085f60a8fab1306cfe215fa6850b57955d16716`；**a43-21**（4 输入；7,524B/138 行/sha `c2b9980f…f407`；回执见 trace）；**checks-b38 全绿**（CHECK_EXIT=0；still 820/nav 3.879mm/trace 34/26168/gym 156/4/234/gate 16384/shader 24/24；Proof 16 文件+log，**tracked Proof=96**）；repo app=build38；tests **122/122/0/0（25 文件）**。
+- **item 100 部分→已提交**（此前为部分/WIP）；**计数 67 已提交/16 部分/17 未做/0 验证；可独立生效 65；R 118/8/2/4/31**；部分 16=022/023/031/032/046/048/065/075/076/077/078/090/091/092/094/098；未做 17=016/024/026/027/028/035/037/041/042/049/050/084/088/089/093/096/099（不含 100）；015 已提交；a01/a07/a08/a11 9/9 不计入。
 - 排序/回退：**b38 71–72（最终）≈ b34s 71–72（前一版/直接回退，R6 同）≈ b33 71–72（回退候选）≈ b30 视觉基准 ≈ b32 71.5（A20 无效，历史）> b28 71 > b26 70 > b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31/b32 历史；real-node b34 作废/仅参考；round51=real-node 未采纳→shim 重烘 build34 采纳；**R6 实验 b35/b36/b37+cull A/B 均弃（build38 跳过 b35–b37）**。
 - 关键读数（同 build34s）：064 全卡 PASS（P50 56.8/P95 97.7/sep 40.8/c 14.32/sat 30.6/B 39.2）；053 155/2/109/gray 14.27；054 12/558/palm 11.48；051 FAIL 同；082/081/095/house 同；v16 85.67；n1 26.75/8.18%、n4 26.96/24.35%；4K 84.06；whole 84.0/32.6/192.0。
 - 性能：窗口3 build20 有效 A/B + build34 同窗口离屏快筛（`docs/R51-PERF.md`，8–10 FPS，远未达 60 FPS）；build38 仅加 100（静态同、闪电帧才走新路径），未单独测（若后续采信 build38 快筛再更新）；b21–33 未测；60 FPS 未达；低档根因未锁定。运行时 pin 长期项。
