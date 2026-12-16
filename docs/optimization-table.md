@@ -1,6 +1,6 @@
 # 岬雨 100 条优化逐条验收表（trace-100，2026-12-16 19:10 build30 终态；重导自 `TRACEABILITY.md` + build30 行注）
 
-> **交付状态（最终：build30 `cr-ce02b83c3137e6d7`；lead 19:00 裁定；源 commit `addc5f5`（父 `ee9352b`））**：**build30**（= build26 + **4 shader `Film`/`Ocean`/`Clouds`/`Rain`**；source `37318a96048a433ef37e2dda711381f360a4932d5c6f864d1abaa63587e6759d`；created 18:45:16；`final-apps/build30.app`；capture30 18:46:00–18:46:32 完成 5 组 rc=0；**check30 绿**：`b30-check.log` → `Wind check passed cr-ce02b83c3137e6d7`/`Checks complete`/`CHECK_EXIT=0`；Proof `checks-b30` 16 文件待入 repo）；**repo 现仍 `ee9352b` clean=build26（未切；source commit 预计 19:00–19:02 落）**。
+> **交付状态（最终：build30 `cr-ce02b83c3137e6d7`；lead 19:00 裁定；源 commit `addc5f5`（父 `ee9352b`））**：**build30**（= build26 + **4 shader `Film`/`Ocean`/`Clouds`/`Rain`**；source `37318a96048a433ef37e2dda711381f360a4932d5c6f864d1abaa63587e6759d`；created 18:45:16；`final-apps/build30.app`；capture30 18:46:00–18:46:32 完成 5 组 rc=0；**check30 绿**：`b30-check.log` → `Wind check passed cr-ce02b83c3137e6d7`/`Checks complete`/`CHECK_EXIT=0`；Proof `checks-b30` 16 文件已入 repo）；**repo `mac/Build`=build30；源 commit `addc5f5`（父 `ee9352b`；4 shader `Film`/`Ocean`/`Clouds`/`Rain`；a43-16：9,492B/157 行/4 输入/sha256 `6d55b93d…84ba`）；a43-verify SOURCE_MATCH=yes/VERIFY_OK=yes；docs-only 已落（HEAD 见 git）**。
 >
 > **R6 新最终目标（`docs/R6-build30.md`）**：**build30 = 71–72/100（取 71.5；范围 70–72；QA-light 63.4 最高）→ 不验收**（未达 90）；排序 **b30 71–72 > b28 71（回退候选）> b26 70（次级回退）> b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；**b31 ≈ b30（QA-light 63.2）历史**；**无新 P0**。
 >

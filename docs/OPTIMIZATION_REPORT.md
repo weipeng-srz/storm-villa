@@ -268,7 +268,7 @@
 - 检查：`mac/Proof/cr-ce02b83c3137e6d7/checks-b30`（15 文件 + `b30-check.log`：`CHECK_EXIT=0`/`Checks complete for cr-ce02b83c3137e6d7`）；b30 compile-shader；still 820（Slate 136；818 仅 build14–19）；nav 4mm/3.879mm@seat10；audio/geometry/rain/wind/trace 全过；历史 `checks-b26`/`checks-b23`/`checks-b21` 保留。
 - 视觉：`docs/R6-build30.md`（71–72/取 71.5/70–72，不验收）、`docs/ROUND50.md`、`docs/ROUND50-FINAL.md`、`docs/TARGET-ANALYSIS.md`、`CapeRain-Codex/03-final-target.jpg`；回退候选 `R6-build28.md`（71）、次级 `R6-build26.md`（70）；历史 `R6-build27/29/31/23/24/25/21/20/18/13.md`、`R6-final.md`。
 - 性能：`docs/ROUND50-WINDOW.md`（窗口3 干净 A/B，仅 build20；build21–31 未测）、`verify-perf/FINAL.md` v8 §14、`perf-verify.md`；历史窗口1/2。
-- A43 溯源：a43-05=13、06=15、07=18、08=19、09=20、10=21、11 未产出、12=23、13/14 中间未采纳、15=26、**16=build30**（4 shader `Film`/`Ocean`/`Clouds`/`Rain`；source `37318a96…`==build30；源 commit `addc5f5`；`a43-verify-commit` SOURCE_MATCH=yes/VERIFY_OK=yes）；a43-01..04 未落。
+- A43 溯源：a43-05=13、06=15、07=18、08=19、09=20、10=21、11 未产出、12=23、13/14 中间未采纳、15=26、**16=build30**（9,492B/157 行/4 输入/sha256 `6d55b93d…84ba`；4 shader `Film`/`Ocean`/`Clouds`/`Rain`；source `37318a96…`==build30；源 commit `addc5f5`；`a43-verify-commit` SOURCE_MATCH=yes/VERIFY_OK=yes）；a43-01..04 未落。
 - 100 条/海量审计：`/tmp/caperain-opt/TRACEABILITY.md`（693 行）、`/tmp/caperain-opt/BATCH3-PLAN.md`（259 行）、`qa5/{light,world,perf,integrity}/FINDINGS*.md`、`round50/{ASSIGNMENTS,STATUS}.md`。
 ## 7. 未完成、回退与风险
 
