@@ -255,10 +255,10 @@ inline float4 reflectedLeafWet(MeshVertex a,float4 dye,float2 st,float lod,
         // Build17 calibration (a03 v2): same relaxed side gate and
         // red-forward / blue-down cuticle tint as floraCuticle.
         float absorption=(.58f*rain+.42f*cover)*(.195f+.084f*basal+.037f*worn)
-                        *mix(1.03f,.96f,side);
+                        *mix(1.00f,.94f,side);
         float interlayer=smoothstep(.27f,.96f,dye.a);
-        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)*float3(1.12f,1.09f,.65f)
-                *mix(1.f,.816f+.184f*interlayer,rain)*mix(.95f,1.07f,side);
+        pigment*=(.748f+.252f*dye.a)*(1.f-absorption)*float3(1.12f,1.09f,.60f)
+                *mix(1.f,.816f+.184f*interlayer,rain)*mix(.99f,1.12f,side);
         // The same water-film sheen the raster cuticle adds on the weather
         // side. Here the reflected ray defines the view and mirror, and the
         // leaf's distance to the real eye keeps the near falloff identical.

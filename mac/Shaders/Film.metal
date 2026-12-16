@@ -129,6 +129,12 @@ inline float3 edgeCoverage(texture2d<float> image,depth2d<float,access::read> de
     // while preserving small capillary rings and continuous material grain.
     float mean=((N+S+W+E)*2.f+NW+NE+SW+SE)*(1.f/12.f);
     float isolation=smoothstep(.23f,.76f,abs(mean-C)/span);
+    // An isolated impulse is one pixel whose two across-neighbours agree; a
+    // step edge has its two sides on opposite sides of the pixel. Only the
+    // former takes the impulse blend, so long rails and window frames keep
+    // their contrast instead of being pulled toward the neighbour by a
+    // constant floor whenever the edge shifts across a column.
+    isolation*=1.f-smoothstep(.78f,.99f,abs(a-b)/max(span,.001f));
     float weight=(liquid?.062f:plant?.314f:.137f)+.091f*silhouette;
     float sub=weight*isolation*isolation;
     float boundary=seam?1.f:max(silhouette,pane?.93f:plant?.83f:liquid?.21f:.87f+.13f*support);
@@ -224,6 +230,11 @@ kernel void temporal(constant Frame &f [[buffer(0)]],
                 float lo=min(curDist,min(min(nearL,nearR),min(nearD,nearU)));
                 float hi=max(curDist,max(max(nearL,nearR),max(nearD,nearU)));
                 float foreground=smoothstep(.28f,.72f,(hi-lo)/max(.08f,curDist));
+                // Hold the silhouette guard with camera motion: a still or
+                // slowly turning camera already rejects uncovered sky and
+                // door frames through the depth test, while thin mullions
+                // along a slow turn need their history to stay steady.
+                foreground*=smoothstep(.12f,.70f,speed);
                 // A moving door bank moves both the frame and the pane
                 // reflection behind the fixed glass; drop old radiance
                 // there while the leaf is in transit.

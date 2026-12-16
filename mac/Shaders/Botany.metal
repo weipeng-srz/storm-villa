@@ -499,10 +499,10 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
     // the side gate on absorption/albedo so inner blades lift, and move the
     // cuticle tint red-forward, blue-down (R +8.7%, G +1.4%, B -9.7%).
     float absorption = (.58f * rain + .42f * wet) * (.195f + .084f * basal + .037f * worn)
-                     * mix(1.03f, .96f, side);
+                     * mix(1.00f, .94f, side);
     float interlayer = smoothstep(.27f, .96f, access);
-    s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.12f,1.09f,.65f)
-              * mix(1.f, .816f + .184f * interlayer, rain) * mix(.95f, 1.07f, side);
+    s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.12f,1.09f,.60f)
+              * mix(1.f, .816f + .184f * interlayer, rain) * mix(.99f, 1.12f, side);
     // The baked exposure estimates crowding towards the stem. On a leaf
     // arching clear of the crown, reserve most of the occlusion for the
     // actual light rays. Folds on its underside retain the contact shade.

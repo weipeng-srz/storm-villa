@@ -14,24 +14,43 @@ const line=(m,n,fn,mat,r=.0028)=>m.path(samples(n,fn),r,mat,false,n*2,5)
 
 // Roll the binding from one face to the other. The two rims share their
 // positions with the cut panels, even where the fill is under pressure.
+// The roll's attachment rings are tucked one tenth of the fill thickness
+// inside the pillow (h=.08..0.92) instead of lying tangent on the faces:
+// tangent rings z-fought the shell along the seam and showed up as a dotted
+// dark stitch line on the sunlit edge. The roll keeps a little width at the
+// corners so the four welts overlap there instead of pinching to a point.
 function binding(m,cols,rows,p,trim,w,d,radius,pillowcase=false){
   for(const side of [0,1]){
     for(const lengthwise of [true,false]){
       const edge=lengthwise?(a,b,h)=>p(a,b,h):(a,b,h)=>p(b,a,h)
       const n=lengthwise?cols:rows,inset=side+(1-2*side)/(lengthwise?rows:cols)
       const forward=(lengthwise===Boolean(side))!==pillowcase
-      m.sheet(n,4,(s,t)=>{
+      const tangent=(s,face)=>{
+        const e=.5/n,a=max(0,s-e),b=min(1,s+e)
+        const p0=edge(a,side,face),p1=edge(b,side,face)
+        return p1.map((v,j)=>v-p0[j])
+      }
+      m.sheet(n,6,(s,t)=>{
         const h=.5-.5*cos(pi*(forward?t:1-t))
-        const q=edge(s,side,h)
+        const q=edge(s,side,.08+.84*h)
         if(!t||t===1)return q
-        const r=edge(s,inset,.5)
-        const slope=edge(s,side,.5).map((a,j)=>a-r[j])
+        // Roll along the in-plane outward bisector of the two faces, not the
+        // one-cell mid-plane slope: that chord is contaminated by the rolled
+        // shoulder (and the corner ears), which tilted the welt into the
+        // pillow in places and let its outer arc sink behind the face edge.
+        // Both face chords are tangent to their own face, and the component
+        // along the seam is removed so the welt bulges straight outward.
+        const a0=edge(s,side,0),b0=edge(s,inset,0)
+        const a1=edge(s,side,1),b1=edge(s,inset,1)
+        let out=[0,1,2].map(j=>(a0[j]-b0[j])+(a1[j]-b1[j]))
+        const T=tangent(s,0).map((v,j)=>v+tangent(s,1)[j])
+        const tt=T[0]*T[0]+T[1]*T[1]+T[2]*T[2]
+        if(tt>1e-12){const d=(out[0]*T[0]+out[1]*T[1]+out[2]*T[2])/tt;out=out.map((v,j)=>v-T[j]*d)}
         // Keep the welt full size even where the seam rests on the mattress.
         // Shrinking it with the bed height left the bottom seam uncovered;
         // the lower half of the roll is simply pressed into the bed.
-        const size=radius
-        const roll=size*sin(pi*t)*ramp(n*min(s,1-s))/max(.0001,hypot(...slope))
-        return q.map((a,j)=>a+slope[j]*roll)
+        const roll=radius*sin(pi*t)*(.42+.58*ramp(n*min(s,1-s)))/max(.0001,hypot(...out))
+        return q.map((a,j)=>a+out[j]*roll)
       },trim,(s,t)=>[s*(lengthwise?w:d),t*radius*pi])
     }
   }
@@ -196,7 +215,7 @@ function pillow(m,[x,z,width,height,fill,lean,yaw,roll,mat,piping,phase]){
     const a=u*width*.5*(.955+.026*v*v-.036*u**6*v**6)+.014*sin(phase+4*v)*u*u
     const tuck=(.043+.015*sin(phase))*bell((u-.53*cos(phase))/.29)*max(0,v)
     const b=v*height*.5*(.938+.049*u*u-.057*u**6*v**6)+.011*sin(5*u+phase)*v*v-tuck
-    const ear=.019*u*v+.016*cos(6*u+phase)*v*v+.008*sin(8*v+phase+3*u)*u**6
+    const ear=.013*u*v+.016*cos(6*u+phase)*v*v+.006*sin(8*v+phase+3*u)*u**6
     const c=face*loft+ear+.006*sin(15*u-3*v+phase)*v**6
     const py=b*cos(roll)+a*sin(roll),pz=py*sin(lean)+c*cos(lean)
     const px=a*cos(roll)-b*sin(roll)
@@ -210,7 +229,7 @@ function pillow(m,[x,z,width,height,fill,lean,yaw,roll,mat,piping,phase]){
   // faces into the same plane and overlapped them). The compressed band is
   // narrower and its knee wider, so the contact silhouette is a soft curve
   // instead of a square flat edge.
-  const band=flat?.036:.032, knee=flat?.014:.012, floor=-.0005
+  const band=flat?.036:.032, knee=flat?.018:.020, floor=-.0017
   const shell=(s,t,f)=>{
     const p=point(s,t,f)
     const bottom=point(s,t,-1)[1]
@@ -224,7 +243,7 @@ function pillow(m,[x,z,width,height,fill,lean,yaw,roll,mat,piping,phase]){
   for(const f of [-1,1]){
     m.sheet(cols,rows,(s,t)=>shell(f<0?1-s:s,t,f),mat,(s,t)=>[cut(2*s-1)*width*.5,cut(2*t-1)*height*.5])
   }
-  binding(m,cols,rows,(s,t,h)=>shell(s,t,2*h-1),piping,width,height,.003,true)
+  binding(m,cols,rows,(s,t,h)=>shell(s,t,2*h-1),piping,width,height,.0036,true)
 }
 
 export function bed(m,guest){

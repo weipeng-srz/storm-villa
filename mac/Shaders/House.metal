@@ -29,7 +29,7 @@ inline float roomAtlasSpan(texture2d<float> image,float2 gx,float2 gy){
 inline float roomAtlasBias(uint id,float span){
     if(id==2u)return .46f;
     float minify=smoothstep(1.8f,3.8f,span);
-    return (id==0u?.10f:.02f)*minify;
+    return (id==0u?.10f:.0f)*minify;
 }
 inline float3 roomAtlas(texture2d<float> image,uint id,float2 q,float2 gx,float2 gy){
     float2 origin=float2(id&1u,1u-(id>>1u))*.5f;
@@ -570,7 +570,7 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
         // Dry honed stone sits a hair warmer/brighter than the raw cut; this
         // restores the table's diffuse floor while the coat and roughness
         // keep the wet-film highlight off.
-        s.albedo*=1.f+.030f*honed;
+        s.albedo*=1.f+.046f*honed;
         // Mask the vein height into the joint so the tile-origin jump cannot
         // tilt the normal on the one pixel that crosses it; the groove keeps
         // its own profile.
@@ -592,7 +592,7 @@ inline void finishRoom(thread Surface &s,VertexOut i,constant Frame &f,texture2d
             // Dry honed stone keeps the full vein relief: the raised dry
             // roughness and lower coat soften its micro-shading, so a small
             // amplitude lift keeps the travertine figure readable at 720p.
-            float relief=(fissure*(1.f+.12f*honed)+.051f*pores)*relDetail;
+            float relief=(fissure*(1.f+.22f*honed)+.051f*pores)*relDetail;
             float depth=height+(rock?.0039f:.00263f)*relief;
             s.normal=roomRelief(p,n,depth*(1.f-.68f*honed),rock?.224f:.13f-.073f*honed);
             // Spread sub-pixel highlights on the rounded edge where

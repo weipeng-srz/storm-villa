@@ -40,7 +40,13 @@ export class Plant{
     const thickness=solid?(.00036+.00054*clamp(width))*(1.06-.29*curled):0
     const n=solid?(detail>1?8:6):fan?6:thin||detail<1?2:4
     const m=solid?(detail>1?13:9):fan?11:thin?4:detail<1?5:detail>1?9:6
-    b.lamina(n,m,thickness,(fraction,t,depth,layer)=>{
+    // Build the lamina's mid-surface once per parameter, then offset the
+    // front/back/rim along the true local normal. The old code offset the
+    // thickness along the midrib plane's normal; where roll/twist tilted the
+    // blade away from that plane the back shell poked through the front and
+    // the two thin skins crossed in whole grid cells (the rectangular dark
+    // grid in near broadleaves). The mid-surface and attributes are identical.
+    const surface=(fraction,t)=>{
       // Concentrate two extra rings close to the ridge of the midrib.
       const a=fraction*2-1
       const u=solid?.5+.5*a*(.057+.943*abs(a)**1.37):fraction
@@ -66,10 +72,34 @@ export class Plant{
       const ao=.44+.34*clamp(t*2.4)+.12*(1-age)+.065*side
       const rib=solid?.027*w*Math.exp(-side*47.)*(1.31-t):0
       const slope=rise-old*span*.15+bow*4*(1-2*t)
-      const d=(depth+rib)/Math.max(.001,Math.sqrt(slope*slope+length*length))
+      const inv=1/Math.max(.001,Math.sqrt(slope*slope+length*length))
+      const d=rib*inv
       const forward=sweep-d*slope
-      b.point(x+c*forward-s*lateral,y+lift+d*length,z+s*forward+c*lateral,u,t,k,seed,age,ao,
-        bend,amp*(.19+.81*side)*t*t,layer)
+      return {p:[x+c*forward-s*lateral,y+lift+d*length,z+s*forward+c*lateral],
+        u,t,side,ao,bend,slope,inv,flutter:amp*(.19+.81*side)*t*t,
+        path:[-slope*c*inv,length*inv,-slope*s*inv]}
+    }
+    const eps=.0016
+    b.lamina(n,m,thickness,(fraction,t,depth,layer)=>{
+      const base=surface(fraction,t),q=base.p,path=base.path
+      let n=path
+      if(depth!==0){
+        const fu0=Math.max(0,fraction-eps),fu1=Math.min(1,fraction+eps)
+        const ft0=Math.max(0,t-eps),ft1=Math.min(1,t+eps)
+        const du=[surface(fu1,t).p,surface(fu0,t).p]
+        const dt=[surface(fraction,ft1).p,surface(fraction,ft0).p]
+        let nx=(du[0][1]-du[1][1])*(dt[0][2]-dt[1][2])-(du[0][2]-du[1][2])*(dt[0][1]-dt[1][1])
+        let ny=(du[0][2]-du[1][2])*(dt[0][0]-dt[1][0])-(du[0][0]-du[1][0])*(dt[0][2]-dt[1][2])
+        let nz=(du[0][0]-du[1][0])*(dt[0][1]-dt[1][1])-(du[0][1]-du[1][1])*(dt[0][0]-dt[1][0])
+        const nl=Math.hypot(nx,ny,nz)
+        if(nl>1e-12){
+          nx/=nl;ny/=nl;nz/=nl
+          if(nx*path[0]+ny*path[1]+nz*path[2]<0){nx=-nx;ny=-ny;nz=-nz}
+          n=[nx,ny,nz]
+        }
+      }
+      b.point(q[0]+depth*n[0],q[1]+depth*n[1],q[2]+depth*n[2],
+        base.u,t,k,seed,age,base.ao,base.bend,base.flutter,layer)
     })
   }
 

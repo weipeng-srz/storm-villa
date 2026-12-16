@@ -37,7 +37,16 @@ class Margin extends Plant{
     const phases=this.r(0,TAU),rows=48
     stalk(b,path,leaf.stem,seed,age,t=>.002+.0054*(1-t)**1.21,8,rows,.557)
     const dir=new Vector3(),side=new Vector3(),up=new Vector3()
-    const cuts=[[0],...tears,[rows]]
+    // Tear rows/depths follow this paddle's own seed and age instead of the
+    // fixed row/depth list, so neighbouring paddles never show the same
+    // ladder of rectangular slots. Stay ordered and clear of the ends.
+    const order=tears.map(([row,depth],i)=>[
+      Math.max(2,Math.min(rows-2,Math.round(row+(this.rng()*2-1)*1.7))),
+      depth*(.66+.68*this.rng())*clamp(.55+age*.55,.6,1.15)])
+      .sort((a,b)=>a[0]-b[0])
+    for(let i=1;i<order.length;i++)if(order[i][0]<=order[i-1][0]+1)
+      order[i][0]=Math.min(rows-2,order[i-1][0]+2)
+    const cuts=[[0],...order,[rows]]
     for(let j=1;j<cuts.length;j++){
       const [lo,start]=cuts[j-1],[hi,end]=cuts[j]
       const n=20,m=hi-lo
@@ -48,13 +57,16 @@ class Margin extends Plant{
         side.set(-dir.z,0,dir.x).normalize().applyAxisAngle(dir,roll+twist*t)
         up.crossVectors(side,dir)
         const gap=k=>k?clamp((d*Math.sign(k)-abs(k))/(1-abs(k)))**1.29:0
-        const split=gap(start)*exp(-.55*m*v)-gap(end)*exp(-.55*m*(1-v))
+        const mouthTaper=.40+.32*seed
+        const split=gap(start)*exp(-mouthTaper*m*v)-gap(end)*exp(-mouthTaper*m*(1-v))
         const span=width*(.016+arc(t**1.16)**.623)*(.913+.143*t)
         const ripple=sin(32*t+5*d+phases)+.42*sin(56*t+3*d+4*phases)
         const veins=cos(26*PI*t-3.2*r+phases)*.011
         const along=span*(r*(.169+.052*ripple)*arc(t)+.061*split)
         const across=span*d*(1+.034*ripple*r**3-.044*abs(split))
-        const h=span*((.43-.73*t)*r+.102*ripple*r**3+.042*exp(-84*d*d)+veins*r+
+        // The reinforced keel narrows and lowers toward the tip.
+        const keel=.042*exp(-84*d*d*(1.1+.9*t))*(1-.38*t)
+        const h=span*((.43-.73*t)*r+.102*ripple*r**3+keel+veins*r+
           .116*split+.062*d*arc(t))+depth
         const edge=.28*abs(split)
         b.point(x+along*dir.x+across*side.x+h*up.x,y+along*dir.y+across*side.y+h*up.y,
@@ -65,7 +77,9 @@ class Margin extends Plant{
       // rolled rim and back face from reading as a slab at arm's length.
       const half=.00031
       b.patch(n,m,(u,v)=>emit(u,v,half,1))
-      b.patch(n,m,(u,v)=>emit(1-u,v,-half,2))
+      // The mirrored back grid needs the opposite diagonal so front and
+      // back straddle the same physical cell instead of crossing in it.
+      b.patch(n,m,(u,v)=>emit(1-u,v,-half,2),true)
       for(const s of [0,1]){
         b.patch(1,m,(u,v)=>emit(s,v,(2*u-1)*half,3))
         const cut=s?end:start

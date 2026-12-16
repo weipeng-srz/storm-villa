@@ -137,23 +137,26 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
     // The opening is narrow: a broad glow washes the whole western sky to
     // grey, so keep the soft lip close to the slit and let the sharp core
     // carry the light.
-    float illumination=exp2(-side*side*24.f)*toward;
+    float illumination=exp2(-side*side*34.f)*toward;
     float overcast=illumination*exp2(-slope*slope*664.f);
     // Ragged lower and upper lips intercept different parts of the source.
     // The narrow opening follows their overlap as the banks shear apart.
-    float slit=smoothstep(-.039f,.003f,slope+.012f*(scales-.5f))
-              *(1.f-smoothstep(.001f,.036f,slope+.013f*(tatters-.5f)));
-    float offset=side+.0021f+.005f*(scales-.5f);
-    float aperture=exp2(-offset*offset*706.f)*slit*toward*storm;
+    float slit=smoothstep(-.026f,.002f,slope+.012f*(scales-.5f))
+              *(1.f-smoothstep(.000f,.024f,slope+.013f*(tatters-.5f)));
+    float offset=side+.0021f+.0025f*(scales-.5f);
+    float aperture=exp2(-offset*offset*1700.f)*slit*toward*storm;
     float source=skyBreakPower(f);
-    float incoming=source*(.042f*overcast+.40f*aperture);
+    float incoming=source*(.008f*overcast+.98f*aperture);
     float bright=saturate(.24f+.49f*high+.29f*scales+.48f*(amount-.87f));
-    // Mid-tone storm cloud is a deeper blue than the old near-black base;
-    // the dense base still falls toward the dark end of the ramp.
-    float3 skylight=mix(float3(.165f,.260f,.368f),float3(.078f,.152f,.255f),bright);
+    // Final-target sky: a brighter, bluer storm deck. The upper mass reads
+    // blue-grey while the low base over the gap stays deeper, so the narrow
+    // hot gap and its silver beams keep their local contrast.
+    float3 skylight=mix(float3(.230f,.425f,.630f),float3(.135f,.295f,.515f),bright);
     // Cloud bases sit in their own shadow unless the gap lights them.
-    skylight*=1.f-.33f*bank-.14f*bank*(1.f-.75f*illumination);
+    skylight*=1.f-.33f*bank-.06f*bank*(1.f-.75f*illumination);
     skylight+=float3(.705f,.871f,1.f)*incoming*(1.27f-.78f*scales);
+    skylight*=1.f-.78f*(1.f-smoothstep(.02f,.09f,d.y));
+    skylight*=mix(float3(1.f,.94f,.87f),float3(1.f,1.07f,1.17f),smoothstep(.04f,.22f,d.y));
     skylight=mix(clearSky,skylight,storm);
 
     // Front-to-back extinction. Interpolate the two slab intersections
@@ -178,11 +181,11 @@ inline float4 clouds(float3 d,float jitter,constant Frame &f,texture3d<float> te
         float occlusion=humidityAt(tex,p+breakDirection*.086f);
         float silver=exp2(-max(.0f,occlusion-.258f)*6.8f);
         float coverage=1.f-exp2(-rho*tauStep);
-        float3 interior=mix(float3(.014f,.037f,.069f),float3(.091f,.161f,.229f),silver);
+        float3 interior=mix(float3(.030f,.062f,.108f),float3(.120f,.205f,.295f),silver);
         interior*=1.29f-.41f*base+.18f*(erosion-.5f);
         // Density and light direction darken the underside of thick bases
         // while the gap-facing tops keep their silver.
-        float shade=1.f-.34f*smoothstep(.32f,.72f,base)*(1.f-.72f*illumination)
+        float shade=1.f-.12f*smoothstep(.32f,.72f,base)*(1.f-.72f*illumination)
                        *(1.f-.35f*k);
         interior*=shade;
         interior+=float3(.85f,.944f,1.f)*(incoming*(.097f+.873f*silver));

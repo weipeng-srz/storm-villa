@@ -124,13 +124,19 @@ export class Bed {
     this.skin.push(kind,normalized(seed),normalized(age),normalized(ao))
     this.flex.push(this.phase,ushort(bend*clip*.8),ushort(flutter*clip*4.),ushort(glow*.6))
   }
-  patch(n,m,emit){
+  // `mirrored` swaps the diagonal for a back shell whose grid is built
+  // with emit(1-u,...). Mirroring u reverses the physical u direction, so
+  // the same local diagonal becomes the opposite diagonal in world space.
+  // Matching the front diagonal keeps the two thin shells parallel; the
+  // swapped order also preserves the downward winding/normal.
+  patch(n,m,emit,mirrored=false){
     const first=this.xyz.length/3
     for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
       emit(i/n,j/m)
       if(i===n||j===m)continue
       const a=first+j*(n+1)+i,b=a+n+1
-      this.indices.push(a,a+1,b,b,a+1,b+1)
+      if(mirrored)this.indices.push(a,a+1,b+1,a,b,b+1)
+      else this.indices.push(a,a+1,b,b,a+1,b+1)
     }
   }
   // Tangentially independent front, back and rim normals preserve the
@@ -141,7 +147,7 @@ export class Bed {
       return
     }
     this.patch(n,m,(u,v)=>emit(u,v,thickness*.5,1))
-    this.patch(n,m,(u,v)=>emit(1-u,v,-thickness*.5,2))
+    this.patch(n,m,(u,v)=>emit(1-u,v,-thickness*.5,2),true)
     for(const side of [0,1]){
       this.patch(1,m,(t,v)=>emit(side,v,(t-.5)*thickness,3))
       this.patch(n,1,(u,t)=>emit(u,side,(t-.5)*thickness,3))

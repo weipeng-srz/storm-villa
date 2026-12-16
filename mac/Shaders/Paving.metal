@@ -225,15 +225,21 @@ inline float terraceGlint(float3 n,float3 v,float3 l,float range,float rough,flo
     // the viewer side of the mirror, so rows 520+ stayed dark. Break the
     // tail with a deterministic per-flag ripple pick instead, so separate
     // glints appear toward the leaf edge instead of one continuous column.
-    float tail=smoothstep(.20f,.26f,dy);
+    // The aligned gate fades to zero just past the point mirror (rows
+    // 520+), and it also multiplied the far term, so the tail stayed at
+    // 0.00% even after the pick fix. Give the far tail its own looser
+    // gate, and let the pick vary with cross-track, along-track and range
+    // so it cannot collapse to a constant over one flagstone.
+    float beyond=smoothstep(.018f,.15f,aligned)*smoothstep(.002f,.022f,coat);
+    float tail=smoothstep(.19f,.25f,dy);
     float2 qf=float2(crossTrack,.56f*dy)/
               float2(width*(.016f+.032f*blur+.027f*footprint)*(1.f+.10f*widen),
                      .42f+.09f*blur+.081f*footprint);
     float far=1.f/(1.f+dot(qf,qf));
-    float pick=fract(dot(n.xz,float2(23.7f,19.1f))+range*.173f);
-    float breakUp=smoothstep(.40f,.60f,pick);
-    float factor=gate*mix(3.32f,1.12f,blur)*(distribution/width);
-    return factor*(lobe*lobe*(1.f+1.40f*stretch)+1.12f*far*far*tail*breakUp);
+    float pick=fract(dot(n.xz,float2(23.7f,19.1f))+range*1.73f+dy*9.3f+crossTrack*4.1f);
+    float breakUp=smoothstep(.34f,.54f,pick);
+    float factor=mix(2.60f,.85f,blur)*(distribution/width);
+    return factor*(gate*lobe*lobe*(1.f+1.30f*stretch)+2.60f*far*far*tail*breakUp*beyond);
 }
 
 inline void deckMaterial(thread Surface &s,VertexOut i,constant Frame &f,texture2d<float> slate){

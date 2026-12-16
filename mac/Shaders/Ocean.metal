@@ -111,7 +111,7 @@ inline float3 farSea(float3 background,float3 dir,float2 coast,float2 west,
     // layer (via horizonLight) and the mesh emission carry. At the 700-890 m
     // hand-off the far fog then matches the mesh channels; the h gradient
     // opens into the horizon glow without a brightness step.
-    float3 fog=displaySRGB(mix(float3(.0835f,.1652f,.2485f),float3(.0474f,.0992f,.1527f),
+    float3 fog=displaySRGB(mix(float3(.0877f,.1735f,.2610f),float3(.0497f,.1042f,.1604f),
                                saturate(h*(1.f-.25f*mist))));
     float3 colour=fog*(1.f+contrast*(.226f*crest+.124f*(group-.5f)+.105f*(detail-.5f)));
     colour+=float3(.119,.14,.162)*spray;
@@ -252,20 +252,21 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
         float pm=b.k<.35f?1.f:.25f;
         float2 phaseGrad=float2(dot(warp,patchSlopeX),dot(warp,patchSlopeZ));
         float angle=b.k*(along+turn*bend+dot(warp,currentWarp)+dot(refraction,current))
-                   +3.0f*pm*dot(warp,patchVec)
+                   +4.0f*pm*dot(warp,patchVec)
                    -b.omega*t+b.phase;
         float2 grad=(d+turn*bendGradient)*b.k;
         // driftP = (.041,-.052)*x + (.083,.039)*y, so d/dx and d/dy are the
         // column combinations below (verified against finite differences).
         grad+=b.k*float2(dot(skew,float2(.041,-.052))+dot(refraction,slopeX),
                          dot(skew,float2(.083,.039))+dot(refraction,slopeZ));
-        grad+=3.0f*pm*phaseGrad;
+        grad+=4.0f*pm*phaseGrad;
         // Both sidebands move at the group speed. Their oblique interference
         // lets separate, short sections of a front curl and then subside.
         float2 axisA=(crossDir*.851f+d*.327f)*b.k;
         float2 axisB=(crossDir*-.416f+d*.465f)*b.k;
         float2 group=float2(dot(p,axisA),dot(p,axisB))-
-                     float2(.1635,.2325)*b.omega*t+b.phase*float2(1,2.31);
+                     float2(.1635,.2325)*b.omega*t+b.phase*float2(1,2.31)
+                     +float2(2.8f,2.2f)*pm*patch;
         float breadth=b.k<.35f?.427f:.332f;
         float2 strength;
         float2 derivativeAmp=-sincos(group,strength)*float2(breadth,.249f);
@@ -294,7 +295,7 @@ inline void waveSwell(thread VertexOut &i,constant Frame &f) {
             scale*=sf;
         }
         float amp=scale*envelope;
-        float2 dAmp=scale*(derivativeAmp.x*axisA+derivativeAmp.y*axisB)*patchMod
+        float2 dAmp=scale*(derivativeAmp.x*(axisA+2.8f*pm*patchGrad)+derivativeAmp.y*(axisB+2.2f*pm*patchGrad))*patchMod
                    +scale*baseEnvelope*(.12f*pm)*patchGrad+envelope*dScale;
         float q=b.chop*(.921f+.102f*shelf+.083f*shoaling)/qDen;
         float2 dQ=b.chop/qDen*(.102f*dShelf+.083f*dShoaling);
@@ -441,7 +442,11 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // Breaker patches outlive a single crest. The dominant group advances
     // at half phase speed while the wind-driven skin runs across it.
     float groupSpeed=.5f*waveBands[0].omega/waveBands[0].k;
-    float sector=noise2((point-dir*(groupSpeed*t))*float2(.026,.043));
+    // Smooth world-anchored warp of the 38x23 m sector cells: the fixed
+    // cell lattice was still readable as row-periodic foam/gloss; a slow
+    // sinusoidal patch breaks that lattice without adding a noise fetch.
+    float2 sectorWarp=float2(sin(.021f*point.x+.7f*point.y),cos(.017f*point.x-.6f*point.y));
+    float sector=noise2((point-dir*(groupSpeed*t))*float2(.026,.043)+.55f*sectorWarp);
     float scatter=saturate(.29f+.164f*height+.35f*compression+.33f*(sector-.5f));
     float back=saturate(dot(-ray,normalize(float3(.83,.198,.523))));
     float beach=i.uv.y;
@@ -483,7 +488,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float4 wake=smoothstep(threshold-.098f,threshold+.103f,i.fx+.85f*breakup);
     float aged=max(max(.89f*wake.x,.79f*wake.y),max(.63f*wake.z,.41f*wake.w));
     // Old froth is carried back over the shelf; offshore it thins out sooner.
-    aged*=.58f+.42f*shelf;
+    aged*=.60f+.40f*shelf;
     float leak=.68f*chopBand.b+.34f*chopBand.a+.37f*fine.b;
     float2 tracer=p-.58f*shift-float2(.29f,.081f)*t-.183f*drift;
     float4 lace=micro.sample(repeatFilter,tracer*float2(.046,.026)+.027f*chopBand.xy);
@@ -528,8 +533,8 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float mist=smoothstep(.237f,.561f,compression)*smoothstep(-.41f,.93f,rising);
     mist*=smoothstep(.31f,.84f,tear)*wind*gust*resolved;
     froth=saturate(froth+.218f*mist*(1.f-froth));
-    float bright=.592f+.135f*group+.178f*grains+.102f*saturate(n.y)+.061f*ragged;
-    float3 white=float3(.783,.882,.967)*bright;
+    float bright=.612f+.140f*group+.180f*grains+.105f*saturate(n.y)+.062f*ragged;
+    float3 white=float3(.860f,.925f,.985f)*bright;
     float mottling=saturate(.52f+.64f*(chopBand.r-.5f)+.31f*(fine.g-.5f)+.17f*turbulence);
     float3 deep=linearize(body)+float3(.005,.014,.021)*(aged+.41f*steep);
     // A wind ripple tilts the face through the reflected cloud bank. Limit
@@ -555,8 +560,15 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     // The reference storm keeps its white water on the shelf; offshore the
     // same pattern reads as scattered caps. Weight the froth toward the
     // shore without touching the near-surf density.
-    froth*=.60f+.40f*shelf;
-    float3 open=mix(deep,linearize(white),froth*(.51f+.49f*froth));
+    froth*=.66f+.34f*shelf;
+    // build22 overshot foam coverage (pure-sea white 22.8% vs target 12.9%,
+    // surf 2.1x). Pull the boost back and weight it off the shore so mid/far
+    // keep their caps while near/surf return to target.
+    froth=saturate(froth*(1.28f-.34f*shelf));
+    // Troughs: deep water still darker than b22 (p5 71 vs 48) while the foam
+    // plateau is held near Y~180 by the lower white/bright values.
+    deep*=.71f;
+    float3 open=mix(deep,linearize(white),froth*(.54f+.46f*froth));
     float foam=froth,opacity=coverage;
     if(tide>0.f || beach>.01f){
         // Run-up and return flow share the phase of the displaced lip.
@@ -642,7 +654,7 @@ inline void waveFinishSea(thread Surface &s,VertexOut i,constant Frame &f,
     float3 color=mix(open,float3(.085,.166,.25),haze);
     float2 tilt=meanN.xz*.315f+chopSlope*.584f;
     float silver=waveSilver(ray,tilt,f)*(.47f+.751f*mottling)*(1.f-.79f*foam);
-    color+=float3(.648,.66,.693)*silver*(1.f-.28f*seaMist);
+    color+=float3(.762f,.776f,.815f)*silver*(1.f-.28f*seaMist);
     // Same 1.16 gain as horizonLight so the mesh, its Fresnel reflection and
     // the far-sea band behind it share one calibration.
     color*=f.climate.z*f.skyTint.rgb*1.16f;
