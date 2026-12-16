@@ -1,5 +1,5 @@
 # 最终目标图分析（用户 2026-12-16 16:08 提供）
-- 文件：`/tmp/caperain-opt/target/final-target.jpg`（2730×1536，用户：“最终目标如此图”）；与仓库 `CapeRain-Codex/02-target.png` 不同（resize 后 mean abs diff 28.6）→ **新目标图优先**；构图相似（v1：左侧海/浪/云隙、右侧双层玻璃别墅暖光、前景芭蕉/棕榈、无边泳池、湿石露台/灯柱）。
+- 文件：仓库副本 `CapeRain-Codex/03-final-target.jpg`（2730×1536；用户：“最终目标如此图”；分析时副本 `/tmp/caperain-opt/target/final-target.jpg`）；与仓库 `CapeRain-Codex/02-target.png` 不同（resize 后 mean abs diff 28.6）→ **新目标图优先**；构图相似（v1：左侧海/浪/云隙、右侧双层玻璃别墅暖光、前景芭蕉/棕榈、无边泳池、湿石露台/灯柱）。
 
 ## 区域实测（显示值 0–255；Y′=0.2126R+0.7152G+0.0722B；warm=R>120&R>1.16G&R>1.35B）
 | 区域 | 目标 meanRGB / Y / std / p5 / p50 / p95 / p99 / sat / warm | build13 v1（1280×720） | 差距结论 |
