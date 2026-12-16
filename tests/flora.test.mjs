@@ -11,12 +11,10 @@ const beds=garden(scene,U),groves=forest(scene,U)
 
 test('each flower has developing, mature and ageing geometry',()=>{
   const ages=Object.values(leaf).map(()=>new Set())
-  let lit=0
   for(const {geometry:g} of beds){
-    const {skin,flex}=g.attributes
+    const {skin}=g.attributes
     for(let i=0;i<skin.count;i++){
       ages[skin.array[i*4]].add(skin.array[i*4+2])
-      if(flex.getW(i)>0)lit++
     }
   }
   for(const k of Object.values(leaf))assert.ok(ages[k].size)
@@ -24,7 +22,32 @@ test('each flower has developing, mature and ageing geometry',()=>{
     const age=[...ages[k]]
     assert.ok(age.some(a=>a<51)&&age.some(a=>a>=96&&a<=167)&&age.some(a=>a>202))
   }
-  assert.ok(lit>50)
+})
+
+test('garden lamps warm the plants around them on top of the room spill',()=>{
+  // Every bed vertex carries some warm spill from the inhabited rooms, so a
+  // count of lit vertices (267k with or without garden lamps) proves nothing
+  // about the lamp wiring. Rebuild the garden without garden lamps and
+  // compare the glow channel: the spill stays, the lamp contribution near
+  // the lamp disappears.
+  const dark=garden(new Scene(),{lamps:{value:[]}})
+  const lamp=U.lamps.value[0]
+  let glowOn=0,glowOff=0,changed=0,nearOn=0,nearOff=0
+  for(let b=0;b<beds.length;b++){
+    const {position,flex}=beds[b].geometry.attributes
+    const off=dark[b].geometry.attributes.flex
+    for(let i=0;i<position.count;i++){
+      const on=flex.getW(i),without=off.getW(i)
+      glowOn+=on;glowOff+=without
+      if(on!==without)changed++
+      const d2=(position.getX(i)-lamp.x)**2+(position.getY(i)-lamp.y)**2+(position.getZ(i)-lamp.z)**2
+      if(d2<=5.76){nearOn+=on;nearOff+=without}
+    }
+  }
+  assert.ok(glowOff>0,'room spill should still light the foliage without garden lamps')
+  assert.ok(glowOn>glowOff+1000,`garden lamp added only ${(glowOn-glowOff).toFixed(0)} glow`)
+  assert.ok(changed>5000,`garden lamp changed the glow of only ${changed} vertices`)
+  assert.ok(nearOn>nearOff*1.25,`glow near the lamp ${nearOn.toFixed(0)} vs ${nearOff.toFixed(0)} without lamps`)
 })
 
 test('all roots, leaves and crowns have valid indexed geometry and wind attributes',()=>{
@@ -79,4 +102,27 @@ test('ridge trunks stay anchored as varied crowns sway above the four slopes',()
   assert.ok(seeds.size>9790)
   assert.ok(hills(100,0)>hills(27,0))
   assert.ok(hills(54,-110)>hills(54,-25))
+})
+
+test('ridge tree roots stay anchored in the terrain under the sway field',()=>{
+  // The main stems are habit byte 128 (about .502 when read normalised).
+  // Each tree's root ring has at least four vertices and its sway value must
+  // be zero there; the crown test above never looked at the timber, so a
+  // sway offset on the stem could slide whole trees out of the ground.
+  let stems=0
+  for(const {geometry:g,userData} of groves){
+    const {habit,motion}=g.attributes
+    if(!habit)continue
+    let timber=0,anchored=0
+    for(let i=0;i<habit.count;i++){
+      if(Math.round(habit.getX(i)*255)!==128)continue
+      timber++
+      if(!motion||motion.getX(i)===0)anchored++
+    }
+    if(!timber)continue
+    stems+=timber
+    const trees=userData.treeCount??0
+    assert.ok(anchored>=Math.max(1,4*trees),`${anchored}/${timber} trunk vertices anchored for ${trees} trees`)
+  }
+  assert.ok(stems>0,'no ridge trunk geometry found')
 })

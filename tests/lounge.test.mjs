@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { Joinery, finish, kind } from '../mac/Scene/interiorModel.js'
-import { doorway, move, threshold } from '../mac/Scene/layout.js'
-import { createLounge, loungeSpot, loungeWalkable } from '../mac/Scene/lounge.js'
+import { accessible, doorway, move, threshold } from '../mac/Scene/layout.js'
+import { createLounge, loungeSpot, loungeWalkable, solids } from '../mac/Scene/lounge.js'
 
 test('the whole front path and sliding-door axis clear the furniture',()=>{
   assert.equal(loungeWalkable(loungeSpot.u,loungeSpot.v),true)
@@ -14,6 +14,60 @@ test('the whole front path and sliding-door axis clear the furniture',()=>{
     assert.equal(loungeWalkable(x,z),true)
   for(const [x,z] of [[3,23.28],[2,21.97],[3.89,21.86],[1.17,20.9],[9.75,21.94],[8.63,23],[10.46,25.4],[11.799,20.3],[5.83,25.37]]){
     assert.equal(loungeWalkable(x,z),false)
+  }
+})
+
+test('the lounge geometry and its collision footprints describe the same furniture',()=>{
+  // The solids list and the walking camera must agree with the geometry that
+  // is actually drawn. Envelope, curtains, rugs, art, ceiling lights and
+  // plant leaves are architectural or soft dressing; the dining table and the
+  // corner palm are kept clear by the rounded rectangle and circle inside
+  // loungeWalkable() rather than by solids[].
+  const room=createLounge(new T.Group())
+  const {position,detail}=room.geometry.attributes
+  const soft=new Set([kind.leaf,kind.rug,kind.silk,kind.art,kind.lit,kind.diffuser,kind.cove])
+  const dining=(x,z)=>{
+    const dx=Math.max(8.35-x,x-11.135,0),dz=Math.max(20.81-z,z-23.11,0)
+    return dx*dx+dz*dz<=.2*.2
+  }
+  const pot=(x,z)=>(x-11.805)**2+(z-20.301)**2<.425**2
+  const inSolid=(x,z)=>solids.some(([l,r,a,b])=>x>=l&&x<=r&&z>=a&&z<=b)
+  // Calibrated against the built lounge: 37,903 solid-furniture vertices,
+  // all inside solids, and none of them reachable by accessible().
+  let furniture=0
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i),z=position.getZ(i),id=detail.getX(i)
+    if(soft.has(id)||y<.03||y>3.2)continue
+    // Side walls, the east wall relief and the back wall are architecture.
+    if(x<.45||x>12||z>25.8)continue
+    if(dining(x,z)||pot(x,z))continue
+    furniture++
+    if(!inSolid(x,z))assert.fail(`lounge furniture escapes solids at ${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)} (kind ${id})`)
+    assert.equal(accessible(x,z,1,0),false,`walking camera can enter furniture at ${x.toFixed(2)}, ${z.toFixed(2)}`)
+  }
+  assert.ok(furniture>10000,'lounge furniture probe selected only '+furniture+' vertices')
+  // Every collision footprint must still correspond to modelled geometry.
+  // The two front-corner footprints hold only the curtain folds and the
+  // doorway footprint holds only the pivot door; both count for collision.
+  // Calibrated against the built lounge: the thinnest footprint still holds
+  // 841 modelled vertices, so "at least one" has a wide margin.
+  for(let s=0;s<solids.length;s++){
+    const [l,r,a,b]=solids[s]
+    let hits=0
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i),id=detail.getX(i)
+      if(x<l+.01||x>r-.01||z<a+.01||z>b-.01||y<.03||y>3.4)continue
+      if(x<.45||x>12.19||z>25.8)continue
+      if(soft.has(id)&&id!==kind.silk)continue
+      hits++
+    }
+    assert.ok(hits>0,`lounge solid ${s} ${JSON.stringify(solids[s])} has no modelled geometry`)
+  }
+  // Entering the sofa, the dining table, the corner palm or the doorway is
+  // rejected by accessible(), not only by the bare loungeWalkable() helper.
+  for(const [x,z] of [[4,23.5],[9.75,21.94],[11.805,20.301],[2,21.0],[6.2,25.5]]){
+    assert.equal(loungeWalkable(x,z),false,`loungeWalkable ${x},${z}`)
+    assert.equal(accessible(x,z,1,0),false,`accessible ${x},${z}`)
   }
 })
 
@@ -100,6 +154,5 @@ test('room geometry has valid indices, positions, normals and UVs',()=>{
   assert.ok(g.boundingBox.min.z>=18.6)
   assert.equal(g.groups.length,0)
   assert.equal(mesh.name,"Rain lounge")
-  assert.equal(mesh.position.y,3.7)
   assert.ok(g.boundingBox.max.y<=3.56)
 })

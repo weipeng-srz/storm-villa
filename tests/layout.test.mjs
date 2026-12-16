@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {accessible, ground, heading, inPool, lane, move, place, spots} from '../mac/Scene/layout.js'
+import {accessible, eye, ground, heading, inPool, lane, move, place, spots} from '../mac/Scene/layout.js'
 
-test('each viewpoint is walkable and has the expected location and positive eye height',()=>{
+test('each viewpoint is walkable, at its expected place and at standing eye height',()=>{
+  // eye is the camera height above the walking surface. The old assertion
+  // only required ground+1.7>.4, which holds for any point in the estate and
+  // never read eye at all; check the constant and the actual camera heights.
+  assert.ok(eye>=1.5&&eye<=1.9,`standing eye height is ${eye}`)
   spots.forEach(({u,v},i)=>{
     assert.ok(accessible(u,v))
     assert.equal(place(u,v),i)
-    assert.ok(ground(u,v)+1.7>.4)
+    assert.ok(ground(u,v)+eye>.6,`camera at ${u},${v} is ${(ground(u,v)+eye).toFixed(2)} m above the datum`)
   })
 })
 test('continuous walking route down the stairs, through pool, up to court, back via garden',()=>{

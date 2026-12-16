@@ -2,13 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Joinery} from '../mac/Scene/interiorModel.js'
 import {furnishPrivate} from '../mac/Scene/privateWing.js'
-import {footprints,pier,spine,halls,suites} from '../mac/Scene/plan.js'
+import {footprints,pier,spine,halls,suites,centerOf} from '../mac/Scene/plan.js'
+import {accessible} from '../mac/Scene/layout.js'
 
 for(const i of [3,4,5]){
   test(suites[i+3].name+' stays inside the room and clear of the walking camera',()=>{
     const m=new Joinery({occlusion:false}),lights=[]
     furnishPrivate(i,m,lights)
     const geo=m.build(),position=geo.attributes.position
+    const bay=i%4,floor=suites[i+3].floor,center=centerOf(bay)
     const halfZ=(halls[i%4+1]-halls[i%4])*.5-.083
     const occupied=new Set(),mats=new Set()
     assert.ok(geo.index.count>90000)
@@ -28,13 +30,18 @@ for(const i of [3,4,5]){
         return distance
       }))
       maxOvershoot=Math.max(maxOvershoot,d)
-      assert.ok(x<20.72||Math.abs(z)>.932)
     }
     // .20 m body radius minus the camera near plane.
     assert.ok(maxOvershoot<.145,'footprint overshoot '+maxOvershoot)
     assert.equal(occupied.size,footprints[i].length)
     assert.ok(mats.has([17,19,18][i-3]))
     assert.ok(mats.size>6)
+    // The east doorway approach must stay walkable. The camera enters the
+    // room through the spine wall opening (x>spine-.26, |z|<.668) and needs
+    // the last metre of floor clear with its full walking radius.
+    for(const x of [20.72,21.0,21.3,21.55])for(const dz of [-.5,-.25,0,.25,.5]){
+      assert.ok(accessible(x,center+dz,1,floor),`east doorway approach blocked at ${x}, ${center+dz}`)
+    }
     geo.dispose()
   })
 }

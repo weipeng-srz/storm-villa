@@ -7,6 +7,12 @@ import { kind } from '../mac/Scene/interiorModel.js'
 
 const group=new T.Group()
 furnishCourt(group)
+// [left, right, front, floor, ceiling] in world x/z and local y offsets.
+const rooms=[
+  [.53,6.04,-11.36,.96,3.01],
+  [6.39,15.53,-11.36,.96,3.01],
+  [6.28,15.53,-11.46,4.44,3.03]
+]
 
 test('each court light belongs to one architectural mesh without duplicate emitters',()=>{
   assert.equal(group.children.length,3)
@@ -24,11 +30,6 @@ test('each court light belongs to one architectural mesh without duplicate emitt
 })
 
 test('furniture and leaves stay inside their rooms and match collision footprints',()=>{
-  const rooms=[
-    [.53,6.04,-11.36,.96,3.01],
-    [6.39,15.53,-11.36,.96,3.01],
-    [6.28,15.53,-11.46,4.44,3.03]
-  ]
   for(let i=0;i<rooms.length;i++){
     const mesh=group.children[i],g=mesh.geometry
     const [left,right,front,floor,ceiling]=rooms[i]
@@ -51,6 +52,29 @@ test('furniture and leaves stay inside their rooms and match collision footprint
       const covered=footprints.some(([,l,r,a,b])=>x>=l-.03&&x<=r+.03&&z>=a-.03&&z<=b+.03)
       if(!covered)assert.fail(`Unprotected furniture at ${x}, ${y}, ${z}`)
     }
+  }
+})
+
+test('every collision footprint contains furniture from the room meshes',()=>{
+  // The forward test above proves furniture does not escape the footprints;
+  // this reverse direction catches a ghost footprint that would block the
+  // camera where nothing is actually modelled. Use the same solid-furniture
+  // filter (local y, leaves and curtain fabrics excluded, wall margin) and
+  // keep the floor storeys apart.
+  const furniture={0:[],1:[]}
+  for(let i=0;i<group.children.length;i++){
+    const mesh=group.children[i],{position,detail}=mesh.geometry.attributes
+    const [left,right,front,floor]=rooms[i],storey=Number(floor>3)
+    for(let v=0;v<position.count;v++){
+      const x=position.getX(v),y=position.getY(v),z=position.getZ(v),id=detail.getX(v)
+      if(y<.13||y>1.93||id===kind.leaf||id===kind.silk)continue
+      if(Math.min(x-left,right-x,z+20.1)<.18)continue
+      furniture[storey].push([x,z])
+    }
+  }
+  for(const [storey,left,right,front,back] of courtSolids){
+    const covered=furniture[storey].some(([x,z])=>x>=left&&x<=right&&z>=front&&z<=back)
+    assert.ok(covered,`courtSolid [${storey},${left},${right},${front},${back}] covers no modelled furniture`)
   }
 })
 
