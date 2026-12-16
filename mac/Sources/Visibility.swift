@@ -5,9 +5,14 @@ final class Visibility {
     private struct Box {
         let center, radius: Vec4
         let group: Int
+        // Extra half-extent for animated receivers (sea swell, pool weir).
+        let sweep: Vec4
+        init(center: Vec4, radius: Vec4, group: Int, sweep: Vec4 = .zero) {
+            self.center = center; self.radius = radius; self.group = group; self.sweep = sweep
+        }
 
         @inline(__always) func outside(_ p: Vec4) -> Bool {
-            simd_dot(center, p) + simd_dot(radius, simd_abs(p)) < 0
+            simd_dot(center, p) + simd_dot(radius + sweep, simd_abs(p)) < 0
         }
     }
 
@@ -18,20 +23,24 @@ final class Visibility {
 
     private let sections: [Section]
     private let house: HouseVisibility
+    private let water: [Box]
+    private let waterUnknown: Bool
+    private let receiverUnknown: Bool
     private var shown: [Bool]
     private var poses: [Mat4?]
     private var projection = I4
 
     init(_ manifest: Manifest) {
         var sets = [Section]()
+        var receiverUnknown = false
         shown = Array(repeating: true, count: manifest.groups.count)
         for (index, batch) in manifest.groups.enumerated() {
             // Leave the offshore fan, the pool (wake records follow FrameData),
             // and any new deformation types in both passes.
-            guard (0...3).contains(batch.family) || batch.family == 10 || batch.family == 11,
-                  batch.lo.count == 3, batch.hi.count == 3 else { continue }
+            let receiver=(0...3).contains(batch.family) || batch.family == 10 || batch.family == 11
+            guard receiver, batch.lo.count == 3, batch.hi.count == 3 else { if receiver {receiverUnknown=true}; continue }
             let lo = batch.minP, hi = batch.maxP
-            guard all(lo .<= hi), simd_length_squared(lo) + simd_length_squared(hi) < Float.infinity else { continue }
+            guard all(lo .<= hi), simd_length_squared(lo) + simd_length_squared(hi) < Float.infinity else { receiverUnknown=true; continue }
             let slot = sets.firstIndex { $0.rig == batch.rig } ?? sets.count
             if slot == sets.count { sets.append(Section(rig: batch.rig)) }
             // Account for Float rounding at export and matrix evaluation.
@@ -42,6 +51,25 @@ final class Visibility {
         sections = sets
         poses = Array(repeating: nil, count: sets.count)
         house = HouseVisibility(manifest.house, groupRooms: manifest.groups.map { $0.room ?? -1 })
+        // 015: water is not culled by Visibility (ray/wake passes need it),
+        // but the foliage gate must know whether a pool or sea receiver is on
+        // screen even when only that water surface fills the view.
+        var waterBoxes = [Box]()
+        var waterUnknown = false
+        for (index, batch) in manifest.groups.enumerated() where batch.family == 8 || batch.family == 9 {
+            guard batch.lo.count == 3, batch.hi.count == 3 else { waterUnknown = true; continue }
+            let lo = batch.minP, hi = batch.maxP
+            guard all(lo .<= hi), simd_length_squared(lo) + simd_length_squared(hi) < Float.infinity else { waterUnknown = true; continue }
+            let slack = simd_max(simd_abs(lo), simd_abs(hi)) * 0.000008 + Vec3(repeating: 0.0005)
+            // Pool weir 0.85 m; sea 15 m vertical matches StillView.seaSweep
+            // and the certified room-bounds allowance at SWELL=2/WIND=1.5.
+            let sweep: Vec4 = batch.family == 8 ? Vec4(0, 0.85, 0, 0) : Vec4(7, 15, 6.5, 0)
+            waterBoxes.append(Box(center: Vec4((lo + hi) * 0.5, 1),
+                                  radius: Vec4((hi - lo) * 0.5 + slack, 0), group: index, sweep: sweep))
+        }
+        water = waterBoxes
+        self.waterUnknown = waterUnknown
+        self.receiverUnknown = receiverUnknown
     }
 
     // Forest owns the swept bounds and panel occlusion of all moving leaves.
@@ -93,5 +121,30 @@ final class Visibility {
     /// True when any non-vegetation raster batch passed the current frustum
     /// and room test. The 015 secondary-contribution gate treats a visible
     /// raster surface as a shadow/indirect receiver; a sky-only frame has none.
-    var anyVisible: Bool { shown.contains(true) }
+    /// Only groups in `sections` can be receivers here: `shown` defaults to
+    /// true for water/vegetation groups that Visibility deliberately leaves
+    /// untouched, so `shown.contains(true)` would always be true.
+    var anyVisible: Bool {
+        if receiverUnknown { return true }
+        for section in sections {
+            for box in section.boxes where shown[box.group] { return true }
+        }
+        return false
+    }
+
+    /// True when a pool or sea receiver can be on screen (including animated
+    /// sweep) so the 015 gate cannot skip foliage updates while water is visible.
+    func anyWaterVisible(_ f: FrameData) -> Bool {
+        if waterUnknown { return true }
+        if water.isEmpty { return false }
+        let rows = f.viewProj.transpose
+        let x = rows.columns.0, y = rows.columns.1, z = rows.columns.2, w = rows.columns.3
+        let planes = [w, w + x, w - x, w + y, w - y, z]
+        for box in water {
+            var visible = true
+            for plane in planes where box.outside(plane) { visible = false; break }
+            if visible { return true }
+        }
+        return false
+    }
 }

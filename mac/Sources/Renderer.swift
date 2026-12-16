@@ -985,9 +985,19 @@ final class Renderer {
         memory.copyMemory(from:&f,byteCount:size)
         player.wakes.withUnsafeBytes{mem in memory.advanced(by:size).copyMemory(from:mem.baseAddress!,byteCount:mem.count)}
         let radius:Float=(f.lens.y>=1.5 || f.optics.w>0.5) ? 0:5
-        world.forest.prepare(f,radius)
+        // 015: Visibility only needs the camera and non-vegetation rigs (door
+        // poses); it does not read Forest's panels, so it can run before
+        // forest.prepare. StillView must stay after forest.prepare because its
+        // `covered` panel test reads the panels prepared for this camera.
+        let gateRigs=world.rigs(f.door)
+        visibility.update(f,gateRigs)
+        let receivers=visibility.anyVisible || visibility.anyWaterVisible(f)
+        let secondary:Forest.SecondaryContribution =
+            ProcessInfo.processInfo.environment["CAPE_NO_SECONDARY_CULL"]=="1"
+            ? .all
+            : .init(main:receivers,glass:receivers,water:receivers,shadows:receivers)
+        world.forest.prepare(f,radius,contribution:secondary)
         let rigs=world.rigs(f.door)
-        visibility.update(f,rigs)
         still.prepare(f,rigs,wakes:player.wakes)
         try world.bendLeaves(cmd,sway,frames:frames,offset:offset)
         try world.refitTrees(cmd)

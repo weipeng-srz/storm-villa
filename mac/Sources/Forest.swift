@@ -543,7 +543,8 @@ final class Forest {
         // 015: a sky-only frame skips the foliage update entirely; the first
         // frame after a skip re-anchors every sector like an initial build.
         let resumed=secondarySkipFrames>0
-        let skip = !contribution.any && !initial && reach>0 && !photo
+        // 015: defer the final decision until `project` has current runs.
+        let skipCandidate = !contribution.any && !initial && reach>0 && !photo
         // A weather jump, or a discontinuous clock while the camera stays
         // still (a tool clock reset, a photo jump, resuming from pause), is
         // not approximated: refresh every dynamic sector once, then fall back
@@ -579,6 +580,10 @@ final class Forest {
         // moving ones. ForestStill owns the validity/margin decision.
         if viewChanged {project(f.viewProj,eye,moved)}
         stillLeaves.refine(f,panels,sectors,runs,&draws,&submitted)
+        // 015: never skip while any foliage sector is submitted to the main
+        // view. `runs` is from this frame's project, so a first foliage-only
+        // frame after a sky-only cut cannot skip the TLAS/BLAS update.
+        let skip = skipCandidate && runs.isEmpty
         if skip {
             // Raster stays exact: not touching `direct` here would read the
             // stale wind buffer, so every dynamic sector animates in the
