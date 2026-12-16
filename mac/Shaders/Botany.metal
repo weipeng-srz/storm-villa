@@ -412,10 +412,6 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
                              + .22f * pore + .07f * individual);
     float wet = rain * weather * filmShare
               * (1.f - .42f * lower - .16f * rim) * (1.f - .60f * damage);
-    // How much of the blade sits on the weather side. The wet film and the
-    // water-fed pigment follow this gate, while blades folded into the lee
-    // keep a deeper green and their own wet absorption.
-    float side = smoothstep(.28f, .94f, weather);
     float sheet = smoothstep(.274f, .92f, wet) * (.637f + .363f * pore);
     // A thin film still follows the fine texture of the leaf. Only
     // coalesced water in troughs makes a smooth continuous reflector.
@@ -431,23 +427,6 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
     s.rough = clamp(mix(dry, film, sheet) + .102f * relief, .202f, .87f);
     s.coat = saturate(.047f + .079f * wax + (.196f + .124f * wax + .371f * pooled) * wet
                     - .046f * lower - .034f * relief + broad * wet * (.132f * pooled - .072f));
-    // A water film on the weather side mirrors the open sky. A broad lobe
-    // reads as a wet sheet at arm's length instead of isolated sparkles,
-    // and the near falloff keeps the sheen on the enclosing foreground.
-    // Palms and the lee get no film light, so the clump gains highlight
-    // separation without lifting its shaded interior or the palm stands.
-    float3 viewW = safeUnit(f.eye.xyz - i.w);
-    float3 mirror = reflect(-viewW, s.normal);
-    float skyUp = saturate(.5f + .5f * mirror.y);
-    float cloud = powr(saturate(dot(mirror, breakDirection)), 4.f);
-    float grazing = powr(saturate(1.f - dot(s.normal, viewW)), 3.f);
-    float closeW = 1.f - smoothstep(4.5f, 9.5f, distance(i.w, f.eye.xyz));
-    float broadBlade = step(.5f, abs(i.dye.x * 255.f - 6.f));
-    float sheen = wet * side * broadBlade * (.62f * windward + .38f * exposed)
-                * (1.f - .55f * lower)
-                * (.032f * skyUp * skyUp + .42f * cloud + .22f * grazing)
-                * (.2f + .8f * closeW);
-    s.emission += coldSun * sheen * (f.climate.z * f.skyTint.rgb + f.air.x);
     // Integrate the two lips of the blade over one pixel. Keep geometry
     // coverage for Film, but broaden glints and pass more light through
     // the thin margin even when both edges land in the same footprint.
@@ -475,11 +454,10 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
                           * (1.f - .50f * damage), .11f, .843f);
     // Apply water absorption once. Occlusion belongs to the contact term
     // below and the shared visibility rays, not another dark pigment layer.
-    float absorption = (.58f * rain + .42f * wet) * (.207f + .089f * basal + .039f * worn)
-                     * mix(1.18f, .96f, side);
+    float absorption = (.58f * rain + .42f * wet) * (.207f + .089f * basal + .039f * worn);
     float interlayer = smoothstep(.27f, .96f, access);
     s.albedo *= (.748f + .252f * access) * (1.f - absorption) * float3(1.015f,1.051f,.786f)
-              * mix(1.f, .816f + .184f * interlayer, rain) * mix(.84f, 1.07f, side);
+              * mix(1.f, .816f + .184f * interlayer, rain);
     // The baked exposure estimates crowding towards the stem. On a leaf
     // arching clear of the crown, reserve most of the occlusion for the
     // actual light rays. Folds on its underside retain the contact shade.
