@@ -101,3 +101,4 @@ open "mac/Build/岬雨.app"
 - [工程目标](docs/MASTER_PLAN.md) · [渲染架构](docs/RENDERING_ARCHITECTURE.md) · [资源来源与许可](docs/ASSET_LICENSES.md) · [来源、生成与许可](docs/SOURCE_PROVENANCE.md) · [第三方声明](NOTICE)
 - [验收指南](docs/VALIDATION.md) · [实测性能](docs/PERFORMANCE_REPORT.md) · [优化报告](docs/OPTIMIZATION_REPORT.md) · [独立视觉审查](docs/VISUAL_REVIEW.md)
 - [迭代记录](docs/ITERATION_LOG.md) · [协作分工](docs/AGENT_TASKS.md) · [下一步](docs/NEXT_ACTIONS.md) · [生成记录](docs/prompts.md)
+- [ROUND51 A01–A50 工作清单](docs/R51-AGENTS.md) · [ROUND51 性能快筛](docs/R51-PERF.md)
