@@ -13,7 +13,7 @@
 >
 > **100 条终态**：**已提交（build34 含）66 / 部分 17 / 未做 17 / 已验证 0；可独立生效 64**（部分 17：022、023、031、032、046、048、065、075、076、077、078、090、091、092、094、098、100；未做 17：016、024、026、027、028、035、037、041、042、049、050、084、088、089、093、096、099）；**015 已提交（build33 4 Sources 接线；build34 沿用）**；**a01/a07/a08/a11 四项修复已交付**：4 新测试文件/9 用例（tests 122/122/25 文件；**9/9**），**不计入 100 条计数（仍 66/17/17/0、可独立生效 64、R 118/8/2/4/31）**；**单独注：tests 9/9 + check34s 绿（CHECK_EXIT=0）**；R 163：已提交 118/部分 8/WIP 2/进行中 4/未开始 31。行内 `【build34…】`/`【build33…】`/`【build30…】`/`【build26…】`/`【build23…】`/`【build21…】`/`【build12b…】` 注；**以 build34 为准，旧值仅历史**。
 >
-> 数据源：本表由 `/tmp/caperain-opt/trace-100/export_table_b34s.py` 从 `TRACEABILITY.md`（723 行）+ build34s 行注重导出；docs-only 落盘后替换 repo `docs/optimization-table.md` 并重嵌 §6。
+> 数据源：本表由 `/tmp/caperain-opt/trace-100/export_table_b34s.py` 从 `TRACEABILITY.md`（723 行）+ build34s 行注重导出；已落盘 repo `docs/optimization-table.md` 并重嵌 §6（`3a31970` 起；后续仅 docs 收尾，无待执行操作）。
 
 #### 100 条逐条表（build34 终态；行内含 build30/build26/build23/build21/build12b 注）
 
