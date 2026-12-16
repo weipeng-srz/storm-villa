@@ -61,6 +61,13 @@ REGIONS = {
     "poolDown": {"tiles": (662, 126, 1445, 412)},
     "poolRake": {"reflection": (684, 554, 1270, 872)},
 }
+# Foreground leaf ROIs, defined in the same 1920 x 1080 proof space as REGIONS.
+# 064 is the fg_right leaf patch; its target values must be measured after
+# resampling the target to the capture resolution (see TARGET-ANALYSIS.md).
+LEAF_REGIONS = {
+    "1": {"fg_left": (0, 760, 760, 1080),
+          "fg_right_064": (1368, 852, 1742, 978)},
+}
 ISSUES = (OSError, ValueError, KeyError, IndexError, TypeError, OverflowError, csv.Error,
           Image.DecompressionBombError)
 LIMITS = [
@@ -318,6 +325,43 @@ def correlate(a, b):
     return float(np.clip((x*y).sum() / denom, -1, 1)) if denom > 1e-9 else None
 
 
+def local_contrast(patch, k=3):
+    light = luma(patch)
+    if light.shape[0] < 2 * k + 3 or light.shape[1] < 2 * k + 3:
+        return 0.0
+    mean = np.zeros_like(light)
+    for dy in range(-k, k + 1):
+        for dx in range(-k, k + 1):
+            mean += np.roll(np.roll(light, dy, 0), dx, 1)
+    mean /= (2 * k + 1) ** 2
+    return float((light[k:-k, k:-k] - mean[k:-k, k:-k]).std())
+
+
+def leaf_metrics(label, image):
+    """Leaf colour/shading proxies for target ROIs 064/fg_left/fg_right."""
+    group, view = label.split("/", 1)
+    h, w = image.shape[:2]
+    if view not in LEAF_REGIONS or abs(w / h - 16 / 9) > .01:
+        return {}
+    out = {}
+    for key, (x, y, right, bottom) in LEAF_REGIONS[view].items():
+        box = [round(x * w / 1920), round(y * h / 1080), round(right * w / 1920), round(bottom * h / 1080)]
+        patch = image[box[1]:box[3], box[0]:box[2]]
+        if min(patch.shape[:2]) < 8:
+            continue
+        light = luma(patch)
+        red, green, blue = patch.transpose(2, 0, 1)
+        rgb = patch.reshape(-1, 3).astype(np.float32).mean(axis=0)
+        out[key] = dict(box=box, p50=float(np.percentile(light, 50)), p95=float(np.percentile(light, 95)),
+                        sep=float(np.percentile(light, 95) - np.percentile(light, 50)),
+                        contrast=local_contrast(patch),
+                        gt70_pct=float(100 * (light > 70).mean()), gt90_pct=float(100 * (light > 90).mean()),
+                        sat=float((patch.max(2) - patch.min(2)).mean()),
+                        green_pct=float(100 * ((green > red) & (green > blue)).mean()),
+                        mean_rgb=[float(x) for x in rgb])
+    return out
+
+
 def region_metrics(label, image):
     group, view = label.split("/", 1)
     h, w = image.shape[:2]
@@ -509,7 +553,7 @@ class Review:
         for level, text in absolute(data, label.startswith("night/")):
             self.add(level, label, text)
         item = dict(view=label, file=str(path), pose=pose_status, current=data, regions=region_metrics(label, rgb),
-                    comparison="unavailable", mismatches=mismatches)
+                    leaves=leaf_metrics(label, rgb), comparison="unavailable", mismatches=mismatches)
         self.images.append(item)
         if not ref:
             if expect_baseline and self.args.baseline is not None:
@@ -522,7 +566,8 @@ class Review:
         else:
             prior_rgb = read_png(old, ref["meta"])
             previous, old_tiles = metrics(prior_rgb)
-        item.update(reference=str(old), baseline=previous, baseline_regions=region_metrics(label, prior_rgb))
+        item.update(reference=str(old), baseline=previous, baseline_regions=region_metrics(label, prior_rgb),
+                    baseline_leaves=leaf_metrics(label, prior_rgb))
         if mismatches:
             item["comparison"] = "incompatible"
             self.add("warn", label, "不可直接比较，参数不同 " + "、".join(mismatches))
@@ -1066,6 +1111,17 @@ def write_report(review):
             for key, tag in (("baseline_regions", "baseline"), ("regions", "current")):
                 for name, values in item.get(key, {}).items():
                     w.writerow([item["view"], name, tag, *values["box"], *(round(values[k], 5) for k in keys)])
+    with (out/"leaves.csv").open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        keys = ("p50", "p95", "sep", "contrast", "gt70_pct", "gt90_pct", "sat", "green_pct")
+        w.writerow(["view", "leaf_roi", "source", "left", "top", "right", "bottom", *keys,
+                    "mean_r", "mean_g", "mean_b"])
+        for item in review.images:
+            for key, tag in (("baseline_leaves", "baseline"), ("leaves", "current")):
+                for name, values in item.get(key, {}).items():
+                    w.writerow([item["view"], name, tag, *values["box"],
+                                *(round(values[k], 5) for k in keys),
+                                *(round(v, 5) for v in values["mean_rgb"])])
     summary = (f"{status} · 截图 {len(review.images)} · 位姿可核对 {pairs['matched']} · "
                f"按名称对照 {pairs['named-only']} · 序列 {len(review.sequences)} · "
                f"错误 {counts['error']} · 复核 {counts['warn']} · 缺项 {counts['gap']}")
@@ -1083,7 +1139,7 @@ def write_report(review):
             '<style>body{background:#11202c;color:#e7edf0;font:16px system-ui;margin:2vw}a{color:#8bdcee}'
             'main{display:grid;grid-template-columns:1fr 1fr;gap:1vw}img{display:block;width:100%}'
             'pre{white-space:pre-wrap;font:inherit;line-height:1.6}h2{margin-top:2em}</style>',
-            '<h1>岬雨 · 视觉回归</h1><a href="views.csv">图像指标</a>　<a href="regions.csv">局部指标</a>　<a href="report.json">完整报告</a>',
+            '<h1>岬雨 · 视觉回归</h1><a href="views.csv">图像指标</a>　<a href="regions.csv">局部指标</a>　<a href="leaves.csv">叶片指标</a>　<a href="report.json">完整报告</a>',
             '<pre>'+esc("\n".join(lines+LIMITS))+'</pre>']
     for item in review.images:
         page.append('<h2>'+esc(item["view"]+" · "+item["comparison"])+'</h2><main>')

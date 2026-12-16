@@ -13,8 +13,8 @@ const seedFor=p=>randSource(plantKey(p.x,p.y,p.z,73814))
 // Adding a phase delay (seconds) to the root phase is what makes the peak
 // travel through trunk -> petiole -> tip and lets the tip rebound after the
 // trunk has already eased back, instead of the whole crown moving as one
-// rigid fan. 96 phase units = 1/1.13 s of wave travel in the shader.
-const lagOf=seconds=>seconds*1.13/96*65535
+// rigid fan. 188 phase units = 1/1.13 s of wave travel in the shader.
+const lagOf=seconds=>seconds*1.13/188*65535
 class PalmBed extends Bed{
   lag=0
   root(...args){
@@ -116,7 +116,10 @@ function frond(b,base,yaw,len,age,hue,rng,detail,exposed,lean){
     detail>1?6:4,rings,.51)
   const blades=[3,4,5,7][detail]
   const bare=.086+.058*rng()+.095*lean*(.51+.49*age)
-  const spacing=len*(1-bare)/pairs
+  // Pinna width must not grow when the LOD thins the pairs. Keep the width of
+  // the coarsest detail-2 frond (floor(55*.85)=46 pairs) at every detail, so a
+  // far crown has fewer, slimmer pinnae rather than broad paddles.
+  const spacing=len*(1-bare)/Math.max(pairs,46)
   for(let j=0;j<pairs;j++){
     for(const sign of [-1,1]){
       if(rng()<.021*age+.23*clamp((age-.62)*3.4))continue
@@ -251,7 +254,7 @@ function fan(b,a,first,end){
   const ray=new Vector3(cos(yaw)*cos(pitch),sin(pitch),sin(yaw)*cos(pitch))
   const side=new Vector3(-sin(yaw),0,cos(yaw))
   const normal=side.clone().cross(ray)
-  const spread=1.07+.31*rng(),roll=.49*(rng()-.5)
+  const spread=1.07+.31*rng(),roll=.20*(rng()-.5)
   const rays=31+floor(8*rng())
   const split=Array.from({length:rays+1},()=>.29+.39*rng())
   const pos=new Vector3()
@@ -260,7 +263,7 @@ function fan(b,a,first,end){
   b.lag=0
   for(let i=0;i<rays;i++){
     const length=.81+.28*rng()
-    const curl=.17+.36*rng()
+    const curl=.07+.16*rng()
     const drift=(rng()-.5)*.058
     const seed=clamp(hue+.121*(rng()-.5))
     b.patch(4,16,(u,v)=>{
@@ -274,7 +277,7 @@ function fan(b,a,first,end){
       pos.copy(p).addScaledVector(ray,d*cos(angle)*(1-.16*free*free))
         .addScaledVector(side,d*sin(angle)*(1-.093*free*free))
         .addScaledVector(normal,d*(ridge+roll*sin(angle)+.41*(1-t)))
-      pos.y-=d*(.24*age*t*t+curl*free*free)
+      pos.y-=d*(.17*age*t*t+curl*free*free)
       b.lag=fanLag*(.3*t*t+.7*free*free)+.04*t
       b.point(pos.x,pos.y,pos.z,u,t,leaf.pinna,seed,age,.49+.31*t+.074*fold,
         bend+radius*(.056*t*t+.042*free*free),radius*(.062*t*t+.078*free*free),5)

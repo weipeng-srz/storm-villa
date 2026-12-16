@@ -69,8 +69,10 @@ export function lodLadder({enter=6.6,exit=4.7,initial=0}={}){
 }
 
 // Continuous leaf density inside the single-leaf tier. 0.46 is the thinnest
-// single-leaf coverage; it rises smoothly to 1 at `high`.
-export function leafDensity(px,{low=4.8,high=8.4,floor=.46}={}){
+// single-leaf coverage; it rises smoothly to 1 at `high`. `low` matches the
+// ladder's `enter` threshold so the thinnest tier is the one a plant gets
+// when it first enters single leaves (no 0 -> 0.73 density step at the seam).
+export function leafDensity(px,{low=6.6,high=8.4,floor=.46}={}){
   const t=clamp((px-low)/(high-low))
   const s=t*t*(3-2*t)
   return floor+(1-floor)*s
@@ -88,7 +90,7 @@ export const areaScale=density=>1/Math.sqrt(Math.max(.3,density))
 
 // Resolve the LOD state of one plant. `ladder` is shared by a planting row so
 // the hysteresis runs along the row instead of resetting per plant.
-export function plantLOD(pts,x,y,z,{width=leafWidth,ladder,low=4.8,high=8.4,floor=.46}={}){
+export function plantLOD(pts,x,y,z,{width=leafWidth,ladder,low=6.6,high=8.4,floor=.46}={}){
   const dist=distanceToCorridor(pts,x,y,z)
   const px=projectedWidth(width,dist)
   const tier=ladder?ladder.step(px):(px>=6.6?1:0)

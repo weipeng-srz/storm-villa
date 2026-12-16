@@ -106,13 +106,41 @@ function form(g,name){
   }
   out.setIndex(new BufferAttribute(indices,1))
   const normals=dest.normal
-  out.deleteAttribute('normal')
-  out.computeVertexNormals()
-  const smooth=out.attributes.normal.array
+  // Weight each corner by its angle. Three's area-weighted normals let the
+  // wide shoulder triangles overwhelm the collapsed base and tip rows and
+  // leave occasional facets pointing against their own blade.
+  const weighted=new Float64Array(nv*3)
+  const position=dest.position.array
+  const corner=(o,s,t)=>{
+    const px=position[3*s]-position[3*o],py=position[3*s+1]-position[3*o+1],pz=position[3*s+2]-position[3*o+2]
+    const qx=position[3*t]-position[3*o],qy=position[3*t+1]-position[3*o+1],qz=position[3*t+2]-position[3*o+2]
+    const cx=py*qz-pz*qy,cy=pz*qx-px*qz,cz=px*qy-py*qx
+    const angle=Math.atan2(hypot(cx,cy,cz),px*qx+py*qy+pz*qz)
+    weighted[3*o]+=corner.x*angle;weighted[3*o+1]+=corner.y*angle;weighted[3*o+2]+=corner.z*angle
+  }
+  for(const {n,nu,nt,ni} of parts){
+    if(!n)continue
+    const end=ni+nu*nt*6
+    for(let i=ni;i<end;i+=3){
+      const a=indices[i],b=indices[i+1],c=indices[i+2]
+      const ux=position[3*b]-position[3*a],uy=position[3*b+1]-position[3*a+1],uz=position[3*b+2]-position[3*a+2]
+      const vx=position[3*c]-position[3*a],vy=position[3*c+1]-position[3*a+1],vz=position[3*c+2]-position[3*a+2]
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=hypot(nx,ny,nz)
+      if(!(l>1e-20))continue
+      corner.x=nx/l;corner.y=ny/l;corner.z=nz/l
+      corner(a,b,c);corner(b,c,a);corner(c,a,b)
+    }
+  }
   for(const {nv,n,nu,nt} of parts){
     if(!n)continue
-    const end=3*(nv+(nu+1)*(nt+1))
-    for(let k=3*nv;k<end;k++)normals.array[k]=round(32767*smooth[k])
+    const end=nv+(nu+1)*(nt+1)
+    for(let k=nv;k<end;k++){
+      const x=weighted[3*k],y=weighted[3*k+1],z=weighted[3*k+2],l=hypot(x,y,z)
+      if(!(l>1e-12))continue
+      normals.array[3*k]=round(32767*x/l)
+      normals.array[3*k+1]=round(32767*y/l)
+      normals.array[3*k+2]=round(32767*z/l)
+    }
   }
   out.setAttribute('normal',normals)
   out.computeBoundingSphere()
@@ -141,10 +169,12 @@ export function leafDimensions(g){
   if(!a.skin||!a.incident||!a.uv||!g.index)return null
   const widths=new Uint16Array(a.position.count),lengths=new Float32Array(a.position.count)
   const xyz=a.position.array,st=a.uv.array
+  const scale=a.uv.normalized?65535:1,byLayer=new Map()
   scan(g,(lo,end)=>{
     const k=a.skin.array[lo*4],layer=a.incident.array[lo*4+3]
     if(end-lo<3||k===0 || (k>7&&k<12) || k===16 || layer===3)return
     let x0,y0,z0,length=0,width=0,v0=st[2*lo+1],last=-1
+    let sx=0,sy=0,sz=0
     for(let i=lo;i<end;){
       const v=st[2*i+1]
       if(v<last)return
@@ -155,12 +185,41 @@ export function leafDimensions(g){
       const l=3*((i+j-1)>>1),r=3*((i+j)>>1)
       const x=(xyz[l]+xyz[r])*.5,y=(xyz[l+1]+xyz[r+1])*.5,z=(xyz[l+2]+xyz[r+2])*.5
       if(i>lo)length+=hypot(x-x0,y-y0,z-z0)
+      else{sx=x;sy=y;sz=z}
       x0=x;y0=y;z0=z;last=v;i=j
     }
     if(width<.001||length<.001||last===v0)return
-    const span=a.uv.normalized?(last-v0)/65535:last-v0
+    const span=(last-v0)/scale
+    const list=byLayer.get(layer)||[]
+    list.push({lo,end,kind:k,seed:a.skin.array[lo*4+1],
+      v0,last,arc:length,width,sx,sy,sz,ex:x0,ey:y0,ez:z0})
+    byLayer.set(layer,list)
     lengths.fill(clamp(length/span,.002,5),lo,end)
     widths.fill(clamp(round(width*1000),1,5000),lo,end)
   })
+  // A torn blade is built as several grids that continue the same kind, seed
+  // and UV along the midrib. Measure the whole blade once so its width class and
+  // drop/vein scale do not jump at every tear seam.
+  for(const list of byLayer.values())for(let i=0;i<list.length;){
+    const first=list[i]
+    let j=i+1,arc=first.arc,width=first.width,vEnd=first.last
+    let ex=first.ex,ey=first.ey,ez=first.ez
+    while(j<list.length){
+      const r=list[j]
+      if(r.kind!==first.kind||r.seed!==first.seed||
+        r.v0!==vEnd||
+        hypot(r.sx-ex,r.sy-ey,r.sz-ez)>.01)break
+      arc+=r.arc;if(r.width>width)width=r.width
+      vEnd=r.last;ex=r.ex;ey=r.ey;ez=r.ez;j++
+    }
+    if(j>i+1){
+      const whole=clamp(arc/((vEnd-first.v0)/scale),.002,5)
+      for(let q=i;q<j;q++){
+        lengths.fill(whole,list[q].lo,list[q].end)
+        widths.fill(clamp(round(width*1000),1,5000),list[q].lo,list[q].end)
+      }
+    }
+    i=j
+  }
   return {widths,lengths}
 }

@@ -190,7 +190,13 @@ class Scrub extends Plant {
       const v=u*2-1,edge=abs(v),ripple=sin(16*t+seed*41+1.3*v)
       const width=w*(.043+arc(t**1.32)**.56)
       const radius=width*v*(1+.066*edge*ripple)
-      const fold=width*((.39-.58*t)*edge+.089*ripple*edge*edge+v*twist*t)
+      // A raised midrib, matching Plant.blade's solid broadleaf (floraPlants
+      // rib term). Without it the crown leaf has a perfectly flat v=0 crease,
+      // so its strongest venation cue is only the shader's normal map. The
+      // ridge is narrow (exp(-47*edge)), adds no vertices and shares the
+      // existing centre column (u=.5).
+      const rib=width*.027*Math.exp(-edge*47)*(1.31-t)
+      const fold=width*((.39-.58*t)*edge+.089*ripple*edge*edge+v*twist*t)+rib
       const [x,y,z,bend]=path(t)
       const ao=shade+.217*t+.063*edge+.126*(1-age)
       // The flutter channel also carries rain sag in the shared shader.

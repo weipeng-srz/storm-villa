@@ -37,9 +37,20 @@ export class Bed {
   }
   allocate(){
     this.xyz=[];this.uv=[];this.skin=[];this.flex=[];this.incident=[];this.indices=[]
+    // Optional exact blade dimensions supplied by a generator whose UVs
+    // cannot be scanned row-by-row (Monstera/Aroid). Only those beds pay
+    // for the per-vertex map.
+    this.span=null
+  }
+  measure(start,width,length){
+    if(!(width>0&&length>0))return
+    if(!this.span)this.span=new Map()
+    for(let i=start;i<this.xyz.length/3;i++)this.span.set(i,[width,length])
   }
   root(x,y,z,r){
-    this.phase=ushort(.5+(x*.74-z*.395)/96)
+    // 188 phase units span +/-94 m of pressure travel, matching family 5 and
+    // leaving the far-forest beds (53.1 m at full export) unsaturated.
+    this.phase=ushort(.5+(x*.74-z*.395)/188)
     this.wall=x>10&&x<16&&z> -10&&z<18.8
     this.verge=x>12.9&&z>=0&&z<9.09
     this.stairBed=x>10.68&&x<15.61&&z>9.09&&z<18.56&&y<3.66
@@ -84,9 +95,17 @@ export class Bed {
       z=-train(-z,11.26,.34)
       clear=Math.min(clear,(z+11.29)*.78)
     }
-    if(this.outer&& (z< -10.33 || z>17.15)){
-      x=train(x,-.11,.45)
-      clear=Math.min(clear,-x*.68)
+    if(this.outer){
+      // Blend the outer clearance in z instead of gating every vertex at a
+      // hard plane. A front/back shell pair whose two skins straddled the
+      // plane had only one skin clipped, opening the pair by up to 20 mm
+      // (Windward split tip). The z shoulder matches train's .34 m radius.
+      const wedge=Math.max(-10.33-z,z-17.15)
+      if(wedge>-.17){
+        const gate=clamp(wedge/.34+.5)
+        x+=(train(x,-.11,.45)-x)*gate
+        clear=Math.min(clear,2+(-x*.68-2)*gate)
+      }
     }
     // Keep the angular first moment of local irradiance. A turning leaf
     // sees a moving specular reflection and a different transmitted lobe
@@ -161,6 +180,12 @@ export class Bed {
     g.setAttribute('skin',new T.Uint8BufferAttribute(this.skin,4,true))
     g.setAttribute('flex',new T.Uint16BufferAttribute(this.flex,4,true))
     g.setAttribute('incident',new T.Uint8BufferAttribute(this.incident,4,true))
+    if(this.span){
+      const n=this.xyz.length/3,width=new Float32Array(n),length=new Float32Array(n)
+      for(const [i,[w,l]] of this.span){width[i]=w;length[i]=l}
+      g.setAttribute('leafwidth',new T.BufferAttribute(width,1))
+      g.setAttribute('leaflength',new T.BufferAttribute(length,1))
+    }
     g.setIndex(this.indices)
     g.computeVertexNormals()
     const norm=Int16Array.from(g.attributes.normal.array,v=>Math.round(v*32767))

@@ -327,7 +327,7 @@ kernel void luminous(constant Frame &f [[buffer(0)]],
 // Sensor response from exposure-scaled linear radiance: soft toe, long
 // shoulder and hue retention. Kept as one function so the display path and
 // a numeric check use the same curve.
-inline float3 filmResponse(float3 c,float toeDepth){
+inline float3 filmResponse(float3 c,float toeDepth,float chromaToe){
     // Soft toe: quadratic from black (zero slope at 0) joining the linear
     // response with unit slope at .010. It seats the black at .005 linear
     // (~2 display codes) and deepens the bottom ~25 display codes, matching
@@ -335,7 +335,17 @@ inline float3 filmResponse(float3 c,float toeDepth){
     // b26: day toe .008 / night .006 via toeDepth; b25 .010 crushed night
     // near-black (n4 33.9%); night keeps b23 level, day lands in 064 card.
     float3 toe=clamp(c,0.f,toeDepth);
-    c=max(0.f,c-toeDepth)+toe*toe*(1.f/(2.f*toeDepth));
+    float3 perChannelToe=max(0.f,c-toeDepth)+toe*toe*(1.f/(2.f*toeDepth));
+    // Round52 A46: in low light the fixed per-channel toe subtracts more
+    // than a leaf's dim blue channel carries, so B reaches 0 while R/G
+    // survive and the leaf turns yellow-green (night/4 leaf pixels: 85% B=0).
+    // At night apply the same toe to the peak and scale all channels by it,
+    // preserving hue; by day chromaToe=0, so the image is bit-identical.
+    float peakInput=max(max(c.x,c.y),c.z);
+    float peakToe=clamp(peakInput,0.f,toeDepth);
+    float peakOut=max(0.f,peakInput-toeDepth)+peakToe*peakToe*(1.f/(2.f*toeDepth));
+    float3 huePreserved=c*(peakOut/max(peakInput,.00001f));
+    c=mix(perChannelToe,huePreserved,chromaToe);
     float peak=max(max(c.x,c.y),c.z);
     // Unit slope at a .60 knee, then a long 1-1/(1+t) shoulder. The old
     // t*(1+.5t) tail reached .998 by c=8, flattening cloud breaks, orange
@@ -386,10 +396,12 @@ kernel void develop(constant Frame &f [[buffer(0)]],
     constexpr float printSaturation=.17f;
     constexpr float printShadowSaturation=.06f;
     float toeDepth=mix(.006f,.007f,smoothstep(.15f,.55f,f.climate.z));
-    c=displaySRGB(saturate(filmResponse(c*printExposure,toeDepth)));
+    float night=1.f-smoothstep(.10f,.30f,f.climate.z);
+    c=displaySRGB(saturate(filmResponse(c*printExposure,toeDepth,night)));
     float lum=luminance(c);
-    float chroma=1.f+printSaturation*(1.f-smoothstep(.55f,.92f,lum))
-                    +printShadowSaturation*(1.f-smoothstep(.10f,.35f,lum));
+    float chroma=1.f+(printSaturation*(1.f-smoothstep(.55f,.92f,lum))
+                    +printShadowSaturation*(1.f-smoothstep(.10f,.35f,lum)))
+                    *(1.f-.75f*night);
     c=float3(lum)+(c-float3(lum))*chroma;
     float maxChannel=max(c.x,max(c.y,c.z));
     if(maxChannel>.985f){

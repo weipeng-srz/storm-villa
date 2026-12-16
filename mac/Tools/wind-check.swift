@@ -169,7 +169,8 @@ import simd
         float4 aux=float4(m.aux)/255.f;
         float4 fx=float4(m.fx);
         if(m.family==4u){
-            float phase=(fx.x-.5f)*96.f+turn;
+            // Same 188-unit root phase span as Bed.root / Botany.metal.
+            float phase=(fx.x-.5f)*188.f+turn;
             float gust=weatherGustSway(w.clock,phase,p.xz,w.along);
             float pulse=w.clock*4.9f+dot(p.xz,float2(1.91f,2.42f))+dye.y*23.f;
             float displacement=fx.y*1.25f*w.wind*gust;
@@ -185,7 +186,7 @@ import simd
             result.y+=-.155f*displacement+.55f*side-sag;
         }else if(m.family==5u){
             float amplitude=fx.x*1.62f;
-            float gust=weatherGustSway(w.clock,fx.y*188.f-94.f+turn,p.xz,w.along);
+            float gust=weatherGustSway(w.clock,fx.y*384.f-192.f+turn,p.xz,w.along);
             float sway=w.wind*amplitude*gust;
             float flutter=amplitude*dye.w*w.wind*(.107f+.19f*gust)*sin(4.18f*w.clock+dot(p,float3(.78f,1.97f,-.74f)));
             result.xz+=w.along*sway+(.973f*across-.284f*w.along)*flutter;

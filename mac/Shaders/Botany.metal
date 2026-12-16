@@ -23,7 +23,8 @@ inline void animateBotany(thread VertexOut &i, constant Frame &f) {
     if (i.family == 4) {
         // Root and crown share a travelling pressure wave. Only the tips
         // carry the faster secondary motion and the weight of water.
-        float phase = (i.fx.x - .5f) * 96.f + turn;
+        // Root phase spans +/-94 m (188 units); keep in sync with Bed.root.
+        float phase = (i.fx.x - .5f) * 188.f + turn;
         float gust = weatherGustSway(clock, phase, i.local.xz, along);
         float pulse = clock * 4.9f + dot(i.local.xz, float2(1.91f, 2.42f)) + i.dye.y * 23.f;
         float displacement = i.fx.y * 1.25f * wind * gust;
@@ -46,7 +47,7 @@ inline void animateBotany(thread VertexOut &i, constant Frame &f) {
         i.n = safeUnit(i.n);
     } else if (i.family == 5) {
         float amplitude = i.fx.x * 1.62f;
-        float gust = weatherGustSway(clock, i.fx.y * 188.f - 94.f + turn, i.local.xz, along);
+        float gust = weatherGustSway(clock, i.fx.y * 384.f - 192.f + turn, i.local.xz, along);
         float sway = wind * amplitude * gust;
         float flutter = amplitude * i.dye.w * wind * (.107f + .19f * gust) *
             sin(4.18f * clock + dot(i.local, float3(.78f, 1.97f, -.74f)));
@@ -103,6 +104,9 @@ inline float4 floraVenation(float2 uv, float angle, float seed, float age, uint 
     float fork = fan * angle + (.56f + .09f * (age - .5f)) * r
                + .077f * sin(angle * 4.86f + r * 7.2f);
     float lateral = floraVein(fork, .072f) * smoothstep(.093f, .56f, r);
+    // R52-A42: specimen atlas is LOD-biased for k=1, so the live lateral
+    // veins carry the near view. Make the banana/Heliconia paddle veins read.
+    float lateralGain = species == 1u ? 1.75f : 1.f;
     float2 cells = uv * float2(41.f, 109.f) + seed;
     float grain = mix(noise2(cells), .5f, smoothstep(.32f, 1.62f, length(fwidth(cells))));
     float reticulum = (1.f - smoothstep(.027f, .136f, abs(grain - .51f))) *
@@ -112,8 +116,8 @@ inline float4 floraVenation(float2 uv, float angle, float seed, float age, uint 
     // screen footprint straddles both flanks of the vein.
     float x = (midrib * .36f * clamp(u / (.008f + pixel), -1.f, 1.f) - .037f * primary) * strength;
     float y = (primary * .109f * clamp((fract(angle) - .5f) / (.032f + fwidth(angle)), -1.f, 1.f)
-             + lateral * .041f * clamp((fract(fork) - .5f) / (.036f + fwidth(fork)), -1.f, 1.f)) * strength;
-    float height = .28f * midrib + .097f * primary + .038f * lateral + .017f * reticulum;
+             + lateral * .041f * lateralGain * clamp((fract(fork) - .5f) / (.036f + fwidth(fork)), -1.f, 1.f)) * strength;
+    float height = .28f * midrib + .097f * primary + .038f * lateral * lateralGain + .017f * reticulum;
     return float4(x, y, height, grain);
 }
 
@@ -137,14 +141,20 @@ inline float3 floraBead(float2 p, float2 run, float seed, float time, float rain
     if (dot(connected,connected)<dot(q,q)) q=connected;
     float aa = .4f * length(fwidth(p));
     float mask = (1.f - smoothstep(radius * .77f - aa, radius + aa, length(q))) * alive;
-    mask *= smoothstep(.43f, .74f, id + .26f * rain) * (1.f - smoothstep(.085f, .707f, aa));
+    // A drop whose footprint falls under a pixel integrates into the wet
+    // film instead of aliasing into per-pixel sparkle; keep the same
+    // resolved-size gate the tip drop already uses (floraTipBead).
+    mask *= smoothstep(.43f, .74f, id + .26f * rain) * (1.f - smoothstep(.085f, .707f, aa))
+          * (1.f - smoothstep(.56f, 1.71f, aa / max(radius, .001f)));
     return float3(q / max(.001f, radius) * mask, mask);
 }
 
-// Retained moisture outlasts a passing shower. Fresh rain responds faster
-// and also stresses a pinned drop on the windward side of a leaf.
+// Retained moisture outlasts a passing shower. Player.wetness rises and
+// decays continuously (Player.swift:328-332), so the film and drop supply
+// follow the retained state only; mixing in the instantaneous rain made
+// flora wetness jump by a third when a shower stopped (see R52-A33).
 inline float floraWetness(constant Frame &f) {
-    return mix(saturate(f.weather.z), saturate(f.climate.x), .34f);
+    return saturate(f.weather.z);
 }
 inline float3 floraFall(constant Frame &f) {
     float2 wind = f.weather.xy * (f.climate.y * (.221f + .104f * f.weather.w));
@@ -217,15 +227,15 @@ inline void floraWater(thread Surface &s, VertexOut i, constant Frame &f,
     float2 flow=p*float2(.157f,.194f)+seed*53.19f;
     float pockets=noise2(flow);
     p+=.914f*(float2(pockets,noise2(flow+35.78f))-.5f);
-    float3 bead = floraBead(p + seed, run, seed, f.eye.w * .172f, f.climate.x);
-    float3 tiny = floraBead(p * 2.59f + 13.f, run, seed, f.eye.w * .301f, f.climate.x) * .56f;
+    float3 bead = floraBead(p + seed, run, seed, f.eye.w * .172f, saturate(f.weather.z));
+    float3 tiny = floraBead(p * 2.59f + 13.f, run, seed, f.eye.w * .301f, saturate(f.weather.z)) * .56f;
     // Patchy deposition breaks up the spray on more freely draining areas.
     bead.z *= .59f + .41f * smoothstep(.18f, .643f, pockets);
     tiny.z *= smoothstep(.079f, .536f, pockets);
     if (tiny.z > bead.z) bead = tiny;
     // A few coalescing droplets follow the longitudinal veins. They are
     // sparser and move independently of the fine deposited spray.
-    float3 heavy=floraBead(p*.572f+float2(.173f,2.873f),run,seed+.719f,f.eye.w*.219f,f.climate.x);
+    float3 heavy=floraBead(p*.572f+float2(.173f,2.873f),run,seed+.719f,f.eye.w*.219f,saturate(f.weather.z));
     heavy.z*=smoothstep(.42f,.768f,pockets);
     if(heavy.z>bead.z)bead=heavy;
     if (i.code >= 72 && i.gloss > .18f && i.uv.y > .74f &&
@@ -299,7 +309,7 @@ inline float2 floraUV(float2 uv, uint k, float seed, uint layer) {
 inline float4 floraSpecimen(texture2d<float> atlas, float2 uv, uint k, float seed, uint layer) {
     // On a sculpted paddle the close-range relief comes from the live
     // bundles above. Suppress the competing fine stripes of the specimen.
-    float lodBias = k == 1 && layer != 0 ? 1.11f : 0.f;
+    float lodBias = layer != 0 ? 1.11f : 0.f;
     float4 pigment = atlas.sample(clampFilter, floraUV(uv,k,seed,layer), bias(lodBias));
     // Only layer-0 sheets of the alpha-cut species (k<=3) keep the atlas
     // silhouette; every modelled blade (k>3 or layer>0) is sealed. Current
@@ -384,9 +394,18 @@ inline float2 floraTraits(uint k, float breadth, bool fan) {
 
 // The material normal faces the viewer. The original one still identifies
 // the waxy side of a folded single sheet even as it turns past vertical.
+// A real backface (the underside of that sheet) must stay fully back: the
+// folded-sheet tint is an addition, never a dilution of the back identity.
+// Raster and the ray kernels (Light.secondary) share this rule, so a leaf
+// seen in glass or the pool gets the same face as the same leaf seen
+// directly. `lower` drives both the pale-underside pigment and the extra
+// transmittance.
+inline float floraFace(float3 stored, float3 facing) {
+    float back = 1.f - smoothstep(-.29f, .29f, dot(stored, facing));
+    return max(back, .24f * smoothstep(.01f, .81f, -facing.y));
+}
 inline float floraBack(VertexOut i, float3 facing) {
-    float back = 1.f - smoothstep(-.29f, .29f, dot(i.n, facing));
-    return mix(back, smoothstep(.01f, .81f, -facing.y), .24f);
+    return floraFace(i.n, facing);
 }
 
 // A wet patch fills the uneven cuticle first. The thinner film on a
@@ -460,7 +479,11 @@ inline float floraCuticle(thread Surface &s, VertexOut i, constant Frame &f,
                 * (1.f - .55f * lower)
                 * (.034f * skyUp * skyUp + .28f * cloud + .22f * grazing)
                 * (.2f + .8f * closeW);
-    s.emission += floraSheen * sheen * (f.climate.z * f.skyTint.rgb + f.air.x);
+    // The sealed thickness rim (layer 3) is the cut edge of the blade, not
+    // lamina. It carries no cuticle and the bead path already skips it
+    // (floraLeaf), so do not let it emit the broad wet-film sheen either.
+    // Keep the film's absorption/roughness on the rim unchanged.
+    s.emission += floraSheen * sheen * (1.f - rim) * (f.climate.z * f.skyTint.rgb + f.air.x);
     // Integrate the two lips of the blade over one pixel. Keep geometry
     // coverage for Film, but broaden glints and pass more light through
     // the thin margin even when both edges land in the same footprint.
@@ -589,7 +612,9 @@ inline void floraLeaf(thread Surface &s, VertexOut i, constant Frame &f, texture
     float phase = k == 5u ? t * (8.f + seed * 4.f) - r * .86f + seed * 37.f
                           : t * mix(17.f, 39.f, seed) - r * (.51f + .87f * seed) + seed * 37.f;
     float scar = fract(37.f * seed + floor(phase) * .632f);
-    if (floraLeafGap(k, float(layer), i.uv, seed, age, length(fwidth(i.uv)))) discard_fragment();
+    // The footprint is reserved for 037 and not consumed yet, so do not pay
+    // for its screen-space derivative on every leaf fragment.
+    if (floraLeafGap(k, float(layer), i.uv, seed, age, 0.f)) discard_fragment();
     float3 pigment = floraSpecimenTint(k, surface.rgb, seed, age);
     float chlorophyll=.9f+.203f*noise2(float2(seed*43.f,age*5.f));
     float firstFlush=1.f-smoothstep(.052f,.313f,age);
@@ -697,7 +722,9 @@ inline void floraStem(thread Surface &s, VertexOut i, constant Frame &f, uint k)
         float stone = smoothstep(.68f, .88f, grit);
         float3 soil = mix(float3(.204f, .14f, .099f), float3(.168f, .281f, .107f), moss);
         soil = mix(soil, float3(.381f, .335f, .253f), stone);
-        s.albedo = linearize(soil * (.73f + .39f * clump + .23f * grit));
+        // Wet soil and moss darken as rain fills the pores. Before this the
+        // bed only grew glossier while its albedo stayed as dry as noon.
+        s.albedo = linearize(soil * (.73f + .39f * clump + .23f * grit) * (1.f - .17f * wet));
         s.rough = .94f - wet * (.18f + .263f * stone);
         s.coat = wet * (.061f + .248f * stone);
         s.ao = mix(.379f, 1.f, i.dye.w);
@@ -852,7 +879,7 @@ inline void floraGrove(thread Surface &s, VertexOut i, constant Frame &f) {
     // Same opening function as the ray passes (floraLeafGap/floraGroveGap),
     // so a gap seen in the main view is also open to shadows and reflections.
     if (floraGroveGap(i.dye.x, stable, seed, i.dye.w, s.normal, safeUnit(f.eye.xyz - i.w),
-                      length(fwidth(stable))))
+                      0.f))
         discard_fragment();
     if (i.dye.x > .74f) {
         float resolved = 1.f - smoothstep(.037f, .127f, length(fwidth(stable)));
@@ -893,9 +920,14 @@ inline void floraHaze(thread Surface &s, float dist, constant Frame &f, bool pal
                         : mix(.32f, 1.f, smoothstep(22.f, 36.f, dist));
     float veil = 1.f - exp(-max(0.f, dist - 6.f) * (.001f + .0044f * f.climate.x) * vapour);
     s.albedo *= 1.f - veil;
-    s.emission += float3(.081f, .133f, .187f) * (f.climate.z * f.skyTint.rgb + f.air.x) * veil;
     s.coat *= 1.f - veil;
     s.rough += (.74f - s.rough) * veil;
+    // Light.fogMix runs after this shading, so an airlight term written here
+    // is attenuated by the shared fog a second time. Deliver the extra sea
+    // mist in front of that pass, at the shared fog's colour, so far crowns
+    // fade toward the same horizon instead of being darkened by both veils.
+    float shared = 1.f - exp(-max(0.f, dist - 6.f) * (.00285f + .0031f * f.climate.x));
+    s.emission += float3(.095f, .151f, .211f) * f.climate.z * veil / max(.04f, 1.f - shared);
 }
 
 inline void finishBotany(thread Surface &s, VertexOut i, constant Frame &f, texture2d<float> botany) {

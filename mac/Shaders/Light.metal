@@ -100,19 +100,31 @@ inline bool reflectedHitGap(MeshVertex a,MeshVertex b,MeshVertex c,float3 bary,
 }
 // The same backlit transmittance the main light pass gives a leaf, so a
 // reflected leaf is not darker than the one seen directly.
-inline float secondaryTransmission(MeshVertex a,float4 dye,uint fam){
+inline float secondaryTransmission(MeshVertex a,float4 dye,uint fam,float lower,float rim,
+                                   float t,float access){
     if(fam==4u){
         uint kk=a.dye.x;
+        float age=dye.z;
         if(kk<8u || kk==17u){
             bool fan=(kk==6u && a.aux.w>=5u);
             float breadth=smoothstep(.023f,.146f,float(a.code)*.001f);
-            return floraTraits(kk,breadth,fan).y*.83f;
+            // Rays share the raster leaf's age, tissue, face and exposure
+            // terms. Relief/pore modulation needs screen derivatives and
+            // stays averaged out (bundles=1, individual=0, damage=0).
+            float tissue=floraTraits(kk,breadth,fan).y
+                +.176f*(1.f-smoothstep(.044f,.428f,age))
+                -.128f*smoothstep(.652f,.997f,age);
+            float basal=1.f-smoothstep(0.f,.723f,t);
+            float thin=.102f*lower+.148f*rim+.046f*(1.f-basal);
+            float veil=mix(.74f,1.f,smoothstep(.19f,.876f,access));
+            return clamp((tissue+thin)*mix(.84f,1.f,lower)*veil,.11f,.843f);
         }
-        if(kk>=12u && kk<=15u)return (kk==14u?.081f:.538f-.222f*dye.z)*.83f;
-        return .274f;
+        if(kk>=12u && kk<=15u)return kk==14u?.081f:.538f-.222f*age;
+        if(kk==10u)return .082f;
+        return 0.f;
     }
-    if(fam==5u)return dye.x>.74f?(.134f+.196f*dye.z+.053f)*.83f:0.f;
-    return .274f;
+    if(fam==5u)return dye.x>.74f?(.134f+.196f*dye.z+.053f):0.f;
+    return 0.f;
 }
 
 inline float2 lampVisibility(instance_acceleration_structure tree,thread const Geometry &scene,
@@ -149,8 +161,15 @@ inline float2 lampVisibility(instance_acceleration_structure tree,thread const G
         // leaves through the shared helpers. Never transmit through a
         // second leaf, a stem or a wall behind a gap. Family 5 keeps its
         // baked exposure in dye.z; dye.w is flutter, not exposure.
-        float exposure=a.family==5u?float(a.dye.z)/255.f:float(a.dye.w)/255.f;
-        float pass=roomLeaf ? .092f : .09f+.14f*exposure;
+        float4 dye=((1.f-bary.x-bary.y)*float4(a.dye)+bary.x*float4(b.dye)+bary.y*float4(c.dye))/255.f;
+        // Use the transmittance helper shared with the reflection path so a
+        // blade that glows when backlit also casts a matching shadow: thin
+        // species/petals pass more, leathery ones pass less, and flower age
+        // darkens the transmitted light.
+        float layer=float(a.aux.w);
+        float leafBack=layer==2.f?1.f:(layer==3.f?.35f:0.f);
+        float pass=roomLeaf ? .092f : secondaryTransmission(a,dye,a.family,leafBack,
+            layer==3.f?1.f:0.f,st.y,dye.w)*((a.family==4u||a.family==5u)?.83f:1.f);
         if(reflectedHitGap(a,b,c,bary,st,point,part,index,-direction,scene,env))pass=1.f;
         float left=r.max_distance-d;
         if(left>.004f)pass*=visibility(tree,point,direction,left);
@@ -321,6 +340,7 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
     float3 color=linearize(dye.rgb);
     float3 add=0.f;
     float leafSheen=0.f;
+    float leafTransmission=0.f;
     float fx=float(a.fx.x);
     float lod=clamp(log2(max(1.f,(distance(f.eye.xyz,origin)+hit.distance)*963.f*f.viewport.w)),.0f,5.f);
     if(fam==0 || fam==3){
@@ -347,7 +367,8 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
         // Face identity and rest position are interpolated so the reflected
         // blade matches the raster lower/back and canopy mottle.
         float layer=float(a.aux.w);
-        float back=layer==2.f?1.f:(layer==3.f?.35f:1.f-smoothstep(-.29f,.29f,dot(safeUnit(rawN),n)));
+        float back=layer==2.f?1.f:(layer==3.f?.35f:floraFace(safeUnit(rawN),n));
+        leafTransmission=secondaryTransmission(a,dye,fam,back,layer==3.f?1.f:0.f,st.y,dye.w);
         float3 stable=(1.f-bc.x-bc.y)*float3(a.p)+bc.x*float3(b.p)+bc.y*float3(c.p);
         // The wet path returns (rgb, weather-side water-film sheen); the
         // sheen is added as emission below, like the raster cuticle.
@@ -370,7 +391,7 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
         if(l>29.f)continue;
         float3 toward=dir*rsqrt(l+.0001f);
         float facing=dot(n,toward);
-        float lambert=saturate(facing)+((fam==4||fam==5)?secondaryTransmission(a,dye,fam)*saturate(-facing):0.f);
+        float lambert=saturate(facing)+((fam==4||fam==5)?leafTransmission*.83f*saturate(-facing):0.f);
         float cone=L.power.x==1.f?.056f+2.07f*pow(saturate(toward.y),4.6f):1.f;
         float power=L.pos.w*cone*lambert*f.climate.w/(.22f+l);
         if(j<(f.lens.y>2.5f?3u:1u) && power>.052f && facing>.01f){
@@ -378,6 +399,15 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
             power*=.08f+.92f*visibility(tree,w+n*.0024f,toward,sqrt(l)-max(.068f,stop));
         }
         light+=warmLED*power;
+    }
+    if((fam==4u||fam==5u) && leafTransmission>.08f){
+        // Mirror the raster sky/cloud transmission at Light.illuminate;
+        // a leaf in glass, water or a canopy reflection keeps its backlit
+        // glow. Ray kernels have no irradiance-map support, so use 1.
+        float3 zenith=normalize(breakDirection);
+        float opposite=saturate(dot(-n,zenith));
+        light+=(.064f+.168f*opposite)*leafTransmission*f.climate.z
+              *float3(.764f,1.046f,.761f);
     }
     float3 sky=hemispheric(reflect(d,n))*(.092f*f.climate.z)*f.skyTint.rgb;
     if((fam==4 && (a.dye.x<=7 || a.dye.x>11)) || (fam==5 && dye.x>.74f)){
@@ -390,6 +420,36 @@ inline float3 secondaryImpl(float3 origin,float3 d,instance_acceleration_structu
         // The broadened film lobe stands in for sub-pixel beads here.
         float film=wet*smoothstep(.12f,.72f,exposed);
         add+=sky*(glint+.55f*film)*exposed*wet;
+        // A blade's dielectric cuticle reflects the sky even when no water
+        // film is resolved. The raster leaf always gets that term (the
+        // reflectance at the end of illuminate, which is not gated by wet or
+        // exposed); here it arrived only through the wet glint above, so a
+        // dry or sheltered leaf seen in glass, pool water or another leaf
+        // had no grazing Fresnel rim. Keep the wet/exposed midpoint on the
+        // existing path and add only the dry fraction with the raster's own
+        // reflectance formula and floraCuticle's dry finish terms, so this
+        // does not duplicate the wet-film path.
+        float leafDry=1.f-wet*exposed;
+        bool leafFace=fam==5u || a.dye.x<=7u || a.dye.x==17u;
+        if(leafDry>0.f && leafFace){
+            float leafBack=float(a.aux.w)==2.f?1.f
+                :(float(a.aux.w)==3.f?.35f
+                :floraFace(safeUnit(rawN),n));
+            // Dry floraCuticle at the clump-average wax .55:
+            // rough=.676-.177*.55+.068*lower, coat=.047+.079*.55-.046*lower.
+            // Family-5 crowns are rougher (.716) and have no dry coat.
+            float leafRough=fam==5u?.716f:.5787f+.068f*leafBack;
+            float leafCoat=fam==5u?0.f:.0905f-.046f*leafBack;
+            float leafRim=fresnel(saturate(-dot(d,n)));
+            float3 leafF=(float3(.039f)*(1.f-leafRim)
+                         +(1.f-.92f*leafRough)*leafRim)
+                         *(1.f-.8f*leafRough*leafRough);
+            leafF+=leafCoat*(.043f+.29f*leafRim)*(1.f-leafF);
+            // sky already carries the .092 sky weight (the raster analytic
+            // reflection uses .186), and mix(.37,.96,dye.a) is the same
+            // baked occlusion reflectedLeafWet applies to the blade.
+            add+=sky*2.f*leafF*leafDry*mix(.37f,.96f,dye.a);
+        }
         // Same weather-side film sheen as floraCuticle (064 QA-L-04), so a
         // leaf seen in glass or pool water keeps its highlights. Only
         // family-4 blades return a non-zero value (palms excluded).
@@ -734,7 +794,7 @@ kernel void illuminate(constant Frame &f [[buffer(0)]],constant Rig *rigs [[buff
         // Family 5 crowns carry diffuse transmittance in properties.y too;
         // ground and bark stay at zero, so only the canopy receives the
         // backlit sky term the main view already has.
-        float3 zenith=normalize(breakDirection+float3(0,.396,0));
+        float3 zenith=normalize(breakDirection);
         float opposite=saturate(dot(-N,zenith));
         float transmitted=(.064f+.168f*opposite)*features.y*support*f.climate.z;
         key+=transmitted*float3(.764,1.046,.761);
