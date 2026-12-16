@@ -1,6 +1,8 @@
-# R6 · build30 终审（**最终候选 / FINAL** `cr-ce02b83c3137e6d7`）— 新最终目标口径
+# R6 · build30 终审（**视觉基准 / 回退候选（R6 71–72）** `cr-ce02b83c3137e6d7`）— 新最终目标口径
 
-> **【lead 最终裁定 19:0x】** build30 `cr-ce02b83c3137e6d7` = **最终候选（R6 71–72）**；build28 `cr-5eb2cdc8a17ca25d` = **71 回退候选**；build26 `cr-84845c744a2583b5` = **70 次级回退**；build31 ≈ build30 但海过收（qa5-world 建议 b30 基准）→ 不采纳；build27 / build29 历史。本文件为最终候选报告（含 qa5-light §41 + qa5-world b30，§6）。
+> **【历史/基准 19:30 更新】** 最终交付候选 = **build33 `cr-d3469b9d6b4f51b8`**（= build30 视觉 + 015 次级门控接线；R6 71–72；见 `R6-build33-diff.md` / `ROUND50 §⑭`）；本文件 build30 = **视觉基准/回退候选（R6 71–72）**。
+
+> **【lead 裁定 19:0x；19:30 起 build30 转视觉基准/回退】** build30 `cr-ce02b83c3137e6d7` = **当时最终候选（R6 71–72，现视觉基准/回退）**；build28 `cr-5eb2cdc8a17ca25d` = **71 回退候选**；build26 `cr-84845c744a2583b5` = **70 次级回退**；build31 ≈ build30 但海过收（qa5-world 建议 b30 基准）→ 不采纳；build27 / build29 历史。本文件为视觉基准/回退候选报告（含 qa5-light §41 + qa5-world b30，§6）。
 
 **采集**：2026-12-16 18:46:00–18:46:32（lead 启动；verify-visual 只读分析，未改仓库/未 build）。`shots/build30/{lens,night,photo4k,extra,frozen}/`（`verified-build.txt=cr-ce02b83c3137e6d7`；参数同 b13–b29）；`logs/build30/`；`reports/build30_compare.{json,md}`、`build30_after_metrics.json`、`build30_analysis.txt`（b28|b29|b30）；目标 `/tmp/caperain-opt/target/final-target.jpg`；卡 `ROUND50 §④–§⑥`。
 **版本**：build30 `cr-ce02b8…` = **b28 海（Ocean v5）+ b24 Clouds 降蓝 + Rain 修复 + day toe .007 / night .006**；其余（A03 v4b/B55、a23-b25b、Paving、House、Light）同 b28。
@@ -67,7 +69,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `R6-build30.md` | 本文件（build30 终审；71–72，取 71.5；最终候选） |
+| `R6-build30.md` | 本文件（build30 终审；71–72，取 71.5；视觉基准/回退候选） |
 | `R6-build28.md`（**保留候选 71**）、`R6-build29.md`（70–71 未采用）、`R6-build26.md`（70 回退）、`R6-build27.md`（未采用）、`R6-build23.md`（69） | 历史/终值 |
 | `ROUND50.md §④–§⑬`、`R6-final.md` | 卡/迭代/交付口径 |
 | `reports/build30_compare.{json,md}`、`build30_after_metrics.json`、`build30_analysis.txt` | build30 对比/三方（b28|b29|b30）原始量 |
