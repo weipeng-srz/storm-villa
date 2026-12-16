@@ -79,3 +79,5 @@
 - **旧 build12b R6 §0.2 与 HEAD `750b0e1` 冻结段**保留为历史；docs 更新待最终 build id/commit 后同步（顶部 ROUND50 块 + 新节 + trace 更新表后重嵌 §6）。
 
 - **round51/build34 `cr-a25d82122be764f4` 未采纳（20:00）**：源 `f197016`（=b33 + a01 镜像叶 winding / a07 2F 灯格 y+0.10 / a08 测试 / a11 lounge inset 18.82；4 新 tests→122）；check34 红（`canopy 96210 != source reference 96250`）根因 = **Node/V8 运行时差异**（real Node V8 13.6 烘 build34→canopy 96210；Electron shim V8 15.2 源参考→96250；同运行时下 be3092a/f197016 源结果相同、a01 不改 counts）→ 跨运行时假红、非代码缺陷；R6≈71–72≈b33 无提升 → `reset --hard be3092a`，分支 `round51-build34` 留档；最终仍 build33。
+
+- **R6 视觉实验（20:40–21:00）**：b35（Light b19 式）house/warm 无改善且 night/064 变差；b36（池面平面反射 ×0.80）085/081 改善但 082 ring/clean 明显回退；b37（仅 ring glint ×0.80）无可测效果 → 三者均弃，最终仍 build34 `cr-9f615dabb8d66519`。详见 `docs/R6-EXPERIMENTS.md`。并行文档：`docs/R51-PERF.md`（build30↔build34 离屏快筛 8–10 FPS、远未达 60 FPS）、`docs/R51-AGENTS.md`、性能旧句修正（`4a0f326`/`a72b24b`/`0b92ac9`）。

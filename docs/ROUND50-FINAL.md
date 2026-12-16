@@ -12,4 +12,5 @@
 - **round51 记录**：real-node b34 `cr-a25d82122be764f4`（源 `f197016`）check34 红=**Node/V8 运行时差异**（real Node V8 13.6→96210、shim V8 15.2→96250；同运行时一致；非代码缺陷）→ 未采纳；**shim 重烘 build34 采纳**；a43-19 仅备查；**运行时 pin 长期项**（bake/check 同 Node/V8 并写入 build.json/fingerprint）。
 - 性能：窗口3（16:46–16:51；仅 build20 `cr-c257d5d33ac19b57`；`docs/ROUND50-WINDOW.md`/FINAL v8 §14）：q2 +25.1%/−21.3%、q1 −28.9%/+38.7%、q0 −30.4%/+42.1%、FX −30.1%/+40.3%，DRIFT OK；低档回退确证；**build21–33 未测；build34 已有同窗口离屏快筛（`docs/R51-PERF.md`；仍远未达 60 FPS、非前台验收）**；60 FPS 未达；低档根因未锁定。
 - 限制：未测 26 机位/1080p、8K、20 分钟、M3 Max、walk/VoiceOver/真机音频/呈现；`LICENSE` 版权人未定（human）；T6b 未修（a43-01/02 未落）；未 push（仅本地提交）。
+- R6 实验（b35/b36/b37，均未采纳）：b35 Light b19 式（house/warm 无改善、night/064 余量变差）；b36 池面平面反射 ×0.80（085/081 改善、082 ring −15.4%/clean 跌破 320）；b37 ring glint ×0.80（无可测效果）→ 最终仍 build34；详见 `docs/R6-EXPERIMENTS.md`。
 - 可回退：`git checkout 4891999`（build33 回退候选）；b30 视觉基准（`R6-build30.md`）；repo app 可从 `/tmp/caperain-opt/final-apps/build33.app`/build34s.app 恢复。
