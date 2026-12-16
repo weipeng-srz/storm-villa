@@ -1,0 +1,1 @@
+compile-shader OK: device="Apple M4" mode=bundle sources=1 entries=26 functions=26 required=19/19

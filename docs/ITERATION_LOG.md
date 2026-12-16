@@ -91,3 +91,10 @@
 - **候选构建 `cr-19d8e70ddca6d8aa`**（V8 15.2 shim；17,505,449v/21,713,417t；shader 443,860 B；tests 127/127/0/0）。064 final：P50 57.7/P95 98.3/contrast 14.26/>90 9.90%/sat 31.9/RGB (44.8,66.4,38.4)；4K 叶 P50 57.5/P95 102.1；夜 n1 mean 26.75→28.45（nb 8.18→6.63%）、n4 26.96→28.45（nb 24.35→20.15%）；clip 0。lens/3 静息 diff 4.16 集中在右下叶片（A38/A10/A39/A09/A05/A04），天空/海面不变；未做独立全帧评分。
 - **原生 check 未绿**：`check.sh r52-leaf` 前置 gate/options/still/player/navigation/trace/gym/audio/geometry/rain 通过，wind-check 失败（`q1-steady-60fps sector 18 was never refreshed`；31 dynamic/23 far，质量 1 budget 1/30 帧；禁用 A38/A09 的试验仍触发 far probe hit non-foliage）。候选不得标记 check 通过或采纳；详细探针见 `/tmp/caperain-r3/wind-debug*.log`。
 - **状态**：候选，未独立 QA/未重评 R6/未达 ≥90/未测 20 分钟 60 FPS/M3 Max；build38 仍是此前最终交付候选，回退基线保留。目标 `docs/TARGET-ANALYSIS.md` 的 fg_left/fg_right 旧目标行已按 03 图复测值校正说明（fg_left 已≈目标；不再全局压蓝）。
+
+### ROUND52 叶片核心合入（2026-12-16 23:22；check 绿，未验收）
+
+- **交付**：核心分支 `r52-leaf-core` 排除综合分支的 11 项几何/密度改动后 check 全绿；与主干的 cutout-free 光栅通道合并，merge commit **`7067dba`**，当前构建 **`cr-744bf9c873fb4bdb`**（source `0ba9c4d0…`，140 输入；17,664,092v/21,906,969t；shader 26/26）。`mac/Build` 已装该构建；core 分支另留有预合并构建 `cr-592ecfe84559bf00` 的 check 证据。
+- **验证**：tests **130/130/0/0**；`check.sh` **CHECK_EXIT=0 / `Checks complete for cr-744bf9c873fb4bdb`**，wind check passed；Proof = `mac/Proof/cr-744bf9c873fb4bdb/r52-merge/`（15 检查文件 + 完整日志）。代码仅核心材质/数据/风相位/工具与测试；A01/A04/A05/A06/A07/A08/A09/A10/A23/A38/A39 保留在 `r52-leaf` 分支（综合分支 wind-check 失败，未采用）。
+- **画面**：064 P50 56.8→57.7 / P95 97.7→98.3 / contrast 14.32→14.27 / >90 9.30→9.92% / sat 30.6→31.9；4K P50 56.7→57.5 / P95 101.2→102.1；夜 n1 26.75→28.44 / nb 8.18→6.70%，n4 26.96→28.43 / nb 24.35→20.24%，clip 0；静息 vs build38 MAE 0.00–0.86；合并 vs core 的 cutout 像素差 0.001–0.036。截图 `/tmp/caperain-r3/shots/{base38,core,merged}/`。
+- **未做**：独立视觉 QA、R6 重评（未达 ≥90）、组合构建性能 A/B（`ff0dfa` cutout 数字不套用）、20 分钟前台 60 FPS、M3 Max、完整 4K/night。A22 冠层 AO 试后回退；A25 2π 折返未采纳。详见 [R52-CORE](R52-CORE.md) 与 [R52-AGENTS](R52-AGENTS.md)。

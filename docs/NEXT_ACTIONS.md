@@ -40,7 +40,15 @@
 
 已知未完成（以优化报告与 TRACEABILITY 13:55 终态为准）：低档回退仍在（build8 −26~−29%；不是 lanes/resync；待 batch3 定位新 shader/046/048/023/Transport/022 拆分）；P0 变暗根因=022 cull（build8 默认开误剔；build10 默认关 + 恢复 4 shader；build10 R6 复评（14:18；R6 终评已出（14:31；未通过、未达 90） `build10-b10_compare.md`）：曝光/变暗恢复（v1/v2/v3/v6/v16 PASS；v6 61.67 vs 63.06、v16 73.89 vs 81.43；v9 WARN −7.6）；081 全 PASS（279→116/164→64/310→189）；051/053/054/064/082/095 仍未过/回退；build10 R6 仍总体未通过；build11/12 无干净 A/B；权威 A/B=ad375f2/build8 窗口（build8 低档仍 −26~−29%）；下一窗口若成再填；check：check 结果待填（不能写通过）：build12b check 正在 b12src 上重跑（4 mm nav；still 820）；此前 `checks-b12` 因编译期间 `nav-check` 被改而失败（`input file ... modified during the build`，仅出 shader.txt）；待重跑结果回填。
 
-## ROUND52 叶片候选（2026-12-16 22:35；未验收）
+## ROUND52 叶片核心（2026-12-16 23:22；check 绿，未验收）
+
+- **当前交付构建 `cr-744bf9c873fb4bdb`**（merge `7067dba` = 核心分支 `r52-leaf-core` + 主干 cutout-free 光栅）；source `0ba9c4d0…`，140 输入；17,664,092v/21,906,969t；shader 26/26；tests **130/130/0/0**；`check.sh` **CHECK_EXIT=0 / `Checks complete for cr-744bf9c873fb4bdb`**，wind check passed；Proof 已入库 `mac/Proof/cr-744bf9c873fb4bdb/r52-merge/`（15 文件 + check 日志）。50 岗见 [R52-AGENTS](R52-AGENTS.md)，核心详情见 [R52-CORE](R52-CORE.md)。
+- **纳入**：Aroid 叶尺度数据、Margin 整叶度量、角度加权法线、叶背/天空逆光/反射/阴影透射、湿膜/水珠/雨停湿藏/湿土、夜间 Film toe、叶脉 lodBias/香蕉侧脉、family4 `/188` 与 family5 `/384` 风相位、ForestStill 护栏、visual-check 叶 ROI、3 个 R52 回归测试 + A27 2 个测试。
+- **未纳入当前构建**（保留在综合几何分支 `r52-leaf`，其 wind-check 失败）：A01/A04/A05/A06/A07/A08/A09/A10/A23/A38/A39 的 11 项叶形/密度/生境/近林改动。A22 冠层 AO 试后回退；A25 2π 折返与 A30 重复天空项未采纳。
+- **采集**：064 叶 ROI P50 56.8→57.7 / P95 97.7→98.3 / contrast 14.32→14.27 / >90 9.30→9.92% / sat 30.6→31.9；4K 叶 P50 56.7→57.5 / P95 101.2→102.1；夜 n1 mean 26.75→28.44（nb 8.18→6.70%）、n4 26.96→28.43（nb 24.35→20.24%），clip 0；静息 vs build38 MAE 0.00–0.86。截图 `/tmp/caperain-r3/shots/{base38,core,merged}/`。
+- **边界/下一步**：未独立视觉 QA、R6 未重评/未达 ≥90；组合构建性能未复测（`ff0dfa` 的 cutout 测数只属于它自身）；前台 20 分钟 60 FPS/M3 Max 未测；4K/night 仅本页机位。下一轮优先做 062/064/056/057/053/054 独立 QA、组合构建性能 A/B，再处理综合几何分支的 wind 探针/扇区预算。
+
+## ROUND52 叶片候选（综合几何分支；未用于当前构建；未验收）
 
 - **50 个叶片岗位已完成**（`R52-A01`…`A50`，峰值 50 并发；`R52-A42`/`R52-A46` 初实例失败后各重跑一次），只读报告在 `/tmp/caperain-r3/agents/R52-Axx/`；合入/处置见 [R52-AGENTS](R52-AGENTS.md)。主控集成 21 个源文件 + 2 个测试。
 - **候选构建 `cr-19d8e70ddca6d8aa`**（V8 15.2 shim；17,505,449 顶点 / 21,713,417 三角；shader 443,860 B；全测试 **127/127/0/0**）；build38 仍是此前最终交付候选。**未独立 QA/未重评 R6/未达 ≥90/未测 20 分钟前台 60 FPS/M3 Max**。
