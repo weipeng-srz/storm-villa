@@ -627,9 +627,13 @@ function roomStats(lights, grid, detail, legacy) {
       if (os > 0) slabWithOwn++
     }
     out[rid] = {
-      name: ROOMS[rid], lights: ownIds.length, cells: cells.length,
-      singleRoomCells: single.length, multiRoomCells: multi.length,
+      name: ROOMS[rid], lights: ownIds.length,
       ...base,
+      // `cells` counts every renderable cell serving this room; the
+      // ownCandidates/ownSelected/ownPushed/foreign fields above are the
+      // single-room subset (multi-room slab/boundary cells are reported in
+      // the multi* and slab* fields).
+      cells: cells.length, singleRoomCells: single.length, multiRoomCells: multi.length,
       multiOwnCandidatesMean: multiTally.ownCandidatesMean,
       multiOwnSelectedMean: multiTally.ownSelectedMean,
       multiOwnPushedMean: multiTally.ownPushedMean,
@@ -999,7 +1003,7 @@ if (isMain) {
     console.log(`  target grid: full=${G.target.fullCells} selectedBeyond=${G.target.selectedBeyondRadius} foreignInterior=${G.target.foreignInteriorSelected} droppedWithin=${G.target.droppedWithinRadius} maxCand=${G.target.maxCandidates} (wing ${G.target.maxCandidatesWing})`)
     console.log('  rooms:')
     for (const [rid, r] of Object.entries(G.target.rooms)) {
-      if (r.cells) console.log(`    ${String(rid).padStart(2)} ${r.name.padEnd(7)} lights=${String(r.lights).padStart(2)} cells=${String(r.cells).padStart(3)} ownCand=${r.ownCandidatesMean} ownSel=${r.ownSelectedMean} pushed=${r.ownPushedMean}/${r.ownPushedMax} foreign=${r.foreignSelectedMean} foreignInterior=${r.foreignInteriorSelectedMean}`)
+      if (r.cells) console.log(`    ${String(rid).padStart(2)} ${r.name.padEnd(7)} lights=${String(r.lights).padStart(2)} cells=${String(r.cells).padStart(3)} (single ${String(r.singleRoomCells).padStart(2)}/multi ${String(r.multiRoomCells).padStart(2)}) ownCand=${r.ownCandidatesMean} ownSel=${r.ownSelectedMean} pushed=${r.ownPushedMean}/${r.ownPushedMax} foreign=${r.foreignSelectedMean} foreignInterior=${r.foreignInteriorSelectedMean}`)
     }
     if (G.target.upperFloor) {
       console.log('  upper-floor energy (floor / own-room+outdoor at 4.44 m), ref points vs +7cm:')
