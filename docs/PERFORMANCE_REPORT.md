@@ -163,8 +163,8 @@ LEVEL=0 SCALE=.66666667 npm run bench -- performance fx-q0
 ## ROUND50（窗口3=build20 有效 A/B；build21–33 未测；build34 已有同窗口离屏快筛，见 R51-PERF.md；最终交付候选 build34）
 
 - **窗口3（build20）干净同窗口 A/B**（`docs/ROUND50-WINDOW.md` / `verify-perf/FINAL.md` v8 §14；16:46–16:51）：**q2 +25.1%/−21.3%**（8.06/121.2 vs 6.45/154.0）、**q1 −28.9%/+38.7%**、**q0 −30.4%/+42.1%**、**FX −30.1%/+40.3%**，DRIFT OK。**低档回退确证**：cull off + 新烘 + Ocean/Clouds/Rain/Reflections 未修复低档回退；低档根因未锁定。
-- **build21–34 性能未测，不得由 build20 推断**；最终交付候选 build34（`ade0290`）check34s 绿、R6 71–72（取 71.5）；60 FPS 未达；`paired`/`walk`/4K/8K/20 分钟/M3 Max 未测；`present` 本机不可用。
-- **历史有效窗口**：窗口1（`ad375f2` vs base）、窗口2（build8 vs base；q2 +24%/−21%，低档 −26/−29/−28%）保留为历史；build21–34 无干净 A/B（14:30–31、14:51 等并发污染撤下）；不得把 build20 窗口3 标为 build34。
+- **build21–33 未测；build34 已有同窗口离屏快筛（`docs/R51-PERF.md`）；不得由 build20 推断**；最终交付候选 build34（`ade0290`）check34s 绿、R6 71–72（取 71.5）；60 FPS 未达；`paired`/`walk`/4K/8K/20 分钟/M3 Max 未测；`present` 本机不可用。
+- **历史有效窗口**：窗口1（`ad375f2` vs base）、窗口2（build8 vs base；q2 +24%/−21%，低档 −26/−29/−28%）保留为历史；build21–33 无干净 A/B（14:30–31、14:51 等并发污染撤下；build34 仅 R51 离屏快筛）；不得把 build20 窗口3 标为 build34。
 
 ## 证据与复算边界
 
