@@ -157,27 +157,8 @@ class Orchid extends Plant{
       const angle=Math.atan2(.987*cos(1.99*t),.513-.17*cos(PI*t))
       return frame(x,y+sin(angle)*depth/r,z+cos(angle)*depth/r,.018*t*t)
     }
-    // Offset the lip shell along its true surface normal. The old thickness
-    // ran only along the mouth axis (local z); where the labellum cups and
-    // curls away from that axis the back shell crossed in front of the
-    // front one. The mid-surface and all attributes stay the same.
-    const normal=(v,t)=>{
-      const e=.02
-      const a=seat(Math.max(-1,v-e),t),c=seat(Math.min(1,v+e),t)
-      const d=seat(v,Math.max(0,t-e)),f=seat(v,Math.min(1,t+e))
-      const ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2]
-      const tx=f[0]-d[0],ty=f[1]-d[1],tz=f[2]-d[2]
-      let nx=uy*tz-uz*ty,ny=uz*tx-ux*tz,nz=ux*ty-uy*tx
-      const l=Math.hypot(nx,ny,nz)
-      return l>1e-12?[nx/l,ny/l,nz/l]:[0,1,0]
-    }
     b.lamina(12,12,.00042,(u,t,depth,layer)=>{
-      const v=2*u-1
-      let [x,y,z,bend]=seat(v,t)
-      if(depth){
-        const n=normal(v,t)
-        x+=depth*n[0];y+=depth*n[1];z+=depth*n[2]
-      }
+      const [x,y,z,bend]=seat(2*u-1,t,depth)
       b.point(x,y,z,u,t,leaf.spathe,seed,age,.648+.32*t,bend,r*.014*t*t,layer)
     })
     // Two raised keels, the forked callus and paired curling appendages.

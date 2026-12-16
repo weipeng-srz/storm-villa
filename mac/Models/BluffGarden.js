@@ -4,7 +4,7 @@ import {Bed,clamp,leaf,plantKey,randSource,stalk} from '../Scene/floraMesh.js'
 import {wildMaterial} from '../Scene/floraLight.js'
 import {arch} from '../Scene/floraPlants.js'
 import {bank} from '../Scene/layout.js'
-import {bench,bluff,shoulder,habitat,speciesFor} from './CanopyCliff.js'
+import {bluff,shoulder} from './CanopyCliff.js'
 import {RidgeTree} from './Ridge.js'
 import {coast} from './Coast.js'
 
@@ -72,14 +72,8 @@ export function bluffGarden(scene,U){
     for(let i=0;i<25;i++){
       const rng=randSource(plantKey(i,row,38)),d=1.57+1.43*row+1.1*rng()
       const z=-18.17+1.48*i+1.28*rng(),[x,y]=shoulder(d,z)
-      // The escarpment mesh is shoulder()+bench() (CanopyCliff.cliff), not the
-      // un-sculpted shoulder. Keep the plant key at the shoulder height so the
-      // existing individuals keep their branch/leaf seed, then move the whole
-      // shrub onto the rendered bench before it grows.
-      const lift=bench(d,z)
       const q=clamp(d/6)
       const h=(1.91+1.6*rng())*(.58+.42*q*q*(3-2*q))
-      const roll=floor(3*rng())
       // The seaward rank grows under the overhanging broad windward
       // paddles. Keep the roots, branch pattern and leaf sizes while
       // lowering the crowns: the two tallest exposed shrubs under the
@@ -87,15 +81,7 @@ export function bluffGarden(scene,U){
       // tapers with height so no spray crosses the big blades.
       const exposed=row===0?1-.11*clamp((h-1.55)/.55):1
       const shelter=row===0&&i===8?.80:row===0&&i===9?.65:exposed
-      const shrub=new Windbreak(b,x,y-.221,z,(h+.206)*shelter)
-      shrub.p[1]+=lift
-      // Leaf form follows the same salt/wind/moisture habitat that picks the
-      // species on the shore rank (Canopy.js): glossy species keep the broad
-      // blade's ink, lance species keep the narrow pendant sprays. `roll` is
-      // still drawn once so positions and heights stay bit-identical.
-      const sp=speciesFor(habitat(d,z))
-      const kind=sp.leaf==='glossy'?1:(roll===1?0:roll)
-      leaves+=shrub.grow(kind,row)
+      leaves+=new Windbreak(b,x,y-.221,z,(h+.206)*shelter).grow(floor(3*rng()),row)
       trees++
       if(i%5===4){
         const mesh=b.finish('Windbreak · '+(row+1)+' / '+(1+floor(i/5)))

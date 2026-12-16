@@ -4,24 +4,9 @@ import {Plant,arch} from '../Scene/floraPlants.js'
 import {wildMaterial} from '../Scene/floraLight.js'
 import {upper} from '../Scene/layout.js'
 
-const {abs,cos,sin,PI,hypot}=Math
+const {abs,cos,sin,PI}=Math
 const spiral=2.399963
 const offset=([x,y,z,bend],a,r,h,l=0)=>[x+cos(a)*r-sin(a)*l,y+h,z+sin(a)*r+cos(a)*l,bend]
-const hash=(i,salt)=>{
-  const v=sin((i+1)*12.9898+salt*78.233)*43758.5453
-  return v-Math.floor(v)
-}
-// Ferns follow the same site rule as the orchids: light-facing, well-watered
-// clumps keep fresher fronds, while shaded or dry clumps carry more curled
-// margins and brown tips. The proportions are per clump; placement is seeded
-// per frond so two neighbours never share the same crown.
-function growthMix(site){
-  const {light,moisture}=site
-  return {
-    curl:clamp(.18+.52*(1-moisture)+.1*light),
-    brown:clamp(.12+.6*(1-moisture)+.1*light),
-  }
-}
 
 // Local cross section of a turning frond. Keep the parent's bend on the
 // entire section, including the insertion points of the individual pinnae.
@@ -38,45 +23,6 @@ function section(path,a,t,roll){
 }
 
 class Fern extends Plant{
-  leafNo=0
-  salt=.5
-  constructor(b,x,y,z,h,mounted=false){
-    super(b,x,y,z,h)
-    this.mounted=mounted
-    this.setSite(mounted)
-  }
-  setSite(mounted){
-    const [x,y,z]=this.p
-    const moisture=clamp((mounted?.84:.66)+.2*clamp((3.1-y)/2.0)+.07*clamp((z+4)/12)
-      -.1*clamp((y-2.2)/2),.32,.96)
-    let light=.32+.22*clamp((y-1)/3.2)
-    for(const lamp of this.b.lamps??[]){
-      const d=hypot(lamp.x-x,lamp.z-z)
-      if(d>3.2)continue
-      light+=.3*(1-d/3.2)**1.5
-    }
-    this.site={moisture,light:clamp(light,.2,.95)}
-    this.growth=growthMix(this.site)
-    this.salt=this.tint
-    this.leafNo=0
-  }
-  // Per-frond stress is independent of the age ramp: the oldest frond of a
-  // clump always carries part of it, while shorter/younger fronds vary.
-  frondState(i,n){
-    const g=this.growth??{curl:.35,brown:.3}
-    const q=n>1?clamp(i/(n-1)):0
-    const rank=hash(i+this.leafNo*11.3,this.salt*29+2.1)
-    const rank2=hash(i+this.leafNo*5.7,this.salt*19+6.3)
-    const old=1-.58*q
-    this.leafNo++
-    let curl=clamp(g.curl*(.5+1.0*rank)*old)
-    let tipDry=clamp(g.brown*(.42+1.08*rank2)*old)
-    if(i===0){
-      curl=Math.max(curl,g.curl*1.02)
-      tipDry=Math.max(tipDry,g.brown*1.02)
-    }
-    return {curl,tipDry}
-  }
   // A crozier unrolls from a thick ascending stipe into a tapered coil.
   // Its folded pinnae are spaced along the outer part of the spiral.
   crozier(a,h){
@@ -120,9 +66,8 @@ class Fern extends Plant{
     const b=this.b,n=Math.floor(this.r(14,19))
     for(let i=0;i<n;i++){
       const f=i/(n-1),age=clamp(.952-.89*f+this.r(-.043,.044))
-      const state=this.frondState(i,n)
       const a=this.offset+i*spiral+this.r(-.24,.24),seed=this.seed()
-      const h=this.h*this.r(.84,1.07),roll=clamp(1-age*4.87+state.curl*.42)
+      const h=this.h*this.r(.84,1.07),roll=clamp(1-age*4.87)
       const length=h*(.89-.71*f),rise=h*(.124+.82*f-.17*roll)
       const bow=h*this.r(.181,.242)*(1-.71*f)
       const path=arch(this.p,a,length,rise,bow,h*.077,this.r(-.17,.17)*length)
@@ -140,8 +85,7 @@ class Fern extends Plant{
         const across=span*v*(1-.81*fold*s+.049*wave*edge)
         const lift=span*(s*(.39-.54*t)+.146*wave*edge+fold*s*s)+depth
         const p=frame(across,lift,span*edge*.064*wave)
-        const aged=clamp(age+state.tipDry*(.55*t**4+.08*t*t*s))
-        b.point(...p.slice(0,3),u,t,leaf.banana,seed,aged,.34+.46*t**.46+.12*s,
+        b.point(...p.slice(0,3),u,t,leaf.banana,seed,age,.34+.46*t**.46+.12*s,
           p[3],.024*h*t*t*s,layer||1)
       })
     }
@@ -156,7 +100,6 @@ class Fern extends Plant{
     for(let i=0;i<n;i++){
       const f=i/(n-1),a=this.offset+i*spiral+this.r(-.27,.27)
       const h=this.h*this.r(.82,1.096),age=clamp(.92-.77*f+this.r(-.054,.058))
-      const state=this.frondState(i,n)
       const seed=this.seed(),twist=this.r(-.68,.68)
       const path=arch(this.p,a,h*(.96-.62*f),h*(.142+.767*f),
         h*this.r(.16,.29)*(1-.53*f),h*.092,h*this.r(-.127,.127))
@@ -170,7 +113,7 @@ class Fern extends Plant{
         const size=.153+.847*sin(PI*t**.783)**.68
         const L=terminal?h*.10:h*size*this.r(.11,.154)
         const w=h/pairs*this.r(.285,.44)*size**.38
-        const lift=this.r(-.16,.19)-age*.141-state.curl*.045,sweep=.12+.54*t*t+this.r(-.06,.094)
+        const lift=this.r(-.16,.19)-age*.141,sweep=.12+.54*t*t+this.r(-.06,.094)
         const tint=clamp(seed+this.r(-.073,.073))
         b.patch(4,6,(u,v)=>{
           const q=2*u-1,auricle=Math.exp(-((v-.21)**2)*57)*Math.max(0,q)
@@ -179,8 +122,7 @@ class Fern extends Plant{
           const x=terminal?wing:sign*(L*v-wing*sweep)
           const z=terminal?L*v:wing+L*v*sweep
           const p=frame(x,ridge+L*v*(lift+.35*(1-v)),z)
-          const aged=clamp(age+state.tipDry*(.52*v**4+.08*v*v*abs(q)))
-          b.point(...p.slice(0,3),u,v,leaf.lance,tint,aged,.37+.35*t**.45+.20*v,
+          b.point(...p.slice(0,3),u,v,leaf.lance,tint,age,.37+.35*t**.45+.20*v,
             p[3]+L*.043*v*v,L*.076*v*v,1)
         })
       }
@@ -229,7 +171,6 @@ class Fern extends Plant{
     // Old papery shields under fresh, scalloped green ones cup the host.
     for(let j=0;j<3;j++){
       const r=h*(.309-.049*j),seed=this.r(.09,.43)
-      const state=this.frondState(j,3),aged=clamp(1-j*.287+state.tipDry*.35)
       b.patch(36,8,(u,t)=>{
         const angle=TAU*u+.48*j
         const lobes=.086*sin(9*angle+.6*j)+.046*cos(5*angle)
@@ -237,7 +178,7 @@ class Fern extends Plant{
         const y=cos(angle)*radius,z=sin(angle)*radius*.81
         const forward=h*(.12+j*.021)-1.92*z*z-.44*y*y+lobes*radius*.56
         const q=offset(this.p,a,forward,y-h*.045*j,z)
-        b.point(...q.slice(0,3),u,t,leaf.lance,seed,aged,.43+.43*t,q[3],.009*t*t,1)
+        b.point(...q.slice(0,3),u,t,leaf.lance,seed,1-j*.287,.43+.43*t,q[3],.009*t*t,1)
       })
     }
     const base=offset(this.p,a,-.041*h,0)
@@ -247,12 +188,10 @@ class Fern extends Plant{
     oval(b,bud,h*.053,h*.077,h*.081,a,leaf.bark,this.tint,.6,10,7)
     for(let i=0;i<7;i++){
       const age=.87-.117*i,theta=a+this.r(-1.09,1.09)
-      const state=this.frondState(i,7)
-      const aged=clamp(age+state.tipDry*.35)
       const depth=i<5?2:1,w=h*this.r(.059,.093),n=4*2**depth
       const start=Array.from({length:n+1},(_,j)=>offset(bud,theta,0,0,w*(j/n-.5)))
       this.fork(start,theta,h*this.r(.259,.368),1.42-age*1.49,w,depth,
-        this.r(.04,.34),aged,this.r(-.26,.26))
+        this.r(.04,.34),age,this.r(-.26,.26))
     }
   }
 }
@@ -270,7 +209,7 @@ function mount(b,host,z,y,h,angle){
   }
   if(index===undefined)return
   const p=new Vector3().fromBufferAttribute(position,index)
-  const fern=new Fern(b,p.x,p.y,p.z,h,true)
+  const fern=new Fern(b,p.x,p.y,p.z,h)
   b.phase=flex.array[4*index]
   fern.p[3]=flex.getY(index)*1.25
   fern.staghorn(angle)

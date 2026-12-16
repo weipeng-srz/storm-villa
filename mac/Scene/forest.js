@@ -200,7 +200,6 @@ export function forest(parent,U){
         const close=d<13.7&&X<38.6&&Z<26.
         if(close){
           if(rng()<.39)galleryTree(fringe,X,Z)
-          else if((plantKey(X,0,Z,7919)>>>9)%100<55)grove.tree(X,Z)
           continue
         }
         if(rng()>(d>56?.481:d>28?.761:.968))continue

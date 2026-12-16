@@ -95,17 +95,9 @@ export class Bed {
       z=-train(-z,11.26,.34)
       clear=Math.min(clear,(z+11.29)*.78)
     }
-    if(this.outer){
-      // Blend the outer clearance in z instead of gating every vertex at a
-      // hard plane. A front/back shell pair whose two skins straddled the
-      // plane had only one skin clipped, opening the pair by up to 20 mm
-      // (Windward split tip). The z shoulder matches train's .34 m radius.
-      const wedge=Math.max(-10.33-z,z-17.15)
-      if(wedge>-.17){
-        const gate=clamp(wedge/.34+.5)
-        x+=(train(x,-.11,.45)-x)*gate
-        clear=Math.min(clear,2+(-x*.68-2)*gate)
-      }
+    if(this.outer&& (z< -10.33 || z>17.15)){
+      x=train(x,-.11,.45)
+      clear=Math.min(clear,-x*.68)
     }
     // Keep the angular first moment of local irradiance. A turning leaf
     // sees a moving specular reflection and a different transmitted lobe

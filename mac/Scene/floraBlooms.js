@@ -9,8 +9,7 @@ export class Flowering extends Plant{
   // A waxy corolla spirals around the curved throat. Narrow buds point
   // upward. Open flowers flatten and older ones curl down at the margins.
   plumeria(p,a,r,stage){
-    // Keep one cultivar hue per tree; flowers differ only a little in tone.
-    const k=clamp(this.tint+this.r(-.06,.06)),spin=this.r(.31,.71)
+    const k=this.seed(),spin=this.r(.31,.71)
     const lean=this.r(.19,.81)
     const open=clamp(stage*2.31-.09)
     const wilt=clamp((stage-.693)*3.3)
