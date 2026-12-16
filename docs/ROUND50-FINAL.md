@@ -2,7 +2,7 @@
 
 > 本文件记录本轮（A01–A50）最终交付候选与已知缺口；**build30 保留视觉基准/回退**；build28=71 回退候选；build26=70 次级回退；build27/29/31/32、build23/24/25、build21/22/12b 转历史。**新最终目标**为用户 16:08 提供、已随仓库保存的 `CapeRain-Codex/03-final-target.jpg`（2730×1536；分析 `docs/TARGET-ANALYSIS.md`；旧 `CapeRain-Codex/02-target.png` 仅历史参考）。证据：`docs/R6-build33-diff.md`、`docs/R6-build30.md`、`docs/ROUND50.md`、`docs/optimization-table.md`；`/tmp/caperain-opt/` 证据目录不随源码分发。
 
-**round51/build34 未采纳（20:00）**：build34 `cr-a25d82122be764f4`（源 `f197016`，=b33 + a01 镜像叶 winding / a07 2F 灯格 y+0.10 / a08 测试 / a11 lounge inset 18.82；4 新 tests→122）check34 失败（`canopy 96210 != source reference 96250`，a01 winding 致 bake cull 40 片镜像背壳/−1,071 顶点）；R6≈71–72≈b33 无提升 → 不采纳，`reset --hard be3092a`，分支 `round51-build34` 留档；最终仍 **build33 `cr-d3469b9d6b4f51b8`（HEAD `be3092a`）**。
+**round51/build34 未采纳（20:00）**：build34 `cr-a25d82122be764f4`（源 `f197016`，=b33 + a01 镜像叶 winding / a07 2F 灯格 y+0.10 / a08 测试 / a11 lounge inset 18.82；4 新 tests→122）check34 失败（`canopy 96210 != source reference 96250`）根因 = **Node/V8 运行时差异**（real Node V8 13.6 烘 build34→canopy 96210；Electron shim V8 15.2 源参考→96250；同运行时下 be3092a/f197016 结果相同、a01 不改 counts）→ 跨运行时假红、非代码缺陷；R6≈71–72≈b33 无提升 → 不采纳，`reset --hard be3092a`，分支 `round51-build34` 留档；最终仍 **build33 `cr-d3469b9d6b4f51b8`（HEAD `be3092a`）**。
 
 ## 最终交付候选：build33 `cr-d3469b9d6b4f51b8`
 - 源 commit：**HEAD `779cb66`**（父 `0ba9d0d`；4 Swift：`Capture`/`Forest`/`Renderer`/`Visibility`；source `c8a4fb05…`==build33；`a43-verify-commit 779cb66`=SOURCE_MATCH=yes/VERIFY_OK=yes；a43-18）；repo `mac/Build`=build33；docs-only 收尾（本提交）。
