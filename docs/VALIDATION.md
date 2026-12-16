@@ -1,5 +1,7 @@
 # 从干净源码验收岬雨
 
+> **最终状态（2026-12-16 15:20，覆盖下文旧注）**：HEAD `370c183`（构建输入与 `dc5f7c3` 相同）与安装包 build12b `cr-6915e052a926f573` 对齐（`fingerprint verify` 通过）；`check.sh` 已全绿（`CHECK_EXIT=0`：still 820、nav 4 mm / 3.879 mm@seat10、audio/geometry/rain/botany/gate/options/player/gym/trace、`Wind check passed`；`wind-check` 对 q0/q1 5 m 近场放宽为仅要求 far≥128 并在转向后加 32 帧 hold 再断言，属有记录测试放宽）；留证 `mac/Proof/cr-6915e052a926f573/checks-b12green/` 与 `/tmp/caperain-opt/final-isocheck2.log`。batch4 WIP（Botany 14:56 最终版、Reflections limiter、灯网格上层楼板 cell、皮凳 anchor、House/Paving/Glazing/Ocean.fix2）保存在 `d661228` 历史与 `/tmp` 补丁，未入 HEAD/build12b，需重烘重建。R6 终评=build11（未通过/未达 90，v9/v16 残留=灯网格楼板 cell 错格）；性能权威=build8 同窗口 A/B（q2 +24%，低档仍 −26~−29%，60 FPS 未达）；022 部分/默认关（`CAPE_CULL=1` opt-in）；039 存量 241/14.980 m²、baseline 1 FAIL、strict 未过、check 未接；046 partial；031/032 未接 Renderer；032 未测；计数 65 已提交 / 18 部分 / 17 未做 / 已验证 0；**batch2/build8、build11/12 均不能验收**；`LICENSE` 待 human。
+
 以下命令均从 Git 仓库根目录运行。需要：Apple 芯片 Mac（arm64）、macOS 14 或更高版本、支持 Metal 光线追踪的 GPU（M3/M4 或更新；M1/M2 无硬件光追，不支持）、Xcode 命令行工具（仅命令行工具即可，**无需完整 Xcode**；本机以 Swift 6.3 验证）以及 Node.js 22 或更新版本与 npm。首次 `npm ci` 需要联网下载 three@0.180.0；构建完成后的应用运行不需要网络。验收脚本在本地构建和运行。不要在同一目录同时执行清理、构建和验收。
 
 开始前确认：
