@@ -80,7 +80,7 @@
 
 应用还会分配风动位置、加速结构、临时缓冲、纹理和历史帧。两张全分辨率历史纹理、玻璃、线性光照、深度及其他主渲染附件合计每个内部像素 88 字节，另有半分辨率高光链、显示目标和按需分配的室内缓存。提升输出尺寸时应分别核对输入与输出尺寸。
 
-2026-12-16 优化轮首次成功构建 `cr-c34913385258f162`（13:34；**不是最终验收构建**）与 **batch2 提交构建（build8，13:44，commit `56cb35f`/`99c30c3`）`cr-55848822fb876ff3`** 的烘焙输出一致：**17,653,705 顶点 / 21,890,645 三角形索引 / 168 批 / 313 灯 / 27,356 接触点 / 562 檐口 / 7,462 波浪**；紧凑风动流 `deform.dat` 506,579,040 B；cull 1,148,258 单面 + 655,620 双面；`room-bounds.json` 在包内（4 boxes、bounce 31,248 B，认证通过，室内缓存启用）；`bake-audit` 通过；包内 `resources` 26 项。******build11 已构建 `cr-59e7a4729706e7d3`（14:24，repo 根/mac/Build，66.89 s，预装 `--smoke` PASS、indoor cache enabled、shader 19 文件 420,248 B=batch2 415,842 B + Clouds/Ocean 新视觉修复；未 commit；最终交付候选）****；最终数字以 build10 的 `scene.json`/`build.json` 为准（待回填）。** 按同一口径换算：
+2026-12-16 优化轮首次成功构建 `cr-c34913385258f162`（13:34；**不是最终验收构建**）与 **batch2 提交构建（build8，13:44，commit `56cb35f`/`99c30c3`）`cr-55848822fb876ff3`** 的烘焙输出一致：**17,653,705 顶点 / 21,890,645 三角形索引 / 168 批 / 313 灯 / 27,356 接触点 / 562 檐口 / 7,462 波浪**；紧凑风动流 `deform.dat` 506,579,040 B；cull 1,148,258 单面 + 655,620 双面；`room-bounds.json` 在包内（4 boxes、bounce 31,248 B，认证通过，室内缓存启用）；`bake-audit` 通过；包内 `resources` 26 项。****build11 已构建 `cr-59e7a4729706e7d3`（14:24，repo 根/mac/Build，66.89 s，预装 `--smoke` PASS、indoor cache enabled、shader 19 文件 420,248 B=batch2 415,842 B + Clouds/Ocean 新视觉修复；已 commit：HEAD `dc5f7c3`；最终交付候选）**；最终数字以 build10 的 `scene.json`/`build.json` 为准（build12b 已 commit：HEAD `dc5f7c3`；check.sh 全绿（build12b，`checks-b12green`；仍披露 wind-check 放宽与容差更新，不是“检查无改动通过”））。** 按同一口径换算：
 
 |数据|规模|字节数|
 |---|---:|---:|
