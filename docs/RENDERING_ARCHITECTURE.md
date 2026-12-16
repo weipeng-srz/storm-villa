@@ -3,7 +3,7 @@
 ## 从源资产到应用
 
 1. [export-paths.mjs](../mac/Tools/export-paths.mjs) 读取房间平面、家具占位、门洞、楼梯和相机路线，写出 `mac/Resources/route.json`。当前版本有 20 个地点、103 个障碍物和 29 个巡游关键点。
-2. [bake.mjs](../mac/Tools/bake.mjs) 调用 [Scene](../mac/Scene/) 和 [Models](../mac/Models/) 中的几何构造器。它将世界坐标、法线、材质、形变属性打包为 48 字节顶点，索引为 32 位整型；风动阶段另导出 32 字节紧凑形变流。静态实体、门、植被、水面、玻璃按批次组织。室内灯位从网格数据读取（本轮 313 灯：显式 `[x,y,z,power,profile,radius]`，16 槽本房优先与室外补位，灯光半径与 `Light.metal` 统一），灯光查找表与雨滴接触点（本轮 27,356 个）由同一空间生成。最终数量以成功构建的 `scene.json` 为准。
+2. [bake.mjs](../mac/Tools/bake.mjs) 调用 [Scene](../mac/Scene/) 和 [Models](../mac/Models/) 中的几何构造器。它将世界坐标、法线、材质、形变属性打包为 48 字节顶点，索引为 32 位整型；风动阶段另导出 32 字节紧凑形变流。静态实体、门、植被、水面、玻璃按批次组织。室内灯位从网格数据读取（本轮 313 灯：显式 `[x,y,z,power,profile,radius]`，16 槽本房优先与室外补位，灯光半径与 `Light.metal` 统一），灯光查找表与雨滴接触点（本轮 27,356 个）由同一空间生成。灯格为 1.5 m 网格，y 原点为 −3.10 m（格边界 4.40 m）：二层地面 4.44 m 落在上层格，避免同一 16 槽列表混用上下层房间灯；烘焙与 `Light.metal`/`Transport.metal` 的 `lightBin` 必须保持同一原点。叶片薄壳的镜像背面沿用与正面一致的物理对角线和向下绕序，正背共用同一风相位与厚度。最终数量以成功构建的 `scene.json` 为准。
 3. [build.sh](../mac/build.sh) 按依赖顺序合并 Metal 源码并做静态/设备端着色器检查，调用 [room-bounds.mjs](../mac/Tools/room-bounds.mjs) 检查可复用光路的室内区域，编译 Swift，写入指纹并签名。认证通过时 `room-bounds.json` 随包并在运行时启用室内光路缓存；**室内区域无法通过认证（或缺 shader/`roomVolume(` 对账）时，光照回退到完整求交，不启用缓存。** 替换旧包前核验签名、指纹与 `--version`，并**默认运行隐藏 `--smoke`**（需图形桌面会话；无 GUI 或仅构建时用 `CAPE_BUILD_SMOKE=0` 显式跳过）；`--smoke` 失败则不替换旧包，安装后再验一次，失败自动回滚旧包。指纹输入清单见 [fingerprint.mjs](../mac/Tools/fingerprint.mjs)，包含 Three.js 实际运行闭包与已签名可执行文件的归一化 Mach-O 摘要（改代码/二进制重签会换号或校验失败）。
 4. [Launch.swift](../mac/Sources/Launch.swift) 检查设备、创建窗口并加载 [World.swift](../mac/Sources/World.swift)。[AssetCatalog.swift](../mac/Sources/AssetCatalog.swift) 检查缓冲长度、PNG 尺寸、格式和通道。设备端编译 Metal 源码。参考图、JavaScript 与开发工具均不随应用运行。
 
