@@ -3,7 +3,7 @@
 > 本文件记录本轮（A01–A50）最终交付候选与已知缺口；build28=71 保留为回退候选；build26=70 次级回退；build27/29/31、build23/24/25、build21/22/12b 转历史。**新最终目标**为用户 16:08 提供、已随仓库保存的 `CapeRain-Codex/03-final-target.jpg`（2730×1536；分析 `docs/TARGET-ANALYSIS.md`；旧 `CapeRain-Codex/02-target.png` 仅历史参考）。证据：`docs/R6-build30.md`、`docs/ROUND50.md`、`docs/optimization-table.md`；`/tmp/caperain-opt/` 证据目录不随源码分发。
 
 ## 最终交付候选：build30 `cr-ce02b83c3137e6d7`
-- 源 commit：**HEAD `addc5f5`**（父 `ee9352b`；source `37318a96…`==build30；a43-build30 a43-16（build30；9,492B/157 行/4 输入/sha `6d55b93d…84ba`；SOURCE_MATCH=yes/VERIFY_OK=yes）；待 build-governance 回执）；repo `mac/Build`=build30；docs-only 收尾（本提交）。
+- 源 commit：**HEAD `addc5f5`**（父 `ee9352b`；source `37318a96…`==build30；a43-build30 a43-16（build30；9,492B/157 行/4 输入/sha `6d55b93d…84ba`；SOURCE_MATCH=yes/VERIFY_OK=yes；build-governance 回执见 trace）；repo `mac/Build`=build30；docs-only 收尾（本提交）。
 - 组成：build26 + 4 shader `Film`/`Ocean`/`Clouds`/`Rain`（海=Ocean v5、sky=Clouds 降蓝、Rain 修复、day toe .007/night .006）。
 - 验证：**checks-b30 全绿**（CHECK_EXIT=0/`Checks complete for cr-ce02b83c3137e6d7`；Proof 15 文件 `mac/Proof/cr-ce02b83c3137e6d7/checks-b30/`+`b30-check.log`）；tests 113/113/0/0。
 - R6 新目标：**71–72/100（取 71.5；范围 70–72；QA-light 63.4 最高）→ 不验收**（`docs/R6-build30.md`）；排序 **b30 71–72 > b28 71（回退候选）> b26 70（次级回退）> b27 70–71 ≈ b29 70–71 > b23 69 ≈ b24 69–70 > b21 67 > b25 65 > b22 63**；b31 ≈ b30（QA-light 63.2）历史；无新 P0；旧目标 84–86 仅历史参考。
