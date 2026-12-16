@@ -1,0 +1,32 @@
+motion selection OK: 2000 frames, subset of runs, removals proven, draw calls do not grow
+malformed manifest fallback OK: hasGlass/needsRings conservative, unknown groups untouched
+settle boundary OK: dt 0.125/0.0625/0.2/1-60, jitter never refines, door rigs are exact keys
+CPU scene: 168 groups, 27356 contact sites
+view	pool triangles culled	sea triangles culled	sites culled	atlas	glass
+1	1440	280928	3888	1	1
+2	92832	288896	15136	1	1
+3	156672	205664	25492	0	0
+4	156672	288096	22814	1	1
+5	156000	424864	13582	1	1
+6	156480	331392	1039	1	1
+7	156672	445472	27356	0	0
+8	156672	391936	27345	0	0
+9	156672	394592	26559	0	0
+10	119936	243936	10737	1	1
+11	1248	250016	4799	1	1
+12	2080	244896	4823	1	1
+13	40384	259360	1797	1	1
+14	57184	234656	6783	1	1
+15	39968	245248	121	1	1
+16	28864	260224	1344	1	1
+17	21920	236960	1068	1	1
+18	156672	423744	27356	0	0
+19	0	271744	1611	1	1
+20	156672	304256	17422	1	1
+poolDown	114912	360992	17747	1	0
+west	156672	204736	26854	0	0
+paving	156672	477536	21469	1	0
+sky	156672	480704	27356	0	0
+window	109344	342784	1020	1	1
+vertical	10048	227040	1389	1	1
+PASS 26 views, atlas skipped 7 wet paving without pool 3 glass skipped 9 no impact sites 3 live steps 241

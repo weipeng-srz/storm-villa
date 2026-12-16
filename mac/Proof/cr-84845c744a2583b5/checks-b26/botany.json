@@ -1,0 +1,809 @@
+{
+  "passed": true,
+  "exitCode": 0,
+  "reportOnly": false,
+  "matchesReference": true,
+  "matchesPin": true,
+  "failures": [],
+  "mismatches": [],
+  "pinMismatches": [],
+  "measurementDiffs": [],
+  "pinned": null,
+  "node": "24.22.3",
+  "baselineKind": "source",
+  "baselineManifestChecked": false,
+  "currentManifestChecked": true,
+  "counts": {
+    "canopy": {
+      "baseline": 96250,
+      "current": 96250,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "grove": {
+      "baseline": 52707,
+      "current": 52707,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "ridge": {
+      "baseline": 249644,
+      "current": 249644,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "windbreak": {
+      "baseline": 341484,
+      "current": 341484,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "fernPinnae": {
+      "baseline": 70649,
+      "current": 70649,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "pinnae": {
+      "baseline": 51449,
+      "current": 51449,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "fanSegments": {
+      "baseline": 921,
+      "current": 921,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "featherFronds": {
+      "baseline": 770,
+      "current": 770,
+      "ratio": 1,
+      "ratioStatus": "ok",
+      "comparable": true
+    },
+    "frondCards": {
+      "baseline": 0,
+      "current": 0,
+      "ratio": null,
+      "ratioStatus": "both-zero",
+      "comparable": true
+    }
+  },
+  "plots": {
+    "courtWest": [
+      0.026,
+      3.93,
+      -4.862,
+      -2.676,
+      1.15,
+      3.65
+    ],
+    "courtEast": [
+      7.16,
+      15.22,
+      -4.87,
+      -3.003,
+      0.97,
+      3.78
+    ],
+    "poolGarden": [
+      13.278,
+      15.261,
+      0.105,
+      8.99,
+      0.49,
+      5
+    ],
+    "sunkenGarden": [
+      10.68,
+      12.89,
+      9.15,
+      13.42,
+      0.1,
+      4.35
+    ],
+    "parapet": [
+      1,
+      5.8,
+      -11.3,
+      -10.35,
+      4.69,
+      7.3
+    ],
+    "stairRight": [
+      8.5,
+      10.58,
+      8.96,
+      13.5,
+      0.15,
+      5.7
+    ],
+    "cliffWest": [
+      -4,
+      -0.3,
+      -11.75,
+      -2,
+      -6.5,
+      3.35
+    ]
+  },
+  "changes": {
+    "courtWest": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 11628,
+      "currentCount": 11628,
+      "comparable": true
+    },
+    "courtEast": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 22074,
+      "currentCount": 22074,
+      "comparable": true
+    },
+    "poolGarden": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 8767,
+      "currentCount": 8767,
+      "comparable": true
+    },
+    "sunkenGarden": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 5634,
+      "currentCount": 5634,
+      "comparable": true
+    },
+    "parapet": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 6679,
+      "currentCount": 6679,
+      "comparable": true
+    },
+    "stairRight": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 22501,
+      "currentCount": 22501,
+      "comparable": true
+    },
+    "cliffWest": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 33871,
+      "currentCount": 33871,
+      "comparable": true
+    }
+  },
+  "contourChanges": {
+    "courtWest": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 11573,
+      "currentCount": 11573,
+      "comparable": true
+    },
+    "courtEast": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 22031,
+      "currentCount": 22031,
+      "comparable": true
+    },
+    "poolGarden": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 8630,
+      "currentCount": 8630,
+      "comparable": true
+    },
+    "sunkenGarden": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 5622,
+      "currentCount": 5622,
+      "comparable": true
+    },
+    "parapet": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 6679,
+      "currentCount": 6679,
+      "comparable": true
+    },
+    "stairRight": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 22471,
+      "currentCount": 22471,
+      "comparable": true
+    },
+    "cliffWest": {
+      "densityRatio": 1,
+      "lengthRatio": 1,
+      "widthRatio": 1,
+      "baselineCount": 33796,
+      "currentCount": 33796,
+      "comparable": true
+    }
+  },
+  "method": [
+    "One indexed sheet per unit, rest pose. Exclude backs, rims, stems, flowers and family 5 crown masses.",
+    "Palm pinnae, fan segments and legacy whole-frond cards are separate. featherFronds counts only axes with actual pinnae.",
+    "Plots compare species 1, 3, 4 and 5 in the seven original hosts plus Canopy, Grove and Windbreak. Exclude palms, fern fronds and individual fern pinnae, grasses, orchids and secondary batches.",
+    "Assign by first row centre in [xmin,xmax,zmin,zmax,ymin,ymax], lower inclusive, upper exclusive. Density = count / XZ area.",
+    "Length is the 3D polyline through row centres. Width is the largest sampled straight span across a row. Median in cm.",
+    "Masked sheets measure the mesh envelope before alpha discard. No pixel coverage or occupied leaf area is inferred.",
+    "contourOnly omits atlas cutouts (species 1–3 on layer 0) and shader-split leaves (species 5). Tiny age-related edge tears are ignored.",
+    "The default reference constructs the same source bake chain as bake.mjs (estate, gym, …, palms, canopy, grove, ridge, bluffGarden, laminae, pinnae) in memory, so count changes in the botany sources refresh the reference automatically. ratio = current/baseline and is null, never 0, when the baseline count is 0. An optional pinned count file (--expected) can assert a fixed revision."
+  ],
+  "baseline": {
+    "root": "Source bake chain (estate, gym, …, palms, canopy, grove, ridge, bluffGarden, laminae, pinnae) in memory",
+    "kind": "source",
+    "build": null,
+    "manifestChecked": false,
+    "missing": [],
+    "counts": {
+      "canopy": 96250,
+      "grove": 52707,
+      "ridge": 249644,
+      "windbreak": 341484,
+      "fernPinnae": 70649,
+      "pinnae": 51449,
+      "fanSegments": 921,
+      "frondCards": 0,
+      "featherFronds": 770
+    },
+    "measurements": {
+      "canopy": {
+        "count": 96250,
+        "masked": 0,
+        "medianLengthCm": 8.536,
+        "medianWidthCm": 3.611
+      },
+      "grove": {
+        "count": 52707,
+        "masked": 0,
+        "medianLengthCm": 7.354,
+        "medianWidthCm": 3.463
+      },
+      "ridge": {
+        "count": 249644,
+        "masked": 0,
+        "medianLengthCm": 13.983,
+        "medianWidthCm": 6.026
+      },
+      "windbreak": {
+        "count": 341484,
+        "masked": 0,
+        "medianLengthCm": 11.525,
+        "medianWidthCm": 5.104
+      },
+      "fernPinnae": {
+        "count": 70649,
+        "masked": 0,
+        "medianLengthCm": 8.591,
+        "medianWidthCm": 3.083
+      },
+      "pinnae": {
+        "count": 51449,
+        "masked": 0,
+        "medianLengthCm": 32.757,
+        "medianWidthCm": 3.146
+      },
+      "fanSegments": {
+        "count": 921,
+        "masked": 0,
+        "medianLengthCm": 78.175,
+        "medianWidthCm": 4.057
+      },
+      "frondCards": {
+        "count": 0,
+        "masked": 0,
+        "medianLengthCm": null,
+        "medianWidthCm": null
+      }
+    },
+    "regions": {
+      "courtWest": {
+        "count": 11628,
+        "masked": 55,
+        "medianLengthCm": 6.848,
+        "medianWidthCm": 2.895,
+        "areaM2": 8.534,
+        "unitsPerM2": 1362.527
+      },
+      "courtEast": {
+        "count": 22074,
+        "masked": 43,
+        "medianLengthCm": 7.853,
+        "medianWidthCm": 3.522,
+        "areaM2": 15.048,
+        "unitsPerM2": 1466.904
+      },
+      "poolGarden": {
+        "count": 8767,
+        "masked": 137,
+        "medianLengthCm": 7.569,
+        "medianWidthCm": 3.55,
+        "areaM2": 17.619,
+        "unitsPerM2": 497.589
+      },
+      "sunkenGarden": {
+        "count": 5634,
+        "masked": 12,
+        "medianLengthCm": 7.225,
+        "medianWidthCm": 3.715,
+        "areaM2": 9.437,
+        "unitsPerM2": 597.031
+      },
+      "parapet": {
+        "count": 6679,
+        "masked": 0,
+        "medianLengthCm": 6.314,
+        "medianWidthCm": 2.911,
+        "areaM2": 4.56,
+        "unitsPerM2": 1464.693
+      },
+      "stairRight": {
+        "count": 22501,
+        "masked": 30,
+        "medianLengthCm": 6.425,
+        "medianWidthCm": 2.754,
+        "areaM2": 9.443,
+        "unitsPerM2": 2382.773
+      },
+      "cliffWest": {
+        "count": 33871,
+        "masked": 75,
+        "medianLengthCm": 11.058,
+        "medianWidthCm": 4.855,
+        "areaM2": 36.075,
+        "unitsPerM2": 938.905
+      }
+    },
+    "contourOnly": {
+      "courtWest": {
+        "count": 11573,
+        "masked": 0,
+        "medianLengthCm": 6.823,
+        "medianWidthCm": 2.886,
+        "areaM2": 8.534,
+        "unitsPerM2": 1356.082
+      },
+      "courtEast": {
+        "count": 22031,
+        "masked": 0,
+        "medianLengthCm": 7.844,
+        "medianWidthCm": 3.519,
+        "areaM2": 15.048,
+        "unitsPerM2": 1464.046
+      },
+      "poolGarden": {
+        "count": 8630,
+        "masked": 0,
+        "medianLengthCm": 7.538,
+        "medianWidthCm": 3.525,
+        "areaM2": 17.619,
+        "unitsPerM2": 489.813
+      },
+      "sunkenGarden": {
+        "count": 5622,
+        "masked": 0,
+        "medianLengthCm": 7.221,
+        "medianWidthCm": 3.713,
+        "areaM2": 9.437,
+        "unitsPerM2": 595.759
+      },
+      "parapet": {
+        "count": 6679,
+        "masked": 0,
+        "medianLengthCm": 6.314,
+        "medianWidthCm": 2.911,
+        "areaM2": 4.56,
+        "unitsPerM2": 1464.693
+      },
+      "stairRight": {
+        "count": 22471,
+        "masked": 0,
+        "medianLengthCm": 6.421,
+        "medianWidthCm": 2.753,
+        "areaM2": 9.443,
+        "unitsPerM2": 2379.596
+      },
+      "cliffWest": {
+        "count": 33796,
+        "masked": 0,
+        "medianLengthCm": 11.049,
+        "medianWidthCm": 4.851,
+        "areaM2": 36.075,
+        "unitsPerM2": 936.826
+      }
+    },
+    "batches": {
+      "Windward cliff palms": 698,
+      "Palms behind the villa": 0,
+      "Court planters": 887,
+      "Tropical courtyard": 759,
+      "Terrace stair garden": 614,
+      "North forest understory": 4400,
+      "East forest understory": 4273,
+      "Windward cliff palms · feather and fan crowns": 22175,
+      "Palms behind the villa · feather and fan crowns": 12020,
+      "Tropical courtyard · feather and fan crowns": 11542,
+      "Court planters · feather and fan crowns": 311,
+      "North forest understory · feather and fan crowns": 3232,
+      "East forest understory · feather and fan crowns": 3090,
+      "Windward cliff palms · fern pinnae": 8367,
+      "Palms behind the villa · fern pinnae": 578,
+      "Court planters · fern pinnae": 16310,
+      "Tropical courtyard · fern pinnae": 9147,
+      "Terrace stair garden · fern pinnae": 10031,
+      "North forest understory · fern pinnae": 9950,
+      "East forest understory · fern pinnae": 9335,
+      "Sea cliff · low sprays 1": 606,
+      "Sea cliff · low sprays 2": 658,
+      "Sea cliff · low sprays 3": 10610,
+      "Sea cliff · low sprays 4": 16408,
+      "Sea cliff · low sprays 5": 1042,
+      "Sea cliff · low sprays 6": 586,
+      "Sea cliff · low sprays 7": 454,
+      "Salt-tolerant shrubs at the infinity edge": 228,
+      "Court west · sea grape and ginger": 13714,
+      "Court east · fine leaves by the first landing": 9984,
+      "Court east · low thickets by the stair lamps": 8892,
+      "Terrace steps · windward sprays": 16336,
+      "Terrace steps · island shrubs and rosettes": 12320,
+      "Pool overlook · white bird of paradise": 4412,
+      "Tea room parapet · fig and Japanese pittosporum": 6628,
+      "East court · fukugi": 2752,
+      "Garden windows · evergreen island trees": 8419,
+      "Sunken garden · figs and Garcinia": 8430,
+      "Bath court · upper branches": 8419,
+      "North ridge · exposed broadleaf crowns": 13598,
+      "East ridge · emergent fig": 4461,
+      "Lower island forest · 1": 29880,
+      "Lower island forest · 2": 28922,
+      "Lower island forest · 3": 28360,
+      "Lower island forest · 4": 31776,
+      "Upper island forest · 1": 25208,
+      "Upper island forest · 2": 27824,
+      "Upper island forest · 3": 22918,
+      "Upper island forest · 4": 28320,
+      "Upper island forest · 5": 26436,
+      "Windbreak · 1 / 1": 11072,
+      "Windbreak · 1 / 2": 10334,
+      "Windbreak · 1 / 3": 9464,
+      "Windbreak · 1 / 4": 9918,
+      "Windbreak · 1 / 5": 8914,
+      "Windbreak · 2 / 1": 9504,
+      "Windbreak · 2 / 2": 9518,
+      "Windbreak · 2 / 3": 9256,
+      "Windbreak · 2 / 4": 9422,
+      "Windbreak · 2 / 5": 10098,
+      "Windbreak · 3 / 1": 10330,
+      "Windbreak · 3 / 2": 9934,
+      "Windbreak · 3 / 3": 8930,
+      "Windbreak · 3 / 4": 9552,
+      "Windbreak · 3 / 5": 9414,
+      "Windbreak · 4 / 1": 10194,
+      "Windbreak · 4 / 2": 10872,
+      "Windbreak · 4 / 3": 9204,
+      "Windbreak · 4 / 4": 10252,
+      "Windbreak · 4 / 5": 10260,
+      "Windbreak · 5 / 1": 8698,
+      "Windbreak · 5 / 2": 9956,
+      "Windbreak · 5 / 3": 10296,
+      "Windbreak · 5 / 4": 9598,
+      "Windbreak · 5 / 5": 9772,
+      "Windbreak · 6 / 1": 9340,
+      "Windbreak · 6 / 2": 9208,
+      "Windbreak · 6 / 3": 9752,
+      "Windbreak · 6 / 4": 9678,
+      "Windbreak · 6 / 5": 9716,
+      "Windbreak · 7 / 1": 10580,
+      "Windbreak · 7 / 2": 9620,
+      "Windbreak · 7 / 3": 10206,
+      "Windbreak · 7 / 4": 8930,
+      "Windbreak · 7 / 5": 9692,
+      "Gym · courtyard canes and heliconias · fern pinnae": 6931
+    }
+  },
+  "current": {
+    "root": "/private/tmp/caperain-opt/b12src/mac/Build/岬雨.app/Contents/Resources",
+    "kind": "app",
+    "build": "cr-84845c744a2583b5",
+    "manifestChecked": true,
+    "missing": [],
+    "counts": {
+      "canopy": 96250,
+      "grove": 52707,
+      "ridge": 249644,
+      "windbreak": 341484,
+      "fernPinnae": 70649,
+      "pinnae": 51449,
+      "fanSegments": 921,
+      "frondCards": 0,
+      "featherFronds": 770
+    },
+    "measurements": {
+      "canopy": {
+        "count": 96250,
+        "masked": 0,
+        "medianLengthCm": 8.536,
+        "medianWidthCm": 3.611
+      },
+      "grove": {
+        "count": 52707,
+        "masked": 0,
+        "medianLengthCm": 7.354,
+        "medianWidthCm": 3.463
+      },
+      "ridge": {
+        "count": 249644,
+        "masked": 0,
+        "medianLengthCm": 13.983,
+        "medianWidthCm": 6.026
+      },
+      "windbreak": {
+        "count": 341484,
+        "masked": 0,
+        "medianLengthCm": 11.525,
+        "medianWidthCm": 5.104
+      },
+      "fernPinnae": {
+        "count": 70649,
+        "masked": 0,
+        "medianLengthCm": 8.591,
+        "medianWidthCm": 3.083
+      },
+      "pinnae": {
+        "count": 51449,
+        "masked": 0,
+        "medianLengthCm": 32.757,
+        "medianWidthCm": 3.146
+      },
+      "fanSegments": {
+        "count": 921,
+        "masked": 0,
+        "medianLengthCm": 78.175,
+        "medianWidthCm": 4.057
+      },
+      "frondCards": {
+        "count": 0,
+        "masked": 0,
+        "medianLengthCm": null,
+        "medianWidthCm": null
+      }
+    },
+    "regions": {
+      "courtWest": {
+        "count": 11628,
+        "masked": 55,
+        "medianLengthCm": 6.848,
+        "medianWidthCm": 2.895,
+        "areaM2": 8.534,
+        "unitsPerM2": 1362.527
+      },
+      "courtEast": {
+        "count": 22074,
+        "masked": 43,
+        "medianLengthCm": 7.853,
+        "medianWidthCm": 3.522,
+        "areaM2": 15.048,
+        "unitsPerM2": 1466.904
+      },
+      "poolGarden": {
+        "count": 8767,
+        "masked": 137,
+        "medianLengthCm": 7.569,
+        "medianWidthCm": 3.55,
+        "areaM2": 17.619,
+        "unitsPerM2": 497.589
+      },
+      "sunkenGarden": {
+        "count": 5634,
+        "masked": 12,
+        "medianLengthCm": 7.225,
+        "medianWidthCm": 3.715,
+        "areaM2": 9.437,
+        "unitsPerM2": 597.031
+      },
+      "parapet": {
+        "count": 6679,
+        "masked": 0,
+        "medianLengthCm": 6.314,
+        "medianWidthCm": 2.911,
+        "areaM2": 4.56,
+        "unitsPerM2": 1464.693
+      },
+      "stairRight": {
+        "count": 22501,
+        "masked": 30,
+        "medianLengthCm": 6.425,
+        "medianWidthCm": 2.754,
+        "areaM2": 9.443,
+        "unitsPerM2": 2382.773
+      },
+      "cliffWest": {
+        "count": 33871,
+        "masked": 75,
+        "medianLengthCm": 11.058,
+        "medianWidthCm": 4.855,
+        "areaM2": 36.075,
+        "unitsPerM2": 938.905
+      }
+    },
+    "contourOnly": {
+      "courtWest": {
+        "count": 11573,
+        "masked": 0,
+        "medianLengthCm": 6.823,
+        "medianWidthCm": 2.886,
+        "areaM2": 8.534,
+        "unitsPerM2": 1356.082
+      },
+      "courtEast": {
+        "count": 22031,
+        "masked": 0,
+        "medianLengthCm": 7.844,
+        "medianWidthCm": 3.519,
+        "areaM2": 15.048,
+        "unitsPerM2": 1464.046
+      },
+      "poolGarden": {
+        "count": 8630,
+        "masked": 0,
+        "medianLengthCm": 7.538,
+        "medianWidthCm": 3.525,
+        "areaM2": 17.619,
+        "unitsPerM2": 489.813
+      },
+      "sunkenGarden": {
+        "count": 5622,
+        "masked": 0,
+        "medianLengthCm": 7.221,
+        "medianWidthCm": 3.713,
+        "areaM2": 9.437,
+        "unitsPerM2": 595.759
+      },
+      "parapet": {
+        "count": 6679,
+        "masked": 0,
+        "medianLengthCm": 6.314,
+        "medianWidthCm": 2.911,
+        "areaM2": 4.56,
+        "unitsPerM2": 1464.693
+      },
+      "stairRight": {
+        "count": 22471,
+        "masked": 0,
+        "medianLengthCm": 6.421,
+        "medianWidthCm": 2.753,
+        "areaM2": 9.443,
+        "unitsPerM2": 2379.596
+      },
+      "cliffWest": {
+        "count": 33796,
+        "masked": 0,
+        "medianLengthCm": 11.049,
+        "medianWidthCm": 4.851,
+        "areaM2": 36.075,
+        "unitsPerM2": 936.826
+      }
+    },
+    "batches": {
+      "Windward cliff palms": 698,
+      "Palms behind the villa": 0,
+      "Court planters": 887,
+      "Tropical courtyard": 759,
+      "Terrace stair garden": 614,
+      "North forest understory": 4400,
+      "East forest understory": 4273,
+      "Windward cliff palms · feather and fan crowns": 22175,
+      "Palms behind the villa · feather and fan crowns": 12020,
+      "Tropical courtyard · feather and fan crowns": 11542,
+      "Court planters · feather and fan crowns": 311,
+      "North forest understory · feather and fan crowns": 3232,
+      "East forest understory · feather and fan crowns": 3090,
+      "Windward cliff palms · fern pinnae": 8367,
+      "Palms behind the villa · fern pinnae": 578,
+      "Court planters · fern pinnae": 16310,
+      "Tropical courtyard · fern pinnae": 9147,
+      "Terrace stair garden · fern pinnae": 10031,
+      "North forest understory · fern pinnae": 9950,
+      "East forest understory · fern pinnae": 9335,
+      "Sea cliff · low sprays 1": 606,
+      "Sea cliff · low sprays 2": 658,
+      "Sea cliff · low sprays 3": 10610,
+      "Sea cliff · low sprays 4": 16408,
+      "Sea cliff · low sprays 5": 1042,
+      "Sea cliff · low sprays 6": 586,
+      "Sea cliff · low sprays 7": 454,
+      "Salt-tolerant shrubs at the infinity edge": 228,
+      "Court west · sea grape and ginger": 13714,
+      "Court east · fine leaves by the first landing": 9984,
+      "Court east · low thickets by the stair lamps": 8892,
+      "Terrace steps · windward sprays": 16336,
+      "Terrace steps · island shrubs and rosettes": 12320,
+      "Pool overlook · white bird of paradise": 4412,
+      "Tea room parapet · fig and Japanese pittosporum": 6628,
+      "East court · fukugi": 2752,
+      "Garden windows · evergreen island trees": 8419,
+      "Sunken garden · figs and Garcinia": 8430,
+      "Bath court · upper branches": 8419,
+      "North ridge · exposed broadleaf crowns": 13598,
+      "East ridge · emergent fig": 4461,
+      "Lower island forest · 1": 29880,
+      "Lower island forest · 2": 28922,
+      "Lower island forest · 3": 28360,
+      "Lower island forest · 4": 31776,
+      "Upper island forest · 1": 25208,
+      "Upper island forest · 2": 27824,
+      "Upper island forest · 3": 22918,
+      "Upper island forest · 4": 28320,
+      "Upper island forest · 5": 26436,
+      "Windbreak · 1 / 1": 11072,
+      "Windbreak · 1 / 2": 10334,
+      "Windbreak · 1 / 3": 9464,
+      "Windbreak · 1 / 4": 9918,
+      "Windbreak · 1 / 5": 8914,
+      "Windbreak · 2 / 1": 9504,
+      "Windbreak · 2 / 2": 9518,
+      "Windbreak · 2 / 3": 9256,
+      "Windbreak · 2 / 4": 9422,
+      "Windbreak · 2 / 5": 10098,
+      "Windbreak · 3 / 1": 10330,
+      "Windbreak · 3 / 2": 9934,
+      "Windbreak · 3 / 3": 8930,
+      "Windbreak · 3 / 4": 9552,
+      "Windbreak · 3 / 5": 9414,
+      "Windbreak · 4 / 1": 10194,
+      "Windbreak · 4 / 2": 10872,
+      "Windbreak · 4 / 3": 9204,
+      "Windbreak · 4 / 4": 10252,
+      "Windbreak · 4 / 5": 10260,
+      "Windbreak · 5 / 1": 8698,
+      "Windbreak · 5 / 2": 9956,
+      "Windbreak · 5 / 3": 10296,
+      "Windbreak · 5 / 4": 9598,
+      "Windbreak · 5 / 5": 9772,
+      "Windbreak · 6 / 1": 9340,
+      "Windbreak · 6 / 2": 9208,
+      "Windbreak · 6 / 3": 9752,
+      "Windbreak · 6 / 4": 9678,
+      "Windbreak · 6 / 5": 9716,
+      "Windbreak · 7 / 1": 10580,
+      "Windbreak · 7 / 2": 9620,
+      "Windbreak · 7 / 3": 10206,
+      "Windbreak · 7 / 4": 8930,
+      "Windbreak · 7 / 5": 9692,
+      "Gym · courtyard canes and heliconias · fern pinnae": 6931
+    }
+  }
+}

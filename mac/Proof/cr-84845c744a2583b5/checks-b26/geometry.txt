@@ -1,0 +1,132 @@
+geometry-check: /private/tmp/caperain-opt/b12src/mac/Build/岬雨.app/Contents/Resources
+scene: 17664092 vertices, 21906969 triangles, 168 batches
+door checks:
+  terrace: closed meet=2.22–2.22 m rail=2.22–2.22 m; seam gap 2.0 mm; open clear 2.44 m [4.99..7.41] depth≥6.25 m (610 hits/0 misses); moved-leaf 6/6; return exact
+  court: closed meet=2.19–2.19 m rail=2.19–2.19 m; seam gap 2.0 mm; open clear 2.02 m [8.07..10.07] depth≥8.37 m (505 hits/0 misses); moved-leaf 6/6; return exact
+  probes: 1397 rays × {closed, open, returned}; opaque tree excludes the transparent panes (glass rays reach ≥6.0 m / ≥8.0 m)
+door checks: PASS
+coplanar audit: 43 batches, 1822974 triangles in families [0,1,2,3,10] → 869489 after 1.0 cm² filter
+  coplanar ≤0.20 mm, near ≤2.00 mm, angle ≤0.75°, overlap ≥1.00 cm², fabric seam >0.02 mm, major-self ≥50 cm²
+  grid: 32649 cells, 1742114 inserts; 454245323 candidate pairs, 4124764 parallel/AABB candidates, 72548 overlapping; 72548 findings; 2.14 s
+  class            count      area m²   max area cm²  max gap mm   meaning
+  critical    241      14.980      20541.9       0.000   cross-group, same-facing, coplanar, different material
+  seam   2487       1.051         26.0       2.000   cloth/silk layers <2 mm apart (fabric seam)
+  major-cross      1       0.001          8.4       0.000   cross-group, same-facing, coplanar, same material
+  major-self    136       3.640       1169.7       0.051   same-group, same-facing, coplanar, different material, large
+  near-cross    262      14.952       7102.3       2.000   cross-group, same-facing, 0.2-2 mm apart
+  opposed-cross   2157     337.972     137571.7       0.199   cross-group, back-to-back, same plane
+  minor-self    844       0.405         49.5       0.199   same-group, same-facing, coplanar, different material, small
+  near-self  14612      52.537      22960.4       2.000   same-group, same-facing, 0.2-2 mm apart
+  opposed-self  11137     491.279      72879.4       0.200   same-group, back-to-back, same plane
+  near-opposed-cross  18792     104.184     260825.4       2.000   cross-group, back-to-back, 0.2-2 mm apart (layered interface)
+  near-opposed-self  20659     263.516      54586.0       2.000   same-group, back-to-back, 0.2-2 mm apart (thin sheet / layer)
+  duplicate-self   1220      10.884       8518.6       0.191   same-group, same-facing, coplanar, same material
+  clusters (gated classes, then contact planes):
+    [critical]
+        52×   14.775 m² max  20542 cm² gap  0.00 mm @ 12.28,0.98,13.50 [观景露台/阶梯]
+           Slate || Wet paving
+       135×    0.051 m² max      7 cm² gap  0.00 mm @ 0.95,1.91,11.13 [观景露台/阶梯]
+           Stone piers, architectural lighting and warm cedar soffits || Wet paving
+        10×    0.026 m² max     49 cm² gap  0.00 mm @ 15.70,4.44,-3.83 [影音室]
+           Stone piers, architectural lighting and warm cedar soffits || 衣帽间
+        10×    0.026 m² max     49 cm² gap  0.00 mm @ 15.70,0.96,-3.83 [海景餐厅]
+           Stone piers, architectural lighting and warm cedar soffits || 岛台厨房
+         3×    0.017 m² max    121 cm² gap  0.00 mm @ 15.58,7.45,18.68 [海景健身房]
+           Gym · gallery, ceiling, smoked mirrors and rubber floor || Stone piers, architectural lighting and warm cedar soffits
+         3×    0.014 m² max     70 cm² gap  0.00 mm @ 21.77,3.97,18.62 [海景健身房]
+           Gallery 0 || 雨庭浴室
+         4×    0.013 m² max     49 cm² gap  0.00 mm @ 15.70,4.44,3.65 [花园客卧]
+           Stone piers, architectural lighting and warm cedar soffits || 影音室
+         4×    0.013 m² max     49 cm² gap  0.00 mm @ 15.70,0.96,3.65 [藏书室]
+           Stone piers, architectural lighting and warm cedar soffits || 海景餐厅
+           … 8 more clusters
+    [seam]
+       423×    0.535 m² max     26 cm² gap  0.72 mm @ 19.78,6.33,-4.42 [衣帽间]
+           衣帽间 || 衣帽间
+       492×    0.192 m² max     17 cm² gap  1.00 mm @ 18.31,1.48,15.63 [雨庭浴室]
+           雨庭浴室 || 雨庭浴室
+       935×    0.175 m² max      4 cm² gap  2.00 mm @ 18.88,5.15,-10.79 [衣帽间]
+           衣帽间 · linen || 衣帽间 · linen
+       183×    0.036 m² max      4 cm² gap  0.75 mm @ 10.78,5.20,-17.77 [临海主卧]
+           Sea suite · linen || Sea suite · linen
+       180×    0.030 m² max      3 cm² gap  0.75 mm @ 17.03,5.17,5.70 [花园客卧]
+           花园客卧 · linen || 花园客卧 · linen
+        57×    0.024 m² max      6 cm² gap  1.50 mm @ 12.91,1.67,-19.63 [雨庭会客厅]
+           Court lounge || Court lounge
+        52×    0.021 m² max      6 cm² gap  1.50 mm @ 4.30,1.75,-19.64 [茗香茶室]
+           Tea room || Tea room
+        26×    0.012 m² max      5 cm² gap  2.00 mm @ 0.86,4.77,25.05 [听雨客厅]
+           Rain lounge || Rain lounge
+           … 7 more clusters
+    [major-cross]
+         1×    0.001 m² max      8 cm² gap  0.00 mm @ 6.40,0.99,-20.12 [雨庭会客厅]
+           Reception walls, coves and floor || Tea room walls, coves and floor
+    [major-self]
+        41×    1.363 m² max    345 cm² gap  0.05 mm @ 19.71,4.43,-18.35 [天井楼梯]
+           Open stair and pendant cascade || Open stair and pendant cascade
+        47×    1.294 m² max    517 cm² gap  0.00 mm @ 15.98,2.57,10.98 [藏书室]
+           藏书室 || 藏书室
+         5×    0.327 m² max    902 cm² gap  0.00 mm @ 19.49,4.44,4.32 [花园客卧]
+           花园客卧 || 花园客卧
+         2×    0.234 m² max   1170 cm² gap  0.00 mm @ 16.71,4.44,12.54 [海风画室]
+           海风画室 || 海风画室
+        12×    0.135 m² max    142 cm² gap  0.00 mm @ 6.22,0.98,-11.35 [雨庭会客厅]
+           Tea room walls, coves and floor || Tea room walls, coves and floor
+         9×    0.088 m² max    337 cm² gap  0.00 mm @ 17.40,0.96,11.29 [雨庭浴室]
+           雨庭浴室 || 雨庭浴室
+         8×    0.086 m² max    109 cm² gap  0.00 mm @ 15.66,0.98,-20.12 [雨庭会客厅]
+           Reception walls, coves and floor || Reception walls, coves and floor
+         8×    0.086 m² max    109 cm² gap  0.00 mm @ 15.66,4.46,-20.12 [临海主卧]
+           Master walls, coves and floor || Master walls, coves and floor
+           … 2 more clusters
+    [near-cross]
+        24×    9.645 m² max   7102 cm² gap  1.86 mm @ -3.89,-0.64,7.81 [崖壁/基础]
+           Slate || Stone piers, architectural lighting and warm cedar soffits
+       109×    4.555 m² max   2306 cm² gap  2.00 mm @ 8.21,3.70,16.93 [观景露台/阶梯]
+           Stone piers, architectural lighting and warm cedar soffits || Wet paving
+         4×    0.398 m² max   3836 cm² gap  2.00 mm @ 15.83,4.44,-10.67 [衣帽间]
+           Stone piers, architectural lighting and warm cedar soffits || 衣帽间
+        27×    0.129 m² max   1142 cm² gap  1.00 mm @ 15.72,3.97,-10.75 [岛台厨房]
+           Stone piers, architectural lighting and warm cedar soffits || 岛台厨房
+         1×    0.072 m² max    720 cm² gap  1.00 mm @ 6.34,7.25,18.60 [听雨客厅]
+           Rain lounge || Stone piers, architectural lighting and warm cedar soffits
+         6×    0.054 m² max    206 cm² gap  1.00 mm @ 6.21,0.96,-11.40 [茗香茶室]
+           Stone piers, architectural lighting and warm cedar soffits || Tea room walls, coves and floor
+         3×    0.036 m² max    181 cm² gap  1.40 mm @ 19.47,1.74,9.48 [藏书室]
+           Lived · 藏书室 || 藏书室
+        47×    0.011 m² max      3 cm² gap  0.30 mm @ 3.81,4.14,22.01 [听雨客厅]
+           Lived · Rain lounge || Rain lounge
+           … 15 more clusters
+    [opposed-cross]
+       539×  105.352 m² max 137572 cm² gap  0.00 mm @ 23.20,4.33,-0.12 [天井楼梯]
+           Gallery 0 || Gallery 1
+       232×   51.764 m² max  70053 cm² gap  0.00 mm @ 4.20,-0.66,13.50 [室外/基础]
+           Slate || Wet paving
+        48×   27.056 m² max  69847 cm² gap  0.00 mm @ 12.02,0.96,-12.69 [雨庭会客厅]
+           Court lounge || Reception walls, coves and floor
+        54×   25.279 m² max  86285 cm² gap  0.00 mm @ 9.49,4.44,-17.53 [临海主卧]
+           Master walls, coves and floor || Sea suite
+        54×   21.924 m² max  51849 cm² gap  0.00 mm @ 2.50,0.96,-17.68 [茗香茶室]
+           Tea room || Tea room walls, coves and floor
+        10×   18.740 m² max  46691 cm² gap  0.00 mm @ 18.05,7.05,-11.35 [西北庭院/连廊]
+           Gallery 1 || 衣帽间
+        10×   18.740 m² max  46691 cm² gap  0.00 mm @ 18.05,3.57,-11.35 [西北庭院/连廊]
+           Gallery 0 || 岛台厨房
+        48×    6.981 m² max  14389 cm² gap  0.00 mm @ 6.18,7.25,25.86 [听雨客厅]
+           Rain lounge || Stone piers, architectural lighting and warm cedar soffits
+           … 49 more clusters
+  warnings (top 12 by class priority, then area):
+    W01 critical — area 20541.9 cm² gap 0.000 mm @ (12.28, 0.98, 13.50) plane z=13.500 room=观景露台/阶梯 | Wet paving [paving] tri 47 | Slate [stone] tri 867743
+    W02 critical — area 18661.5 cm² gap 0.000 mm @ (12.33, 1.89, 18.60) plane z=18.600 room=观景露台/阶梯 | Wet paving [paving] tri 42 | Slate [stone] tri 867740
+    W03 critical — area 18559.6 cm² gap 0.000 mm @ (12.27, -1.60, 16.14) plane y=-1.600 room=室外/基础 | Wet paving [paving] tri 50 | Slate [stone] tri 867748
+    W04 critical — area 9840.0 cm² gap 0.000 mm @ (12.42, -0.41, 18.60) plane z=18.600 room=室外/基础 | Wet paving [paving] tri 42 | Slate [stone] tri 867739
+    W05 critical — area 9763.6 cm² gap 0.000 mm @ (2.31, -1.60, -2.75) plane y=-1.600 room=室外/基础 | Wet paving [paving] tri 14 | Slate [stone] tri 867712
+    W06 critical — area 9493.6 cm² gap 0.000 mm @ (4.50, -0.07, 8.96) plane z=8.960 room=室外/基础 | Wet paving [paving] tri 58 | Slate [stone] tri 867888
+    W07 critical — area 8866.3 cm² gap 0.000 mm @ (12.42, -1.60, 14.57) plane y=-1.600 room=室外/基础 | Wet paving [paving] tri 50 | Slate [stone] tri 867747
+    W08 critical — area 7959.6 cm² gap 0.000 mm @ (12.44, 2.63, 13.50) plane z=13.500 room=观景露台/阶梯 | Wet paving [paving] tri 47 | Slate [stone] tri 867744
+    W09 critical — area 5073.4 cm² gap 0.000 mm @ (0.30, 1.27, 18.60) plane z=18.600 room=观景露台/阶梯 | Wet paving [paving] tri 43 | Slate [stone] tri 867751
+    W10 critical — area 4779.2 cm² gap 0.000 mm @ (0.31, 0.88, 13.50) plane z=13.500 room=观景露台/阶梯 | Wet paving [paving] tri 46 | Slate [stone] tri 867756
+    W11 critical — area 4650.0 cm² gap 0.000 mm @ (0.31, -1.60, 16.23) plane y=-1.600 room=室外/基础 | Wet paving [paving] tri 51 | Slate [stone] tri 867759
+    W12 critical — area 3095.9 cm² gap 0.000 mm @ (0.57, -1.60, -2.69) plane y=-1.600 room=室外/基础 | Wet paving [paving] tri 15 | Slate [stone] tri 867712
+coplanar audit: PASS (warning-only run; no --strict / --budget-* set)
+Result: PASS (exit 0)
