@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { contactAtlas, contactHeight, eaveSites, fieldSpan, sources } from '../mac/Scene/hydroAtlas.js'
+import { contactAtlas, contactHeight, eaveLanding, eaveSites, fieldSpan, landingHeight, sources } from '../mac/Scene/hydroAtlas.js'
 import { inPool, ground } from '../mac/Scene/layout.js'
 
 const atlas=contactAtlas()
@@ -25,7 +25,7 @@ test('outdoor impact copies match their own periodic, signed wave map',()=>{
     if(t>=1)seam.far++
   }
   for(const [side,count] of Object.entries(seam))assert.ok(count>0,'missing wrapped wave copies on the '+side+' seam')
-  let water=0,paving=0,courtyard=0
+  let water=0,paving=0,courtyard=0,lightWell=0
   for(let i=0;i<atlas.events.length;i+=5){
     const [x,y,z,phase,size]=atlas.events.slice(i,i+5)
     const [s,t]=seeds.get(key(phase,size))
@@ -35,13 +35,21 @@ test('outdoor impact copies match their own periodic, signed wave map',()=>{
       assert.equal(y,0)
       water++
     }else{
-      assert.equal(y,ground(x,z))
+      // Exposed paving, the sunken east beds and the gym light well use the
+      // exposed-surface height the baker stored, which on the light well is
+      // its raised bed/trim/gravel top rather than the walkable ground().
+      assert.equal(y,contactHeight(x,z))
       paving++
       if(z< -fieldSpan)courtyard++
+      if(z>18.84 && x>=12.90)lightWell++
     }
   }
   assert.ok(water>4500 && paving>13000)
   assert.ok(courtyard>500,'the back of the court needs the second negative Z tile')
+  // The upper rain-court overhang removes 346 old court contacts; the open
+  // gym light well adds 1,113 in the third positive Z tile.
+  assert.ok(lightWell>1000,'the gym light well needs impact events')
+  assert.ok(paving>20000,'the upper overhang must not remove the whole court')
   // Every world tile the exposed-surface mask can reach must receive impacts,
   // including the slanted pool's negative-x tile and the court's second
   // negative-z tile.
@@ -56,12 +64,18 @@ test('outdoor impact copies match their own periodic, signed wave map',()=>{
 })
 
 test('occupied flower beds and roof overhangs have no ground spray',()=>{
-  for(const [x,z] of [[1,-3.5],[8,-3.9],[2.3,-10.25],[14.98,1.1],[9.3,17.25],[5,23]]){
+  for(const [x,z] of [[1,-3.5],[8,-3.9],[2.3,-10.25],[14.98,1.1],[9.3,17.25],[5,23],
+    [8,-9.7],[14.9,22],[12.8,22]]){
     assert.equal(contactHeight(x,z),null)
   }
   for(const [x,z] of [[.65,-.31],[5.25,-3.18],[4.26,10.5],[5.8,16.9]]){
     assert.equal(contactHeight(x,z),ground(x,z))
   }
+  // The open gym light well catches rain on its planted bed, trim gutter and
+  // gravel pan; the strip under the gym roof stays sheltered.
+  assert.equal(contactHeight(13.6,22),4.64)
+  assert.equal(contactHeight(14.7,22),4.44)
+  assert.equal(contactHeight(14.85,22),4.54)
 })
 
 test('the exposed-surface mask switches at every roof, wall and planter boundary',()=>{
@@ -76,16 +90,20 @@ test('the exposed-surface mask switches at every roof, wall and planter boundary
     [0.38,14],[12.04,14],
     [0.5,8.97],[0.5,13.5],[0.95,9.5],[9.65,9.5],
     [13.18,5],[13.5,8.76],[13.97,8.8],
-    [4.044,-3.5],[7.05,-3.5]
+    [4.044,-3.5],[7.05,-3.5],
+    // The upper rain-court eave's 47 cm return shelters x in [4.06,14.82]
+    // back to z=-9.59; only the x<4.06 end of the lower eave stays exposed.
+    [5,-10.02],[8,-9.7],[4.06,-9.7],[14.82,-9.7],[5,-9.60]
   ]
   for(const [x,z] of sheltered)assert.equal(contactHeight(x,z),null,`sheltered side at ${x},${z}`)
   const exposed=[
     [4.05,-2.7],[2,-2.54],[2,-2.92],
-    [0.19,-1],[14.82,-1],[5,-10.02],[5,17.13],
+    [0.19,-1],[14.82,-1],[5,17.13],
     [0.39,14],[12.03,14],
     [0.5,8.96],[0.5,13.51],[0.96,9.5],[9.64,9.5],
     [13.17,5],[13.5,8.77],[13.96,8.8],
-    [4.045,-3.5],[7.04,-3.5]
+    [4.045,-3.5],[7.04,-3.5],
+    [4.05,-9.7],[3.5,-9.7],[5,-9.58],[4.05,-10.02]
   ]
   for(const [x,z] of exposed)assert.equal(contactHeight(x,z),ground(x,z),`exposed side at ${x},${z}`)
 })
@@ -105,19 +123,36 @@ test('per-impact wander stays on the same tread or pool surface',()=>{
   }
 })
 
-test('drip sites start below all four roof lips and fall onto lower ground',()=>{
+test('drip sites leave every roof lip and land on the real surface below',()=>{
   const sites=eaveSites(),heights=new Set()
+  let upperCourt=0,lowerUnder=0,gymWest=0,gymSouth=0
   for(let i=0;i<sites.length;i+=8){
-    const [x,y,z,phase,groundY,delay]=sites.slice(i,i+6)
+    const [x,y,z,phase,groundY,delay,size,scatter]=sites.slice(i,i+8)
     assert.ok(y>groundY && phase>=0 && phase<1 && delay<.3)
     heights.add(y)
-    if(y===7.25)assert.ok(z<17.18 && x>.16 && x<12.58)
-    else if(y===4.046)assert.ok(z> -10.06 && x>-.08 && x<16)
-    else {
-      assert.ok(x<14.9 && z>=-9.95 && z<18.72)
-      if(y===7.45)assert.equal(groundY,4.44)
-      if(y===3.97 && z>9.09)assert.equal(groundY,.197)
-    }
+    // Re-run the shader's fall from the reference storm: the baked level must
+    // be the surface under the actual landing, never a stale mid-air height.
+    const [lx,lz]=eaveLanding(x,y,z,scatter,groundY)
+    assert.equal(groundY,landingHeight(lx,lz),`floating drip at ${x},${y},${z}`)
+    if(y===7.25)assert.ok(z===17.151 && x>.46 && x<11.92,'terrace eave outlet')
+    else if(y===4.046){assert.ok(z===-10.026 && x>.27 && x<4.06,'lower court eave outlet');if(x>=4.06)lowerUnder++}
+    else if(y===7.53){assert.ok(z===-9.564 && x>=4.06 && x<14.8,'upper court eave outlet');upperCourt++}
+    else if(y===3.97)assert.ok(x===14.87 && z> -10.06 && z<18.72,'lower east eave outlet')
+    else if(y===7.52){assert.ok(x===14.93 && z>18.84 && z<25.98,'gym west eave outlet');gymWest++}
+    else if(y===7.45){
+      if(z>20){assert.ok(x>15.5 && x<23.5 && z===26.165,'gym south eave outlet');gymSouth++}
+      else assert.ok(x===14.88 && z> -9.95 && z<18.72,'upper east eave outlet')
+    }else assert.fail('unknown roof lip at y='+y)
   }
-  assert.deepEqual(heights,new Set([7.25,4.046,3.97,7.45]))
+  assert.deepEqual(heights,new Set([7.25,4.046,3.97,7.45,7.52,7.53]))
+  // Only the gym west eave lands in the light-well gutter at 4.44; the old
+  // east eave's 164 mid-air 4.44 drops are gone.
+  for(let i=0;i<sites.length;i+=8){
+    const [x,y,z,,groundY]=sites.slice(i,i+5)
+    if(groundY===4.44)assert.ok(y===7.52 && x===14.93,`4.44 landing belongs to the gym west eave (${x},${y},${z})`)
+  }
+  assert.ok(upperCourt>60,'the upper rain-court eave needs drip sites')
+  assert.equal(lowerUnder,0,'the lower eave must not drip under the upper overhang')
+  assert.ok(gymWest>25,'the gym west eave needs drip sites')
+  assert.ok(gymSouth>35,'the gym south eave needs drip sites')
 })
