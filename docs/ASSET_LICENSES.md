@@ -94,4 +94,4 @@
 
 ## ROUND50 目标图（非仓库）
 
-- 用户 16:08 提供 `CapeRain-Codex/03-final-target.jpg`（用户 16:08 会话附件；非仓库文件；建议将 `final-target.jpg`+`TARGET-ANALYSIS.md` 入 repo 作验收基准并附来源/许可注记）（2730×1536；`（仓库副本 `CapeRain-Codex/03-final-target.jpg`；`/tmp` 证据目录）`，非仓库文件，不随源码分发）；仅作本轮视觉验收准绳，不改变仓库 `CapeRain-Codex/02-target.png` 与既有许可/来源说明。生成图仍不列 CC0；第三方资产许可不变；`LICENSE` 仍待 human。
+- 用户 16:08 提供，已随仓库保存为 `CapeRain-Codex/03-final-target.jpg`（2730×1536；仓库副本；分析 `docs/TARGET-ANALYSIS.md`）；仅作本轮视觉验收准绳，不改变既有许可/来源说明；对外分发请确认来源/许可；`/tmp/caperain-opt/` 证据目录不随源码分发。生成图仍不列 CC0；第三方资产许可不变；`LICENSE` 仍待 human。
